@@ -1,0 +1,15 @@
+{
+  "name": "eduscope-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.18.1",
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0"
+  }
+}

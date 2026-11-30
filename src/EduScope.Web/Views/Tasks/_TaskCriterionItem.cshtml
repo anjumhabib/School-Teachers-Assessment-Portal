@@ -1,0 +1,227 @@
+@model EduScope.Contracts.Tasks.TaskCriterionDto
+@{
+    bool isReadOnly = ViewData["IsReadOnly"] as bool? ?? false;
+    bool isGroup = Model.ScoringMode == "NoneGroup" || Model.ResponseType == "Informational";
+    int indentPx = Model.Level * 20;
+
+    var existing = Model.ExistingResponse ?? (Model.ExistingNumericScore.HasValue ? Model.ExistingNumericScore.Value.ToString("G29") : "");
+    var isNaExisting = Model.IsNotApplicable;
+    var isYes = existing == "Yes" || existing == "1" || (Model.ExistingNumericScore.HasValue && Model.ExistingNumericScore.Value > 0);
+    var isNo = existing == "No" || existing == "0" || (Model.ExistingNumericScore.HasValue && Model.ExistingNumericScore.Value == 0);
+}
+
+@if (isGroup)
+{
+    <!-- Structural Heading / Category Group -->
+    <div class="rubric-heading-block" id="criterion-row-@Model.CriterionId" style="margin-left: @(indentPx)px; margin-top: @(Model.Level == 0 ? "20px" : "12px"); margin-bottom: 12px; padding: 12px 16px; border: 1px solid #cbd5e1; border-left: 5px solid var(--primary); border-radius: 6px; background: @(Model.Level == 0 ? "#f8fafc" : "#ffffff");">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="tag" style="font-weight: 800; font-family: monospace; font-size: 13px;">@Model.Code</span>
+                <strong style="font-size: @(Model.Level == 0 ? "16px" : "14px"); color: var(--text);">@Model.Title</strong>
+            </div>
+            <div>
+                <span class="tag sm" style="background: #f1f5f9; color: #475569; font-size: 11px;">Heading / Group</span>
+            </div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(Model.Description))
+        {
+            <div class="small subtle" style="margin-top: 4px; color: var(--text-muted);">
+                @Model.Description
+            </div>
+        }
+    </div>
+
+    @if (Model.Children != null && Model.Children.Count > 0)
+    {
+        <div class="criterion-children" style="margin-bottom: 16px;">
+            @foreach (var child in Model.Children)
+            {
+                @await Html.PartialAsync("_TaskCriterionItem", child, ViewData)
+            }
+        </div>
+    }
+}
+else
+{
+    <!-- Scored / Answerable Criterion -->
+    <div class="rubric-row" id="criterion-row-@Model.CriterionId" style="margin-left: @(indentPx)px; margin-bottom: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: white; transition: border-color 0.2s;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+                <span class="tag" style="font-weight: 750; margin-right: 6px;">@Model.Code</span>
+                <strong>@Model.Title</strong>
+                @if (Model.IsRequired)
+                {
+                    <span class="small red" title="Required">*</span>
+                }
+                <div class="small subtle" style="margin-top: 2px;">
+                    Type: <b>@Model.ResponseType</b> · Mode: <b>@Model.ScoringMode</b>
+                    @if (Model.ResponseType == "NumericMarks")
+                    {
+                        <span> · Range: <b>@Model.MinScore – @Model.MaxScore Marks</b></span>
+                    }
+                    else if (Model.ResponseType == "Percentage")
+                    {
+                        <span> · Range: <b>0 – 100%</b></span>
+                    }
+                    else if (Model.ResponseType != "RemarksOnly")
+                    {
+                        <span> · Max: <b>@Model.MaxScore pts</b></span>
+                    }
+                    else
+                    {
+                        <span> · <i>Qualitative feedback</i></span>
+                    }
+                    · Weight: <b>@Model.Weight</b>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(Model.Description))
+                {
+                    <div class="small subtle" style="margin-top: 4px; color: var(--text-muted);">
+                        @Model.Description
+                    </div>
+                }
+            </div>
+
+            @if (Model.AllowNotApplicable)
+            {
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: @(isReadOnly ? "default" : "pointer");">
+                    <input type="checkbox" id="na_@Model.CriterionId" class="na-toggle" data-id="@Model.CriterionId" checked="@(isNaExisting)" @(isReadOnly ? "disabled" : "") onchange="toggleNa('@Model.CriterionId')" />
+                    <span>N/A</span>
+                </label>
+            }
+        </div>
+
+        <!-- Dynamic Response Control based on ResponseType -->
+        <div class="criterion-input-container" id="container-@Model.CriterionId" style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e8edf5;">
+            @if (Model.ResponseType == "Rating1To5" || Model.ResponseType == "Rating")
+            {
+                <div class="rating-group" data-id="@Model.CriterionId">
+                    @for (int r = 1; r <= 5; r++)
+                    {
+                        var isSel = existing == r.ToString() || (Model.ExistingNumericScore.HasValue && (int)Model.ExistingNumericScore.Value == r);
+                        <button type="button" class="btn-rating @(isSel ? "sel" : "")" data-val="@r" onclick="setRating('@Model.CriterionId', @r)" @(isReadOnly ? "disabled" : "") style="width:42px; height:38px; border-radius:6px; border:1px solid var(--line); font-weight:700; margin-right:6px; background:@(isSel ? "var(--blue)" : (isReadOnly ? "#f8fafc" : "white")); color:@(isSel ? "white" : (isReadOnly ? "#94a3b8" : "inherit")); opacity:@(isReadOnly && !isSel ? "0.6" : "1"); cursor:@(isReadOnly ? "default" : "pointer");">
+                            @r ★
+                        </button>
+                    }
+                    <input type="hidden" id="input_@Model.CriterionId" value="@(Model.ExistingNumericScore?.ToString("G29") ?? existing)" />
+                    <span class="small subtle" style="margin-left: 8px;">(1 = Poor, 5 = Excellent)</span>
+                </div>
+            }
+            else if (Model.ResponseType == "YesNo")
+            {
+                <div style="display: flex; gap: 20px; align-items: center;">
+                    <label class="choice" style="display: flex; align-items: center; gap: 6px; cursor:@(isReadOnly ? "default" : "pointer");">
+                        <input type="radio" name="resp_@Model.CriterionId" value="Yes" checked="@(isYes)" @(isReadOnly ? "disabled" : "") onchange="updateCriterionYesNo('@Model.CriterionId', 'Yes', 1)" />
+                        <b style="color: #16866a;">Yes</b>
+                    </label>
+                    <label class="choice" style="display: flex; align-items: center; gap: 6px; cursor:@(isReadOnly ? "default" : "pointer");">
+                        <input type="radio" name="resp_@Model.CriterionId" value="No" checked="@(isNo)" @(isReadOnly ? "disabled" : "") onchange="updateCriterionYesNo('@Model.CriterionId', 'No', 0)" />
+                        <b style="color: #bf4351;">No</b>
+                    </label>
+                    <input type="hidden" id="input_@Model.CriterionId" value="@(isYes ? "Yes" : (isNo ? "No" : existing))" />
+                </div>
+            }
+            else if (Model.ResponseType == "NumericMarks")
+            {
+                var minVal = Model.MinScore.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var maxVal = Model.MaxScore.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <input type="number" class="input" id="input_@Model.CriterionId" value="@existing" min="@minVal" max="@maxVal" step="any" placeholder="@minVal to @maxVal" style="width:140px;" @(isReadOnly ? "disabled" : "") oninput="validateNumericInput('@Model.CriterionId', this.value, @minVal, @maxVal)" />
+                    <span>/ @maxVal Marks</span>
+                    <span class="small subtle">(Allowed range: @minVal – @maxVal)</span>
+                </div>
+            }
+            else if (Model.ResponseType == "Percentage")
+            {
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <input type="number" class="input" id="input_@Model.CriterionId" value="@existing" min="0" max="100" step="any" placeholder="0–100" style="width:120px;" @(isReadOnly ? "disabled" : "") oninput="validateNumericInput('@Model.CriterionId', this.value, 0, 100)" />
+                    <span>%</span>
+                </div>
+            }
+            else if (Model.ResponseType == "Choice")
+            {
+                <select class="input" id="input_@Model.CriterionId" style="max-width: 340px;" @(isReadOnly ? "disabled" : "") onchange="clearCriterionError('@Model.CriterionId'); recalculateLocalScore();">
+                    <option value="">-- Select an option --</option>
+                    @if (!string.IsNullOrWhiteSpace(Model.ChoiceOptionsJson))
+                    {
+                        try
+                        {
+                            var options = System.Text.Json.JsonSerializer.Deserialize<List<string>>(Model.ChoiceOptionsJson);
+                            if (options != null)
+                            {
+                                foreach (var opt in options)
+                                {
+                                    <option value="@opt" selected="@(existing == opt)">@opt</option>
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            <option value="Satisfactory" selected="@(existing == "Satisfactory")">Satisfactory</option>
+                            <option value="Needs Improvement" selected="@(existing == "Needs Improvement")">Needs Improvement</option>
+                            <option value="Excellent" selected="@(existing == "Excellent")">Excellent</option>
+                        }
+                    }
+                    else
+                    {
+                        <option value="Satisfactory" selected="@(existing == "Satisfactory")">Satisfactory</option>
+                        <option value="Needs Improvement" selected="@(existing == "Needs Improvement")">Needs Improvement</option>
+                        <option value="Excellent" selected="@(existing == "Excellent")">Excellent</option>
+                    }
+                </select>
+            }
+            else if (Model.ResponseType == "RemarksOnly")
+            {
+                <textarea class="input" id="input_@Model.CriterionId" rows="3" placeholder="Evaluator observations, findings, and remarks..." style="width: 100%;" @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')">@existing</textarea>
+            }
+            else if (Model.ResponseType == "LongText")
+            {
+                <textarea class="input" id="input_@Model.CriterionId" rows="3" placeholder="Detailed response..." style="width: 100%;" @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')">@existing</textarea>
+            }
+            else if (Model.ResponseType == "Date")
+            {
+                <input type="date" class="input" id="input_@Model.CriterionId" value="@existing" style="width: 180px;" @(isReadOnly ? "disabled" : "") onchange="clearCriterionError('@Model.CriterionId')" />
+            }
+            else if (Model.ResponseType == "EvidenceUpload")
+            {
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <input type="file" id="file_@Model.CriterionId" class="input" style="font-size: 12px;" @(isReadOnly ? "disabled" : "") onchange="clearCriterionError('@Model.CriterionId')" />
+                    <input type="hidden" id="input_@Model.CriterionId" value="@existing" />
+                </div>
+            }
+            else
+            {
+                <!-- ShortText or default generic text -->
+                <input type="text" class="input" id="input_@Model.CriterionId" value="@existing" placeholder="Evaluator response text..." style="width: 100%;" @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')" />
+            }
+
+            <!-- Inline Field Error element -->
+            <div id="error_@Model.CriterionId" class="small red" style="display: none; margin-top: 6px; font-weight: 600;"></div>
+
+            <!-- N/A reason prompt -->
+            @if (Model.AllowNotApplicable)
+            {
+                <div id="na-reason-row-@Model.CriterionId" style="display:@(isNaExisting ? "block" : "none"); margin-top: 8px;">
+                    <input type="text" class="input" id="na-reason-@Model.CriterionId" value="@Model.NotApplicableReason" placeholder="Reason for exclusion / N/A (Required if marked N/A)..." style="width: 100%;" @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')" />
+                </div>
+            }
+
+            <!-- Specific Evaluator Notes Field (if AllowRemarks and not RemarksOnly) -->
+            @if (Model.AllowRemarks && Model.ResponseType != "RemarksOnly")
+            {
+                <div style="margin-top: 8px;">
+                    <input type="text" class="input" id="remarks_@Model.CriterionId" value="@Model.Remarks" placeholder="Specific evaluator notes @(Model.RequireRemarks ? "(Required)" : "(Optional)")..." style="width: 100%; font-size: 12px; background: #fafbfd;" @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')" />
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (Model.Children != null && Model.Children.Count > 0)
+    {
+        <div class="criterion-children" style="margin-bottom: 16px;">
+            @foreach (var child in Model.Children)
+            {
+                @await Html.PartialAsync("_TaskCriterionItem", child, ViewData)
+            }
+        </div>
+    }
+}

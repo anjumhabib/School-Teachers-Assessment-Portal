@@ -1,0 +1,223 @@
+@model EduScope.Contracts.Templates.TemplateCriterionDto
+@{
+    var responsesMap = ViewData["ResponsesMap"] as Dictionary<Guid, EduScope.Contracts.TeacherForms.TeacherFormResponseDto>;
+    EduScope.Contracts.TeacherForms.TeacherFormResponseDto? existing = null;
+    responsesMap?.TryGetValue(Model.Id, out existing);
+
+    int indentPx = Model.Level * 20;
+    bool isHeaderOnly = Model.Children.Count > 0 && Model.ResponseType == EduScope.Domain.Enums.CriterionResponseType.Informational;
+    bool isNA = existing?.IsNotApplicable ?? false;
+}
+
+<div class="teacher-form-item" style="margin-left: @(indentPx)px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 6px; background: @(Model.Level == 0 ? "#ffffff" : "#fbfcfe");">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+        <div>
+            <span style="font-weight: 700; font-family: monospace; font-size: 13px; color: var(--primary);">@Model.Code</span>
+            <span style="font-weight: 600; font-size: 14px; margin-left: 6px;">@Model.Title</span>
+            @if (Model.IsRequired)
+            {
+                <span style="color: #ef4444; font-weight: 700;">*</span>
+            }
+        </div>
+        <div>
+            <span class="tag" style="font-size: 10px;">@Model.ResponseType</span>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Description))
+    {
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">
+            @Model.Description
+        </div>
+    }
+
+    @if (!isHeaderOnly && Model.ResponseType != EduScope.Domain.Enums.CriterionResponseType.Informational)
+    {
+        <div style="margin-bottom: 10px;">
+            @switch (Model.ResponseType)
+            {
+                case EduScope.Domain.Enums.CriterionResponseType.Rating1To5:
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        @for (int i = 1; i <= 5; i++)
+                        {
+                            bool isChecked = existing?.NumericScore == i;
+                            <label style="display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff;">
+                                <input type="radio" name="criterion_score_@Model.Id" value="@i" @(isChecked ? "checked" : "") />
+                                <span style="font-weight: 700;">@i ★</span>
+                            </label>
+                        }
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.YesNo:
+                    {
+                        bool isYes = existing?.NumericScore == Model.MaxScore || string.Equals(existing?.StringValue, "Yes", StringComparison.OrdinalIgnoreCase);
+                        bool isNo = (existing?.NumericScore == 0 && existing?.NumericScore != null) || string.Equals(existing?.StringValue, "No", StringComparison.OrdinalIgnoreCase);
+                        <div style="display: flex; gap: 12px; align-items: center;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="radio" name="criterion_text_@Model.Id" value="Yes" @(isYes ? "checked" : "") />
+                                <span class="tag green" style="padding: 4px 10px; font-weight: 700;">Yes</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="radio" name="criterion_text_@Model.Id" value="No" @(isNo ? "checked" : "") />
+                                <span class="tag red" style="padding: 4px 10px; font-weight: 700;">No</span>
+                            </label>
+                        </div>
+                    }
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.NumericMarks:
+                    <div style="display: flex; align-items: center; gap: 8px; max-width: 200px;">
+                        <input type="number" step="0.5" min="0" max="@Model.MaxScore" name="criterion_score_@Model.Id" value="@(existing?.NumericScore?.ToString("0.0") ?? "")" class="form-control" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 100px;" />
+                        <span style="font-size: 13px; color: var(--text-muted);">/ @Model.MaxScore pts</span>
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Percentage:
+                    <div style="display: flex; align-items: center; gap: 8px; max-width: 220px;">
+                        <input type="number" min="0" max="100" name="criterion_score_@Model.Id" value="@(existing?.NumericScore?.ToString("0") ?? "")" class="form-control" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 100px;" />
+                        <span style="font-size: 14px; font-weight: 700;">%</span>
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Choice:
+                    <select name="criterion_text_@Model.Id" class="form-control" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; max-width: 300px;">
+                        <option value="">-- Select Option --</option>
+                        @if (existing?.StringValue == "On Schedule")
+                        {
+                            <option value="On Schedule" selected="selected">On Schedule</option>
+                        }
+                        else
+                        {
+                            <option value="On Schedule">On Schedule</option>
+                        }
+                        @if (existing?.StringValue == "Ahead of Plan")
+                        {
+                            <option value="Ahead of Plan" selected="selected">Ahead of Plan</option>
+                        }
+                        else
+                        {
+                            <option value="Ahead of Plan">Ahead of Plan</option>
+                        }
+                        @if (existing?.StringValue == "Minor Delay (<1 week)")
+                        {
+                            <option value="Minor Delay (&lt;1 week)" selected="selected">Minor Delay (&lt;1 week)</option>
+                        }
+                        else
+                        {
+                            <option value="Minor Delay (&lt;1 week)">Minor Delay (&lt;1 week)</option>
+                        }
+                        @if (existing?.StringValue == "Significant Delay")
+                        {
+                            <option value="Significant Delay" selected="selected">Significant Delay</option>
+                        }
+                        else
+                        {
+                            <option value="Significant Delay">Significant Delay</option>
+                        }
+                    </select>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.ShortText:
+                    <input type="text" name="criterion_text_@Model.Id" value="@existing?.StringValue" placeholder="Enter brief response..." class="form-control" style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;" />
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.LongText:
+                case EduScope.Domain.Enums.CriterionResponseType.RemarksOnly:
+                    <textarea name="criterion_text_@Model.Id" rows="2" placeholder="Enter detailed comments, progress details, or topics covered..." class="form-control" style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;">@existing?.StringValue</textarea>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Date:
+                    <input type="date" name="criterion_text_@Model.Id" value="@(existing?.StringValue ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" class="form-control" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 200px;" />
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.EvidenceUpload:
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <input type="hidden" name="criterion_file_id_@Model.Id" id="file_id_@Model.Id" value="@existing?.AttachmentFileId" />
+                        <input type="hidden" name="criterion_file_name_@Model.Id" id="file_name_@Model.Id" value="@existing?.AttachmentFileName" />
+                        <input type="file" onchange="uploadEvidenceFile(this, '@Model.Id')" style="font-size: 12px;" />
+                        <span id="file_status_@Model.Id" style="font-size: 12px; color: var(--primary);">
+                            @if (existing?.AttachmentFileId.HasValue == true)
+                            {
+                                <span>📎 @(existing.AttachmentFileName ?? "Attached File")</span>
+                            }
+                        </span>
+                    </div>
+                    break;
+
+                default:
+                    <input type="text" name="criterion_text_@Model.Id" value="@existing?.StringValue" class="form-control" style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;" />
+                    break;
+            }
+        </div>
+    }
+
+    <!-- N/A Switch -->
+    @if (Model.AllowNotApplicable)
+    {
+        <div style="margin-top: 6px; padding: 6px 10px; background: #fefce8; border: 1px solid #fef08a; border-radius: 4px; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+            <label style="display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                <input type="checkbox" name="criterion_na_@Model.Id" value="true" @(isNA ? "checked" : "") onchange="toggleFillNa(this, '@Model.Id')" />
+                <span style="font-weight: 600;">Mark as N/A (Not Applicable)</span>
+            </label>
+            <input type="text" name="criterion_na_reason_@Model.Id" id="na-reason-fill-@Model.Id" value="@existing?.NotApplicableReason" placeholder="Reason for N/A (Required if N/A)..." style="display: @(isNA ? "block" : "none"); padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 4px; flex: 1;" />
+        </div>
+    }
+
+    <!-- Remarks Field -->
+    @if (Model.AllowRemarks && Model.ResponseType != EduScope.Domain.Enums.CriterionResponseType.RemarksOnly)
+    {
+        <div style="margin-top: 8px;">
+            <input type="text" name="criterion_remarks_@Model.Id" value="@existing?.Remarks" placeholder="Teacher notes / remarks @(Model.RequireRemarks ? "(Required)" : "(Optional)")..." style="width: 100%; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #fdfdfd;" />
+        </div>
+    }
+</div>
+
+@if (Model.Children.Count > 0)
+{
+    @foreach (var child in Model.Children)
+    {
+        @await Html.PartialAsync("_TeacherFormFillItem", child, new ViewDataDictionary(ViewData))
+    }
+}
+
+<script>
+    function toggleFillNa(checkbox, cId) {
+        const reasonInput = document.getElementById('na-reason-fill-' + cId);
+        if (reasonInput) {
+            reasonInput.style.display = checkbox.checked ? 'block' : 'none';
+            if (checkbox.checked) reasonInput.focus();
+        }
+    }
+
+    async function uploadEvidenceFile(fileInput, cId) {
+        if (!fileInput.files || fileInput.files.length === 0) return;
+        const file = fileInput.files[0];
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const statusEl = document.getElementById('file_status_' + cId);
+        if (statusEl) statusEl.textContent = 'Uploading...';
+
+        try {
+            const resp = await fetch('/api/v1/attachments/upload', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data.success && data.data) {
+                    document.getElementById('file_id_' + cId).value = data.data.fileId;
+                    document.getElementById('file_name_' + cId).value = data.data.fileName;
+                    if (statusEl) statusEl.textContent = '✓ ' + data.data.fileName;
+                }
+            } else {
+                if (statusEl) statusEl.textContent = 'Upload failed.';
+            }
+        } catch (e) {
+            if (statusEl) statusEl.textContent = 'Upload error.';
+        }
+    }
+</script>

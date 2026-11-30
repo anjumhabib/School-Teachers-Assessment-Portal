@@ -1,0 +1,1437 @@
+@{
+    ViewData["Title"] = "Overview — Academic Quality Hub";
+}
+
+<!-- Module 01: Overview (Default View) -->
+<div id="view-overview" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Quality Hub</div>
+            <h1>Good morning, Nadia 👋</h1>
+            <p class="lead">Here is your institutional monitoring and assessment snapshot for today.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.navigateTo('tasks')">Open My Tasks</button>
+            <button class="btn" onclick="EduScope.navigateTo('reports')">Generate Report</button>
+        </div>
+    </div>
+
+    <!-- 4 KPI Metrics -->
+    <div class="grid cols4">
+        <div class="card metric">
+            <div class="mi">🗂️</div>
+            <div class="k">Assigned Assessments</div>
+            <div class="v" id="metric-assigned-count">8</div>
+            <div class="sub">Across visible assignments</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">✅</div>
+            <div class="k">Completed / Submitted</div>
+            <div class="v" id="metric-completed-count">5</div>
+            <div class="sub">Included in reporting</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⏱️</div>
+            <div class="k">Awaiting Action</div>
+            <div class="v" id="metric-pending-count">3</div>
+            <div class="sub">Scheduled or in-progress</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⚑</div>
+            <div class="k">Overdue Items</div>
+            <div class="v" id="metric-overdue-count">1</div>
+            <div class="sub">Requires immediate review</div>
+        </div>
+    </div>
+
+    <div style="height: 20px;"></div>
+
+    <div class="layout2">
+        <div class="grid">
+            <!-- Active Tasks Card -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Upcoming & Active Work</h3>
+                    <button class="btn sm" onclick="EduScope.navigateTo('tasks')">View all →</button>
+                </div>
+                <div class="card-pad">
+                    <div class="task-row">
+                        <div class="task-icon">👩‍🏫</div>
+                        <div class="task-mid">
+                            <div class="name" onclick="EduScope.navigateTo('tasks')">Classroom Observation</div>
+                            <div class="line2">Ayesha Malik · Grade 7-A · English · Due Today</div>
+                        </div>
+                        <span class="tag blue">In Progress</span>
+                        <button class="btn sm" onclick="EduScope.navigateTo('tasks')">Open →</button>
+                    </div>
+
+                    <div class="task-row">
+                        <div class="task-icon">🎓</div>
+                        <div class="task-mid">
+                            <div class="name" onclick="EduScope.navigateTo('tasks')">Student Notebook Inspection</div>
+                            <div class="line2">Ali Raza · Grade 7-A · English · Due Tomorrow</div>
+                        </div>
+                        <span class="tag amber">Scheduled</span>
+                        <button class="btn sm" onclick="EduScope.navigateTo('tasks')">Open →</button>
+                    </div>
+
+                    <div class="task-row">
+                        <div class="task-icon">👩‍🏫</div>
+                        <div class="task-mid">
+                            <div class="name" onclick="EduScope.navigateTo('tasks')">Lesson Plan Review</div>
+                            <div class="line2">Bilal Ahmed · Grade 8-B · Mathematics · Submitted</div>
+                        </div>
+                        <span class="tag blue">Submitted</span>
+                        <button class="btn sm" onclick="EduScope.navigateTo('reviews')">Review →</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Quick Actions</h3>
+                </div>
+                <div class="card-pad grid cols2">
+                    <button class="btn" style="display:block; text-align:left; min-height:78px" onclick="EduScope.navigateTo('tasks')">
+                        <div style="font-size:22px; margin-bottom:8px">☑</div>
+                        Complete Assessment
+                    </button>
+                    <button class="btn" style="display:block; text-align:left; min-height:78px" onclick="EduScope.navigateTo('reports')">
+                        <div style="font-size:22px; margin-bottom:8px">▧</div>
+                        Generate Reports
+                    </button>
+                    <button class="btn" style="display:block; text-align:left; min-height:78px" onclick="EduScope.navigateTo('reviews')">
+                        <div style="font-size:22px; margin-bottom:8px">✓</div>
+                        Review Submissions
+                    </button>
+                    <button class="btn" style="display:block; text-align:left; min-height:78px" onclick="EduScope.navigateTo('templates')">
+                        <div style="font-size:22px; margin-bottom:8px">◫</div>
+                        Assessment Templates
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <!-- Completion by Area -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Assessment Completion by Area</h3>
+                    <span class="small subtle">Main Campus</span>
+                </div>
+                <div class="card-pad">
+                    <div class="bar-row">
+                        <div class="bar-head"><b>Lesson Planning</b><b>91%</b></div>
+                        <div class="progress"><b style="width: 91%"></b></div>
+                    </div>
+                    <div class="bar-row">
+                        <div class="bar-head"><b>Classroom Observation</b><b>83%</b></div>
+                        <div class="progress"><b style="width: 83%"></b></div>
+                    </div>
+                    <div class="bar-row">
+                        <div class="bar-head"><b>Notebook Inspection</b><b>76%</b></div>
+                        <div class="progress green"><b style="width: 76%"></b></div>
+                    </div>
+                    <div class="bar-row">
+                        <div class="bar-head"><b>Syllabus Monitoring</b><b>88%</b></div>
+                        <div class="progress"><b style="width: 88%"></b></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Activity -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Recent Activity</h3>
+                </div>
+                <div class="card-pad">
+                    <div class="activity">
+                        <div class="dot"></div>
+                        <div>
+                            <strong>Sana Fatima — Saved classroom observation draft</strong>
+                            <p>10:25 AM · Grade 7-A English</p>
+                        </div>
+                    </div>
+                    <div class="activity">
+                        <div class="dot"></div>
+                        <div>
+                            <strong>Farah Iqbal — Approved lesson plan review</strong>
+                            <p>Yesterday · Grade 8-B Mathematics</p>
+                        </div>
+                    </div>
+                    <div class="activity">
+                        <div class="dot"></div>
+                        <div>
+                            <strong>Nadia Siddiqui — Published template version 1</strong>
+                            <p>2 days ago · Notebook Inspection (TMP-102)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 02: My Tasks -->
+<div id="view-tasks" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Workflow</div>
+            <h1>My Tasks</h1>
+            <p class="lead">Scheduled observations, student notebook inspections and coordinator deadlines.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Starting new coordinator assessment task...')">+ Start Assessment</button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment / Target</th>
+                        <th>Coordinator</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th>Score</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Classroom Observation</div>
+                            <div class="line2">Ayesha Malik · Grade 7-A · English</div>
+                        </td>
+                        <td>Sana Fatima</td>
+                        <td>Today</td>
+                        <td><span class="tag blue">In Progress</span></td>
+                        <td>—</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Opening Classroom Observation task...')">Open →</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Student Notebook Inspection</div>
+                            <div class="line2">Ali Raza · Grade 7-A · English</div>
+                        </td>
+                        <td>Sana Fatima</td>
+                        <td>Tomorrow</td>
+                        <td><span class="tag amber">Scheduled</span></td>
+                        <td>—</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Opening Student Notebook Inspection task...')">Open →</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Classroom Observation</div>
+                            <div class="line2">Hina Tariq · Grade 6-A · Science</div>
+                        </td>
+                        <td>Usman Khan</td>
+                        <td>3 days ago</td>
+                        <td><span class="tag green">Approved</span></td>
+                        <td><strong>90%</strong></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing finalized assessment record...')">View →</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 03: Planner / Calendar -->
+<div id="view-calendar" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Planning</div>
+            <h1>Academic Work Planner</h1>
+            <p class="lead">Seven-day view of assigned observations and recurring evaluations.</p>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <p class="lead">Scheduled inspections across Monday through Friday for Main Campus.</p>
+        <div class="grid cols4" style="margin-top: 15px;">
+            <div class="card card-pad" style="background:#fbfcfe">
+                <b>Monday</b>
+                <div style="font-size:20px; font-weight:800; margin:6px 0">Nov 16</div>
+                <div class="tag blue">2 Completed</div>
+            </div>
+            <div class="card card-pad" style="border-color:#6d9df4; background:#f4f8ff">
+                <b>Tuesday (Today)</b>
+                <div style="font-size:20px; font-weight:800; margin:6px 0">Nov 17</div>
+                <div class="tag blue">1 In Progress</div>
+            </div>
+            <div class="card card-pad" style="background:#fbfcfe">
+                <b>Wednesday</b>
+                <div style="font-size:20px; font-weight:800; margin:6px 0">Nov 18</div>
+                <div class="tag amber">1 Scheduled</div>
+            </div>
+            <div class="card card-pad" style="background:#fbfcfe">
+                <b>Thursday</b>
+                <div style="font-size:20px; font-weight:800; margin:6px 0">Nov 19</div>
+                <div class="tag amber">2 Scheduled</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 04: Assessment Records -->
+<div id="view-assessments" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Evaluation Management</div>
+            <h1>Assessment Records</h1>
+            <p class="lead">View draft, submitted, returned and approved assessment instances across all assigned coordinators.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Starting new coordinator assessment workflow.')">+ New Assessment</button>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">📝</div>
+            <div class="k">Assessment Records</div>
+            <div class="v">8</div>
+            <div class="sub">Across visible assignments</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">✅</div>
+            <div class="k">Approved Records</div>
+            <div class="v">5</div>
+            <div class="sub">Finalized and reported</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⏳</div>
+            <div class="k">Under Review</div>
+            <div class="v">2</div>
+            <div class="sub">Awaiting authorization</div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment / Target</th>
+                        <th>Coordinator</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th>Score</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Classroom Observation</div>
+                            <div class="line2">Ayesha Malik · Grade 7-A · English</div>
+                        </td>
+                        <td>Sana Fatima</td>
+                        <td>Today</td>
+                        <td><span class="tag blue">In Progress</span></td>
+                        <td>—</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Opening Classroom Observation assessment draft...')">Open</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Lesson Plan Review</div>
+                            <div class="line2">Bilal Ahmed · Grade 8-B · Mathematics</div>
+                        </td>
+                        <td>Sana Fatima</td>
+                        <td>Yesterday</td>
+                        <td><span class="tag blue">Submitted</span></td>
+                        <td><strong>82%</strong></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Opening submitted assessment for review...')">View</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Classroom Observation</div>
+                            <div class="line2">Hina Tariq · Grade 6-A · Science</div>
+                        </td>
+                        <td>Usman Khan</td>
+                        <td>3 days ago</td>
+                        <td><span class="tag green">Approved</span></td>
+                        <td><strong>90%</strong></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing finalized assessment details...')">View</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Student Notebook Inspection</div>
+                            <div class="line2">Maryam Noor · Grade 6-B · Science</div>
+                        </td>
+                        <td>Usman Khan</td>
+                        <td>2 days ago</td>
+                        <td><span class="tag red">Returned</span></td>
+                        <td><strong>60%</strong></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Reviewing returned notebook inspection feedback...')">Open</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 05: Teacher Forms -->
+<div id="view-teacherForms" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Teacher Self-Declaration</div>
+            <h1>Teacher Forms</h1>
+            <p class="lead">Teacher-submitted academic information, syllabus progress and self-reviews, separate from coordinator-verified assessments.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Creating new syllabus progress declaration...')">+ New Progress Form</button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Form Name</th>
+                        <th>Teacher</th>
+                        <th>Class / Subject</th>
+                        <th>Syllabus Progress</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Weekly Syllabus Progress</div>
+                            <div class="line2">Week of Nov 17, 2026</div>
+                        </td>
+                        <td>Ayesha Malik</td>
+                        <td>Grade 7-A · English</td>
+                        <td>
+                            <div style="display:flex; align-items:center; gap:8px">
+                                <span style="font-weight:700">72%</span>
+                                <div class="progress" style="width:100px"><b style="width:72%"></b></div>
+                            </div>
+                        </td>
+                        <td><span class="tag blue">Draft</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Opening teacher syllabus progress form...')">Open</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Weekly Syllabus Progress</div>
+                            <div class="line2">Week of Nov 10, 2026</div>
+                        </td>
+                        <td>Bilal Ahmed</td>
+                        <td>Grade 8-B · Mathematics</td>
+                        <td>
+                            <div style="display:flex; align-items:center; gap:8px">
+                                <span style="font-weight:700">84%</span>
+                                <div class="progress green" style="width:100px"><b style="width:84%"></b></div>
+                            </div>
+                        </td>
+                        <td><span class="tag blue">Submitted</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Reviewing submitted syllabus report...')">Open</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Monthly Teacher Self-Review</div>
+                            <div class="line2">Month of October 2026</div>
+                        </td>
+                        <td>Hina Tariq</td>
+                        <td>Grade 6-A · Science</td>
+                        <td>
+                            <div style="display:flex; align-items:center; gap:8px">
+                                <span style="font-weight:700">78%</span>
+                                <div class="progress green" style="width:100px"><b style="width:78%"></b></div>
+                            </div>
+                        </td>
+                        <td><span class="tag green">Reviewed</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing archived teacher review...')">Open</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="callout" style="margin-top:16px">
+        <b>Separation of Concerns:</b> Teacher-reported progress is a self-declaration and is not automatically verified. Coordinators independently compare submitted data against observation records and student notebook audits.
+    </div>
+</div>
+
+<!-- Module 06: My Observations -->
+<div id="view-observations" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Feedback</div>
+            <h1>My Observations</h1>
+            <p class="lead">Approved coordinator feedback, evaluations and commendations released to the teacher.</p>
+        </div>
+    </div>
+    <div class="grid cols2">
+        <div class="card card-pad">
+            <div class="item-head">
+                <b>Lesson Plan Review</b>
+                <span class="tag green">Released</span>
+            </div>
+            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
+            <div class="stat-line">
+                <span>Assessment Score</span>
+                <strong style="color:var(--green); font-size:16px">95%</strong>
+            </div>
+            <div class="callout" style="margin:12px 0">
+                "Excellent alignment with learning goals. Activity transitions were smooth and differentiated tasks accommodated varied student abilities."
+            </div>
+            <div class="actions" style="margin-top:14px">
+                <button class="btn sm" onclick="EduScope.showToast('Viewing full rubric scores and criteria...')">View Details</button>
+                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged.')">Acknowledge</button>
+            </div>
+        </div>
+        <div class="card card-pad">
+            <div class="item-head">
+                <b>Classroom Observation</b>
+                <span class="tag green">Released</span>
+            </div>
+            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
+            <div class="stat-line">
+                <span>Assessment Score</span>
+                <strong style="color:var(--green); font-size:16px">88%</strong>
+            </div>
+            <div class="callout" style="margin:12px 0">
+                "Active student participation throughout the lesson. Recommend increasing wait time after asking higher-order analytical questions."
+            </div>
+            <div class="actions" style="margin-top:14px">
+                <button class="btn sm" onclick="EduScope.showToast('Viewing full rubric scores and criteria...')">View Details</button>
+                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged.')">Acknowledge</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 07: Academic Setup -->
+<div id="view-academic" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Institutional Configuration</div>
+            <h1>Academic Structure</h1>
+            <p class="lead">Manage academic sessions, grades, classes, sections, subjects and teacher allocations.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Adding new class or section...')">+ Add Class</button>
+        </div>
+    </div>
+
+    <!-- Academic Setup Tabs -->
+    <div class="tabs">
+        <button class="tab academic-tab-btn active" data-academic-tab="classes">Classes & Sections</button>
+        <button class="tab academic-tab-btn" data-academic-tab="subjects">Subjects</button>
+        <button class="tab academic-tab-btn" data-academic-tab="sessions">Academic Sessions</button>
+        <button class="tab academic-tab-btn" data-academic-tab="mappings">Teacher Mappings</button>
+    </div>
+
+    <!-- Tab 1: Classes -->
+    <div id="academic-tab-classes" class="academic-tab-content">
+        <div class="grid cols3">
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 6-A</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Hina Tariq</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>30</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 6-A...')">View Class Details</button>
+            </div>
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 6-B</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Hina Tariq</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>28</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 6-B...')">View Class Details</button>
+            </div>
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 7-A</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Ayesha Malik</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>32</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 7-A...')">View Class Details</button>
+            </div>
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 7-B</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Ayesha Malik</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>31</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 7-B...')">View Class Details</button>
+            </div>
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 8-A</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Bilal Ahmed</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>29</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 8-A...')">View Class Details</button>
+            </div>
+            <div class="card card-pad">
+                <div class="item-head"><b>Grade 8-B</b><span class="tag green">Active</span></div>
+                <p class="subtle small">Class Teacher: Bilal Ahmed</p>
+                <div class="stat-line"><span>Students Enrolled</span><strong>34</strong></div>
+                <button class="btn sm" style="margin-top:8px" onclick="EduScope.showToast('Viewing roster for Grade 8-B...')">View Class Details</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 2: Subjects -->
+    <div id="academic-tab-subjects" class="academic-tab-content hidden">
+        <div class="grid cols3">
+            <div class="card card-pad">
+                <b>📚 English Language & Literature</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 6 weekly periods</p>
+                <span class="tag blue">Core Subject</span>
+            </div>
+            <div class="card card-pad">
+                <b>📐 Mathematics</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 6 weekly periods</p>
+                <span class="tag blue">Core Subject</span>
+            </div>
+            <div class="card card-pad">
+                <b>🔬 General Science</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 5 weekly periods</p>
+                <span class="tag blue">Core Subject</span>
+            </div>
+            <div class="card card-pad">
+                <b>📖 Urdu Language</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 4 weekly periods</p>
+                <span class="tag blue">Core Subject</span>
+            </div>
+            <div class="card card-pad">
+                <b>🕌 Islamiyat & Ethics</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 3 weekly periods</p>
+                <span class="tag blue">Core Subject</span>
+            </div>
+            <div class="card card-pad">
+                <b>💻 Computer Studies & IT</b>
+                <p class="subtle small" style="margin-top:6px">Grades 6–8 · 3 weekly periods</p>
+                <span class="tag green">Elective</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 3: Sessions -->
+    <div id="academic-tab-sessions" class="academic-tab-content hidden">
+        <div class="card card-pad">
+            <div class="item-head" style="padding:14px 0; border-bottom:1px solid #edf0f6">
+                <div>
+                    <b>Academic Session 2026–2027</b>
+                    <div class="line2">August 1, 2026 – May 31, 2027 · Active Terms: Term 1, Term 2</div>
+                </div>
+                <span class="tag green">Active Session</span>
+            </div>
+            <div class="item-head" style="padding:14px 0">
+                <div>
+                    <b>Academic Session 2025–2026</b>
+                    <div class="line2">August 1, 2025 – May 31, 2026 · Archived</div>
+                </div>
+                <span class="tag gray">Archived</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 4: Mappings -->
+    <div id="academic-tab-mappings" class="academic-tab-content hidden">
+        <div class="card">
+            <div class="table-wrap">
+                <table class="tbl">
+                    <thead>
+                        <tr>
+                            <th>Teacher</th>
+                            <th>Class & Section</th>
+                            <th>Subject Offering</th>
+                            <th>Periods / Week</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Ayesha Malik</strong></td>
+                            <td>Grade 7-A</td>
+                            <td>English Language</td>
+                            <td>6</td>
+                            <td><span class="tag green">Active</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Bilal Ahmed</strong></td>
+                            <td>Grade 8-B</td>
+                            <td>Mathematics</td>
+                            <td>6</td>
+                            <td><span class="tag green">Active</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Hina Tariq</strong></td>
+                            <td>Grade 6-A</td>
+                            <td>General Science</td>
+                            <td>5</td>
+                            <td><span class="tag green">Active</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 08: Students & Enrollments -->
+<div id="view-students" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Student Registry</div>
+            <h1>Students & Enrollments</h1>
+            <p class="lead">Student profiles, section membership and rosters sampled for student-level notebook inspections and learning checks.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Enrolling new student...')">+ Enroll Student</button>
+        </div>
+    </div>
+    <div class="filters">
+        <input class="input" placeholder="Search student name or roll number..." id="student-search-input">
+        <select class="select" id="student-grade-filter">
+            <option>All Grades</option>
+            <option>Grade 6-A</option>
+            <option>Grade 6-B</option>
+            <option selected>Grade 7-A</option>
+            <option>Grade 7-B</option>
+            <option>Grade 8-A</option>
+            <option>Grade 8-B</option>
+        </select>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Student Name</th>
+                        <th>Roll Number</th>
+                        <th>Class / Section</th>
+                        <th>Guardian</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Ali Raza</div>
+                            <div class="line2">Student ID: ST-001 · English notebook inspection due</div>
+                        </td>
+                        <td>07-014</td>
+                        <td>Grade 7-A</td>
+                        <td>Ahmed Raza</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing profile for Ali Raza...')">View Student</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Fatima Zahra</div>
+                            <div class="line2">Student ID: ST-002 · High reading comprehension</div>
+                        </td>
+                        <td>07-018</td>
+                        <td>Grade 7-A</td>
+                        <td>Umar Farooq</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing profile for Fatima Zahra...')">View Student</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Hamza Ali</div>
+                            <div class="line2">Student ID: ST-003 · Remedial mathematics support</div>
+                        </td>
+                        <td>07-023</td>
+                        <td>Grade 7-A</td>
+                        <td>Khalid Ali</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing profile for Hamza Ali...')">View Student</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Maryam Noor</div>
+                            <div class="line2">Student ID: ST-004 · Science notebook follow-up</div>
+                        </td>
+                        <td>06-011</td>
+                        <td>Grade 6-B</td>
+                        <td>Asad Noor</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing profile for Maryam Noor...')">View Student</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="callout" style="margin-top:16px">
+        <b>Data Isolation Note:</b> Student records are scoped strictly to the enrolled campus. Coordinators can sample individual students or assess entire sections according to assignment rules.
+    </div>
+</div>
+
+<!-- Module 09: People & Access -->
+<div id="view-directory" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Staff & Access Control</div>
+            <h1>People & Access</h1>
+            <p class="lead">Staff directory, coordinator scope assignments, academic leadership and user permissions.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Adding new staff member...')">+ Add Staff Member</button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Name & Email</th>
+                        <th>Role</th>
+                        <th>Department / Area</th>
+                        <th>Assigned Scope</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Nadia Siddiqui</div>
+                            <div class="line2">nadia@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag purple">Principal</span></td>
+                        <td>School Leadership</td>
+                        <td>Whole School (Main Campus)</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing permissions for Nadia Siddiqui...')">Details</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Farah Iqbal</div>
+                            <div class="line2">farah@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag blue">Senior Coordinator</span></td>
+                        <td>Academic Supervision</td>
+                        <td>Grades 6–8 (Middle Section)</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing permissions for Farah Iqbal...')">Details</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Sana Fatima</div>
+                            <div class="line2">sana@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag blue">Coordinator</span></td>
+                        <td>English & Mathematics</td>
+                        <td>Grades 7–8</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing permissions for Sana Fatima...')">Details</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Usman Khan</div>
+                            <div class="line2">usman@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag blue">Coordinator</span></td>
+                        <td>Science</td>
+                        <td>Grades 6–8</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing permissions for Usman Khan...')">Details</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Ayesha Malik</div>
+                            <div class="line2">ayesha@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag green">Teacher</span></td>
+                        <td>English</td>
+                        <td>Grade 7-A (Class Teacher)</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing teacher profile for Ayesha Malik...')">Details</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Bilal Ahmed</div>
+                            <div class="line2">bilal@greenfield.edu.pk</div>
+                        </td>
+                        <td><span class="tag green">Teacher</span></td>
+                        <td>Mathematics</td>
+                        <td>Grade 8-B (Class Teacher)</td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing teacher profile for Bilal Ahmed...')">Details</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="callout" style="margin-top:17px">
+        <b>Tenancy & RBAC:</b> Access is governed by Tenant + School + Branch + User Role + Scope Mapping. Coordinator write permissions are strictly bound to assigned grades, classes and subjects.
+    </div>
+</div>
+
+<!-- Module 10: Assessment Builder / Templates -->
+<div id="view-templates" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Rubric Design</div>
+            <h1>Assessment Template Builder</h1>
+            <p class="lead">Reusable scoring criteria trees, hybrid weighting, and versioned rubrics.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Creating new assessment template rubric...')">+ New Template</button>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Template Name</th>
+                        <th>Target</th>
+                        <th>Version</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>TMP-101</strong></td>
+                        <td>Classroom Observation</td>
+                        <td>Teacher</td>
+                        <td>v1</td>
+                        <td><span class="tag green">Published</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing criteria hierarchy for TMP-101...')">Edit Criteria</button></td>
+                    </tr>
+                    <tr>
+                        <td><strong>TMP-102</strong></td>
+                        <td>Student Notebook Inspection</td>
+                        <td>Student</td>
+                        <td>v1</td>
+                        <td><span class="tag green">Published</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing criteria hierarchy for TMP-102...')">Edit Criteria</button></td>
+                    </tr>
+                    <tr>
+                        <td><strong>TMP-103</strong></td>
+                        <td>Lesson Plan Review</td>
+                        <td>Teacher</td>
+                        <td>v1</td>
+                        <td><span class="tag green">Published</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Editing criteria hierarchy for TMP-103...')">Edit Criteria</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 11: Task Assignments -->
+<div id="view-assignments" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Work Allocation</div>
+            <h1>Task Assignments</h1>
+            <p class="lead">Connect assessment templates with coordinators, target academic scopes, and recurring scheduling rules.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Creating new coordinator recurring assignment...')">+ Create Assignment</button>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">↔</div>
+            <div class="k">Active Assignments</div>
+            <div class="v">4</div>
+            <div class="sub">Recurring and one-time rules</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">👥</div>
+            <div class="k">Assigned Coordinators</div>
+            <div class="v">2</div>
+            <div class="sub">Across 3 academic grades</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">🗓</div>
+            <div class="k">Task Occurrences</div>
+            <div class="v">8</div>
+            <div class="sub">Generated by recurrence engine</div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment Template</th>
+                        <th>Coordinator</th>
+                        <th>Class / Subject Scope</th>
+                        <th>Frequency</th>
+                        <th>Next Due</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Classroom Observation (TMP-101)</strong></td>
+                        <td>Sana Fatima</td>
+                        <td>Grade 7-A · English</td>
+                        <td>Monthly</td>
+                        <td>Today</td>
+                        <td><span class="tag green">Active</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Student Notebook Inspection (TMP-102)</strong></td>
+                        <td>Sana Fatima</td>
+                        <td>Grade 7-A · English</td>
+                        <td>Weekly</td>
+                        <td>Tomorrow</td>
+                        <td><span class="tag green">Active</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Lesson Plan Review (TMP-103)</strong></td>
+                        <td>Usman Khan</td>
+                        <td>Grade 6-A · Science</td>
+                        <td>Daily</td>
+                        <td>Tomorrow</td>
+                        <td><span class="tag green">Active</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Syllabus Coverage Review (TMP-104)</strong></td>
+                        <td>Sana Fatima</td>
+                        <td>Grade 7-A · English</td>
+                        <td>Monthly</td>
+                        <td>In 4 days</td>
+                        <td><span class="tag green">Active</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 12: Reviews & Approvals -->
+<div id="view-reviews" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Quality Assurance</div>
+            <h1>Review & Approve</h1>
+            <p class="lead">Submitted coordinator assessments awaiting supervisory authorization.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment</th>
+                        <th>Evaluator</th>
+                        <th>Target</th>
+                        <th>Score</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Lesson Plan Review</td>
+                        <td>Sana Fatima</td>
+                        <td>Bilal Ahmed (Grade 8-B)</td>
+                        <td><strong>82%</strong></td>
+                        <td><span class="tag blue">Under Review</span></td>
+                        <td>
+                            <button class="btn sm green" onclick="EduScope.showToast('Assessment Approved and feedback released!')">Approve</button>
+                            <button class="btn sm danger" onclick="EduScope.showToast('Returned to coordinator for revision.')">Return</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 13: Corrective Actions -->
+<div id="view-actions" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Continuous Quality Improvement</div>
+            <h1>Corrective Actions</h1>
+            <p class="lead">Track observation findings, assigned improvements, responsible teachers, deadlines and resolution audits.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Initiating new corrective action follow-up...')">+ New Corrective Action</button>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">⚑</div>
+            <div class="k">Open Actions</div>
+            <div class="v">1</div>
+            <div class="sub">Requires remedial plan</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">↗</div>
+            <div class="k">In Progress</div>
+            <div class="v">1</div>
+            <div class="sub">Under active implementation</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">✓</div>
+            <div class="k">Resolved</div>
+            <div class="v">1</div>
+            <div class="sub">Verified and closed</div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Action Required</th>
+                        <th>Responsible Teacher</th>
+                        <th>Action Owner</th>
+                        <th>Due Date</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Improve notebook checking consistency</div>
+                            <div class="line2">CA-01 · Linked to Notebook Inspection (T-1006)</div>
+                        </td>
+                        <td>Hina Tariq</td>
+                        <td>Sana Fatima</td>
+                        <td>In 5 days</td>
+                        <td><span class="tag red">High</span></td>
+                        <td><span class="tag red">Open</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Updating progress note for CA-01...')">Update</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Update lesson plan learning activities</div>
+                            <div class="line2">CA-02 · Linked to Lesson Plan Review (T-1003)</div>
+                        </td>
+                        <td>Bilal Ahmed</td>
+                        <td>Farah Iqbal</td>
+                        <td>In 7 days</td>
+                        <td><span class="tag amber">Medium</span></td>
+                        <td><span class="tag blue">In Progress</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Updating progress note for CA-02...')">Update</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Share best practices for student engagement</div>
+                            <div class="line2">CA-03 · Linked to Classroom Observation (T-1007)</div>
+                        </td>
+                        <td>Ayesha Malik</td>
+                        <td>Sana Fatima</td>
+                        <td>Yesterday</td>
+                        <td><span class="tag gray">Low</span></td>
+                        <td><span class="tag green">Resolved</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Viewing resolution history for CA-03...')">View</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 14: Reports & Documents -->
+<div id="view-reports" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Institutional Reporting</div>
+            <h1>Reports & Documents</h1>
+            <p class="lead">Official monitoring reports, teacher appraisals, and exportable data archives.</p>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom: 20px;">
+        <div class="card card-pad">
+            <h3>Weekly Coordinator Report</h3>
+            <p class="subtle small">Summary of inspections and compliance metrics for the current week.</p>
+            <button class="btn sm primary" onclick="EduScope.showToast('Generating official Weekly Coordinator DOCX...')">Export DOCX</button>
+            <button class="btn sm" onclick="window.print()">Export PDF</button>
+        </div>
+        <div class="card card-pad">
+            <h3>Teacher Quality Appraisal</h3>
+            <p class="subtle small">Classroom observation scores across teaching methods and student engagement.</p>
+            <button class="btn sm primary" onclick="EduScope.showToast('Generating Teacher Quality Appraisal DOCX...')">Export DOCX</button>
+            <button class="btn sm" onclick="window.print()">Export PDF</button>
+        </div>
+        <div class="card card-pad">
+            <h3>Student Notebook Audit</h3>
+            <p class="subtle small">Class-wide student notebook completion and teacher checking audit.</p>
+            <button class="btn sm" onclick="EduScope.showToast('Exporting Student Notebook Audit CSV...')">Export CSV</button>
+        </div>
+    </div>
+</div>
+
+<!-- Module 15: Analytics & Insights -->
+<div id="view-insights" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Analytics</div>
+            <h1>Analytics & Trends</h1>
+            <p class="lead">Institutional assessment coverage, coordinator productivity, score distributions and departmental trends.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.navigateTo('reports')">Open Reports →</button>
+        </div>
+    </div>
+    <div class="grid cols4" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">◉</div>
+            <div class="k">Task Completion</div>
+            <div class="v">88%</div>
+            <div class="sub">Submitted or approved</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">▥</div>
+            <div class="k">Average Score</div>
+            <div class="v">89%</div>
+            <div class="sub">Scored observations</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">◫</div>
+            <div class="k">Recorded Assessments</div>
+            <div class="v">8</div>
+            <div class="sub">Current term scope</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">♙</div>
+            <div class="k">Active Coordinators</div>
+            <div class="v">2</div>
+            <div class="sub">Main Campus team</div>
+        </div>
+    </div>
+    <div class="grid cols2">
+        <div class="card">
+            <div class="card-head">
+                <h3 class="section-title">Completion by Assessment Category</h3>
+            </div>
+            <div class="card-pad">
+                <div class="bar-row">
+                    <div class="bar-head"><b>Lesson Plan Review</b><b>91%</b></div>
+                    <div class="progress"><b style="width:91%"></b></div>
+                </div>
+                <div class="bar-row">
+                    <div class="bar-head"><b>Classroom Observation</b><b>83%</b></div>
+                    <div class="progress"><b style="width:83%"></b></div>
+                </div>
+                <div class="bar-row">
+                    <div class="bar-head"><b>Student Notebook Inspection</b><b>76%</b></div>
+                    <div class="progress green"><b style="width:76%"></b></div>
+                </div>
+                <div class="bar-row">
+                    <div class="bar-head"><b>Syllabus Monitoring</b><b>88%</b></div>
+                    <div class="progress"><b style="width:88%"></b></div>
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head">
+                <h3 class="section-title">Teacher Observation Performance Snapshot</h3>
+            </div>
+            <div class="card-pad">
+                <div class="item">
+                    <b>Ayesha Malik · English</b>
+                    <div class="stat-line"><span>Average Observation Score</span><strong>95%</strong></div>
+                    <div class="progress green"><b style="width:95%"></b></div>
+                </div>
+                <div class="item" style="margin-top:10px">
+                    <b>Bilal Ahmed · Mathematics</b>
+                    <div class="stat-line"><span>Average Observation Score</span><strong>82%</strong></div>
+                    <div class="progress"><b style="width:82%"></b></div>
+                </div>
+                <div class="item" style="margin-top:10px">
+                    <b>Hina Tariq · Science</b>
+                    <div class="stat-line"><span>Average Observation Score</span><strong>90%</strong></div>
+                    <div class="progress green"><b style="width:90%"></b></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 16: Notifications -->
+<div id="view-notifications" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Communication Center</div>
+            <h1>Notifications & Alerts</h1>
+            <p class="lead">System alerts, submission approvals, scheduled observation reminders and corrective action deadlines.</p>
+        </div>
+        <div class="actions">
+            <button class="btn" onclick="EduScope.showToast('All notifications marked as read.')">Mark All Read</button>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <div class="task-row">
+            <div class="task-icon">✓</div>
+            <div class="task-mid">
+                <div class="name">Assessment Awaiting Supervisory Review <span class="tag blue">New</span></div>
+                <div class="line2">Bilal Ahmed — Lesson Plan Review submitted by Sana Fatima · Today, 10:20 AM</div>
+            </div>
+            <button class="btn sm primary" onclick="EduScope.navigateTo('reviews')">Review →</button>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">⏱</div>
+            <div class="task-mid">
+                <div class="name">Notebook Inspection Due Tomorrow <span class="tag blue">New</span></div>
+                <div class="line2">Grade 7-A English — Student: Ali Raza · Assigned to Sana Fatima</div>
+            </div>
+            <button class="btn sm" onclick="EduScope.navigateTo('tasks')">Open Task →</button>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">⚑</div>
+            <div class="task-mid">
+                <div class="name">Corrective Action Assigned</div>
+                <div class="line2">Improve notebook checking consistency assigned to Hina Tariq · Yesterday</div>
+            </div>
+            <button class="btn sm" onclick="EduScope.navigateTo('actions')">View Action →</button>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">♧</div>
+            <div class="task-mid">
+                <div class="name">Classroom Observation Approved</div>
+                <div class="line2">Ayesha Malik — Classroom Observation authorized by Nadia Siddiqui · 2 days ago</div>
+            </div>
+            <button class="btn sm" onclick="EduScope.navigateTo('observations')">View Feedback →</button>
+        </div>
+    </div>
+</div>
+
+<!-- Module 17: Settings -->
+<div id="view-settings" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">System Configuration</div>
+            <h1>School Settings</h1>
+            <p class="lead">Institution identity, supervisory approval policies, submission rules and teacher visibility controls.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Settings saved successfully.')">Save Settings</button>
+        </div>
+    </div>
+    <div class="card card-pad" style="max-width:850px">
+        <div class="form-grid">
+            <div class="field">
+                <label>Institution Name</label>
+                <input class="input" value="Greenfield Public School">
+            </div>
+            <div class="field">
+                <label>Active Campus</label>
+                <input class="input" value="Main Campus">
+            </div>
+            <div class="field">
+                <label>Assessment Approval Policy</label>
+                <select class="select">
+                    <option selected>Senior Coordinator Review & Sign-off</option>
+                    <option>Principal Final Approval Required</option>
+                    <option>Auto-finalize on Submission</option>
+                    <option>Two-Level Hierarchical Approval</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>Late Submission Policy</label>
+                <select class="select">
+                    <option selected>Allowed with Overdue Flag</option>
+                    <option>Require Written Supervisor Justification</option>
+                    <option>Locked Immediately After Deadline</option>
+                </select>
+            </div>
+            <div class="field full">
+                <label>Teacher Observation Visibility</label>
+                <select class="select">
+                    <option selected>Visible After Supervisory Approval</option>
+                    <option>Visible Immediately on Submission</option>
+                    <option>Never Visible Without Explicit Coordinator Release</option>
+                </select>
+            </div>
+        </div>
+        <div class="divider"></div>
+        <p class="subtle small">
+            <b>Production Policy Notice:</b> Settings are enforced at both the API and database levels. Changes to approval workflows create versioned audit records in compliance with school board policy.
+        </p>
+    </div>
+</div>
+
+<!-- Module 18: Audit Trail -->
+<div id="view-audit" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Compliance & Traceability</div>
+            <h1>Audit Trail</h1>
+            <p class="lead">Immutable history of academic observations, rubric edits, approval decisions and configuration changes.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Performed By</th>
+                        <th>Action Performed</th>
+                        <th>Entity Reference</th>
+                        <th>IP / Channel</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Today, 10:25 AM</td>
+                        <td><strong>Sana Fatima</strong></td>
+                        <td>Saved classroom observation draft</td>
+                        <td>T-1001 (Ayesha Malik)</td>
+                        <td>Web Portal · 192.168.1.45</td>
+                    </tr>
+                    <tr>
+                        <td>Yesterday, 04:12 PM</td>
+                        <td><strong>Farah Iqbal</strong></td>
+                        <td>Approved lesson plan review (Score: 82%)</td>
+                        <td>T-1007 (Bilal Ahmed)</td>
+                        <td>Web Portal · 192.168.1.18</td>
+                    </tr>
+                    <tr>
+                        <td>Nov 15, 09:30 AM</td>
+                        <td><strong>Nadia Siddiqui</strong></td>
+                        <td>Published template version 1</td>
+                        <td>TMP-102 (Notebook Inspection)</td>
+                        <td>Web Portal · 192.168.1.10</td>
+                    </tr>
+                    <tr>
+                        <td>Nov 14, 02:15 PM</td>
+                        <td><strong>Zoya Aslam</strong></td>
+                        <td>Created student enrollment record</td>
+                        <td>ST-001 (Ali Raza · Grade 7-A)</td>
+                        <td>Web Portal · 192.168.1.22</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Module 19: School Tenants & Subscriptions -->
+<div id="view-tenants" class="module-view hidden">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Platform Administration</div>
+            <h1>School Tenants & Packages</h1>
+            <p class="lead">Multi-school platform management, packages, quotas and SaaS billing controls.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Organization Name</th>
+                        <th>Campuses</th>
+                        <th>Package Plan</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Greenfield Public School</strong></td>
+                        <td>1 Campus</td>
+                        <td>Professional (PRO)</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Managing tenant subscription...')">Manage</button></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Beacon Academy (Demo)</strong></td>
+                        <td>2 Campuses</td>
+                        <td>Free Trial (TRIAL)</td>
+                        <td><span class="tag blue">Trial</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('Managing tenant subscription...')">Manage</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

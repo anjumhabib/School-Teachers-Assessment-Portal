@@ -1,0 +1,273 @@
+@model EduScope.Web.Models.ReviewsIndexViewModel
+@using System.Text.Encodings.Web
+@{
+    ViewData["Title"] = "Review & Approval Queue — EduScope";
+}
+
+<!-- Module 12: Reviews & Approvals -->
+<div id="view-reviews" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Quality Assurance &amp; Oversight</div>
+            <h1>Review &amp; Approve</h1>
+            <p class="lead">Submitted coordinator assessments awaiting supervisory authorization by the principal or senior coordinator.</p>
+        </div>
+        <div class="actions">
+            <a href="/assessments" class="btn">
+                All Assessment Records
+            </a>
+            <a href="/tasks" class="btn primary">
+                My Tasks
+            </a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @Model.ErrorMessage
+        </div>
+    }
+
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">⏳</div>
+            <div class="k">Pending Reviews</div>
+            <div class="v">@Model.TotalPending</div>
+            <div class="sub">Submissions awaiting sign-off</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">📝</div>
+            <div class="k">Under Review</div>
+            <div class="v">@Model.UnderReviewCount</div>
+            <div class="sub">Ready for supervisory review</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">↩</div>
+            <div class="k">Returned for Revision</div>
+            <div class="v">@Model.ReturnedCount</div>
+            <div class="sub">Awaiting coordinator update</div>
+        </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px; padding:12px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; max-width:100%;">
+                <input type="text" id="review-search-input" class="input" placeholder="🔍 Search by student, task, evaluator..." oninput="filterReviews()" style="width:100%; max-width:300px;" />
+                <button type="button" class="btn sm" onclick="clearSearch()">Clear</button>
+            </div>
+            <div class="sub-nav" style="margin:0;">
+                <button type="button" class="sub-nav-btn active review-type-tab" onclick="filterTargetType('all', this)">All (@Model.PendingReviews.Count)</button>
+                <button type="button" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Student', this)">Students (@Model.PendingReviews.Count(r => r.TargetType == "Student"))</button>
+                <button type="button" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Teacher', this)">Teachers (@Model.PendingReviews.Count(r => r.TargetType == "Teacher"))</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl" id="reviews-table">
+                <thead>
+                    <tr>
+                        <th>Assessment Task</th>
+                        <th>Evaluator Coordinator</th>
+                        <th>Target Academic Scope</th>
+                        <th>Calculated Score</th>
+                        <th>Submitted</th>
+                        <th>Status</th>
+                        <th style="width:220px; text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.PendingReviews == null || Model.PendingReviews.Count == 0)
+                    {
+                        <tr id="no-reviews-row">
+                            <td colspan="7" class="empty" style="text-align:center; padding:32px;">
+                                No assessment submissions currently pending review. Submissions by coordinators will appear here for quality review and approval.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var rev in Model.PendingReviews)
+                        {
+                            var statusClass = rev.Status switch
+                            {
+                                "Approved" => "green",
+                                "Submitted" => "purple",
+                                "UnderReview" => "blue",
+                                "Returned" => "red",
+                                _ => "amber"
+                            };
+
+                            var searchData = $"{rev.TaskTitle} {rev.TaskCode} {rev.TargetName} {rev.TemplateName} {rev.TemplateCode} {rev.EvaluatorName} {rev.GradeName} {rev.SectionName} {rev.SubjectName}".ToLowerInvariant();
+
+                            <tr class="review-row" data-target-type="@rev.TargetType" data-search="@searchData">
+                                <td>
+                                    <div><strong>@rev.TaskTitle</strong></div>
+                                    <div class="small subtle">@rev.TemplateName (@rev.TemplateCode)</div>
+                                </td>
+                                <td>
+                                    <div><b>@rev.EvaluatorName</b></div>
+                                </td>
+                                <td>
+                                    <div>
+                                        <span class="tag sm">@rev.TargetType</span>
+                                        <strong>@rev.TargetName</strong>
+                                    </div>
+                                    <div class="small subtle">
+                                        @(string.IsNullOrEmpty(rev.GradeName) ? "" : $"{rev.GradeName} · ")@(string.IsNullOrEmpty(rev.SectionName) ? "" : $"{rev.SectionName} · ")@(rev.SubjectName ?? "")
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (rev.ScorePercentage.HasValue)
+                                    {
+                                        <span class="tag green" style="font-weight:800; font-size:13px;">@rev.ScorePercentage.Value.ToString("F1")%</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="small subtle">—</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div>@(rev.SubmittedAtUtc?.ToString("MMM dd, yyyy") ?? "—")</div>
+                                </td>
+                                <td>
+                                    <span class="tag @statusClass">@rev.Status</span>
+                                </td>
+                                <td style="text-align:right;">
+                                    <div style="display:inline-flex; gap:6px; align-items:center;">
+                                        <a href="/tasks/@rev.TaskOccurrenceId?instanceId=@rev.AssessmentInstanceId" class="btn sm" title="Inspect full rubric & answers">Inspect</a>
+
+                                        <button type="button" class="btn sm green" onclick="openApproveModal('@rev.AssessmentInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(rev.TargetName))')">
+                                            Approve
+                                        </button>
+
+                                        <button type="button" class="btn sm red" onclick="openReturnModal('@rev.AssessmentInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(rev.TargetName))')">
+                                            Return
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Approve Assessment -->
+<div id="modal-approve" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
+    <div class="modal card" style="max-width:480px; width:90%; background:white; padding:24px; border-radius:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <h3>Approve Assessment</h3>
+            <button type="button" class="btn sm" onclick="closeApproveModal()">✕</button>
+        </div>
+
+        <form id="form-approve" method="post" action="">
+            @Html.AntiForgeryToken()
+            <p id="approve-target-text" class="small subtle" style="margin-bottom:12px;"></p>
+            <p style="margin-bottom:12px;">Approving this evaluation finalizes the score and releases feedback to the teacher and school analytics.</p>
+
+            <div style="margin-bottom:16px;">
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Supervisor Endorsement Remarks (Optional)</label>
+                <textarea name="reviewRemarks" class="input" rows="2" placeholder="Commendations, coaching recommendations..." style="width:100%;"></textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn" onclick="closeApproveModal()">Cancel</button>
+                <button type="submit" class="btn primary green">Confirm &amp; Approve</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Return Assessment for Revision -->
+<div id="modal-return" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
+    <div class="modal card" style="max-width:480px; width:90%; background:white; padding:24px; border-radius:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <h3 style="color:var(--red);">Return Assessment for Revision</h3>
+            <button type="button" class="btn sm" onclick="closeReturnModal()">✕</button>
+        </div>
+
+        <form id="form-return" method="post" action="">
+            @Html.AntiForgeryToken()
+            <p id="return-target-text" class="small subtle" style="margin-bottom:12px;"></p>
+            <p style="margin-bottom:12px;">The assessment will be returned to the evaluator coordinator's tasks list with the reason below.</p>
+
+            <div style="margin-bottom:16px;">
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Mandatory Return Reason *</label>
+                <textarea name="returnReason" class="input" rows="3" required placeholder="Describe specifically what evidence or scoring needs revision..." style="width:100%;"></textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn" onclick="closeReturnModal()">Cancel</button>
+                <button type="submit" class="btn primary red">Return to Coordinator</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    var currentTypeFilter = 'all';
+
+    function filterTargetType(type, btn) {
+        currentTypeFilter = type;
+        document.querySelectorAll('.review-type-tab').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        filterReviews();
+    }
+
+    function clearSearch() {
+        var input = document.getElementById('review-search-input');
+        if (input) input.value = '';
+        filterReviews();
+    }
+
+    function filterReviews() {
+        var term = (document.getElementById('review-search-input')?.value || '').toLowerCase().trim();
+        var rows = document.querySelectorAll('.review-row');
+        var visibleCount = 0;
+
+        rows.forEach(row => {
+            var rowType = row.getAttribute('data-target-type') || '';
+            var rowSearch = row.getAttribute('data-search') || '';
+
+            var matchesType = (currentTypeFilter === 'all') || (rowType.toLowerCase() === currentTypeFilter.toLowerCase());
+            var matchesSearch = !term || rowSearch.includes(term);
+
+            if (matchesType && matchesSearch) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+    }
+
+    function openApproveModal(id, targetName) {
+        document.getElementById('form-approve').action = '/reviews/' + id + '/approve';
+        document.getElementById('approve-target-text').textContent = 'Target: ' + targetName;
+        document.getElementById('modal-approve').style.display = 'flex';
+    }
+    function closeApproveModal() {
+        document.getElementById('modal-approve').style.display = 'none';
+    }
+    function openReturnModal(id, targetName) {
+        document.getElementById('form-return').action = '/reviews/' + id + '/return';
+        document.getElementById('return-target-text').textContent = 'Target: ' + targetName;
+        document.getElementById('modal-return').style.display = 'flex';
+    }
+    function closeReturnModal() {
+        document.getElementById('modal-return').style.display = 'none';
+    }
+</script>
+}

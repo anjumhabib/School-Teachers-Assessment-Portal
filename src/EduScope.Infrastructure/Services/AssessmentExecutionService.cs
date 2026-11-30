@@ -1,0 +1,1346 @@
+using EduScope.Application.Common.Helpers;
+using EduScope.Application.Common.Interfaces;
+using EduScope.Application.Interfaces;
+using EduScope.Application.Services;
+using EduScope.Contracts.Tasks;
+using EduScope.Domain.Entities.Academic;
+using EduScope.Domain.Entities.Assessments;
+using EduScope.Domain.Entities.Tasks;
+using EduScope.Domain.Entities.Templates;
+using EduScope.Domain.Enums;
+using EduScope.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace EduScope.Infrastructure.Services;
+
+public class AssessmentExecutionService : IAssessmentExecutionService
+{
+    private readonly EduScopeDbContext _context;
+    private readonly ICurrentTenantContext _tenantContext;
+    private readonly AssessmentScoreCalculator _scoreCalculator;
+    private readonly IFeatureEntitlementService _entitlementService;
+    private readonly IStudentEnrollmentService _studentEnrollmentService;
+    private readonly ILogger<AssessmentExecutionService> _logger;
+
+    public AssessmentExecutionService(
+        EduScopeDbContext context,
+        ICurrentTenantContext tenantContext,
+        AssessmentScoreCalculator scoreCalculator,
+        IFeatureEntitlementService entitlementService,
+        IStudentEnrollmentService studentEnrollmentService,
+        ILogger<AssessmentExecutionService> logger)
+    {
+        _context = context;
+        _tenantContext = tenantContext;
+        _scoreCalculator = scoreCalculator;
+        _entitlementService = entitlementService;
+        _studentEnrollmentService = studentEnrollmentService;
+        _logger = logger;
+    }
+
+    public async Task<List<TaskDto>> GetTasksAsync(
+        string? statusTab = null,
+        Guid? branchId = null,
+        Guid? assigneeUserId = null,
+        CancellationToken ct = default)
+    {
+        var query = _context.TaskOccurrences
+            .Include(t => t.TemplateVersion)
+                .ThenInclude(v => v!.Template)
+            .Include(t => t.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .AsQueryable();
+
+        // Enforce role-based and branch-based scoping
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue)
+            {
+                query = query.Where(t => t.SchoolId == _tenantContext.SchoolId.Value);
+            }
+            else if (_tenantContext.HasRole(SystemRole.Coordinator) || _tenantContext.HasRole(SystemRole.SeniorCoordinator))
+            {
+                if (_tenantContext.ActiveBranchId.HasValue)
+                {
+                    query = query.Where(t => t.BranchId == _tenantContext.ActiveBranchId.Value || t.AssigneeUserId == _tenantContext.UserId);
+                }
+                else if (_tenantContext.UserId.HasValue)
+                {
+                    query = query.Where(t => t.AssigneeUserId == _tenantContext.UserId.Value);
+                }
+            }
+            else if (_tenantContext.HasRole(SystemRole.Teacher) && _tenantContext.UserId.HasValue)
+            {
+                query = query.Where(t => t.AssigneeUserId == _tenantContext.UserId.Value);
+            }
+        }
+
+        if (branchId.HasValue)
+            query = query.Where(t => t.BranchId == branchId.Value);
+
+        if (assigneeUserId.HasValue)
+            query = query.Where(t => t.AssigneeUserId == assigneeUserId.Value);
+
+        var today = SchoolDateTimeHelper.GetLocalToday();
+
+        if (!string.IsNullOrWhiteSpace(statusTab))
+        {
+            switch (statusTab.ToLowerInvariant())
+            {
+                case "today":
+                    query = query.Where(t => (t.ScheduledDate.Date == today || t.DueDate.Date == today) &&
+                                             t.Status != TaskOccurrenceStatus.Approved &&
+                                             t.Status != TaskOccurrenceStatus.Cancelled);
+                    break;
+                case "upcoming":
+                    query = query.Where(t => t.ScheduledDate.Date > today && t.Status != TaskOccurrenceStatus.Submitted && t.Status != TaskOccurrenceStatus.Approved);
+                    break;
+                case "pending":
+                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Scheduled);
+                    break;
+                case "inprogress":
+                    query = query.Where(t => t.Status == TaskOccurrenceStatus.InProgress);
+                    break;
+                case "submitted":
+                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Submitted || t.Status == TaskOccurrenceStatus.UnderReview);
+                    break;
+                case "returned":
+                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Returned);
+                    break;
+                case "approved":
+                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Approved);
+                    break;
+                case "overdue":
+                    query = query.Where(t => t.DueDate.Date < today && t.Status != TaskOccurrenceStatus.Submitted && t.Status != TaskOccurrenceStatus.Approved);
+                    break;
+                case "all":
+                default:
+                    break;
+            }
+        }
+
+        var occurrences = await query
+            .OrderBy(t => t.IdempotencyKey.StartsWith("INIT_TASK_") ? 0 : 1)
+            .ThenBy(t => t.IdempotencyKey)
+            .ThenBy(t => t.CreatedAtUtc)
+            .ToListAsync(ct);
+
+        var schoolIds = occurrences.Select(o => o.SchoolId).Distinct().ToList();
+        var branchIds = occurrences.Select(o => o.BranchId).Distinct().ToList();
+
+        var schools = await _context.Schools.IgnoreQueryFilters()
+            .Where(s => schoolIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+
+        var branches = await _context.Branches.IgnoreQueryFilters()
+            .Where(b => branchIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
+
+        var dtoList = new List<TaskDto>();
+        for (int i = 0; i < occurrences.Count; i++)
+        {
+            var code = $"T-100{i + 1}";
+            dtoList.Add(MapToTaskDto(occurrences[i], code, schools, branches));
+        }
+
+        return dtoList;
+    }
+
+    public async Task<TaskDto?> GetTaskByIdOrCodeAsync(string idOrCode, CancellationToken ct = default)
+    {
+        var (occ, code) = await ResolveOccurrenceByIdOrCodeAsync(idOrCode, ct);
+        if (occ == null) return null;
+
+        // Enforce role-based and branch-based supervisory/evaluator scoping for task visibility
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Teacher) &&
+                !_tenantContext.HasRole(SystemRole.Principal) &&
+                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
+                !_tenantContext.HasRole(SystemRole.Coordinator) &&
+                !_tenantContext.HasRole(SystemRole.HOD))
+            {
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
+                {
+                    return null;
+                }
+            }
+            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
+                     !_tenantContext.HasRole(SystemRole.Principal) &&
+                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
+            {
+                if (occ.AssigneeUserId != _tenantContext.UserId &&
+                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
+                {
+                    return null;
+                }
+            }
+        }
+
+        var school = await _context.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == occ.SchoolId, ct);
+        var branch = await _context.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == occ.BranchId, ct);
+
+        var schools = school != null ? new Dictionary<Guid, string> { [school.Id] = school.Name } : new Dictionary<Guid, string>();
+        var branches = branch != null ? new Dictionary<Guid, string> { [branch.Id] = branch.Name } : new Dictionary<Guid, string>();
+
+        return MapToTaskDto(occ, code, schools, branches);
+    }
+
+    public async Task<TaskDetailDto?> GetTaskDetailsAsync(string idOrCode, Guid? instanceId = null, CancellationToken ct = default)
+    {
+        var (occ, code) = await ResolveOccurrenceByIdOrCodeAsync(idOrCode, ct);
+        if (occ == null) return null;
+
+        // Enforce role-based and branch-based supervisory/evaluator scoping for task visibility
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Teacher) &&
+                !_tenantContext.HasRole(SystemRole.Principal) &&
+                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
+                !_tenantContext.HasRole(SystemRole.Coordinator) &&
+                !_tenantContext.HasRole(SystemRole.HOD))
+            {
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
+                {
+                    return null;
+                }
+            }
+            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
+                     !_tenantContext.HasRole(SystemRole.Principal) &&
+                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
+            {
+                if (occ.AssigneeUserId != _tenantContext.UserId &&
+                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
+                {
+                    return null;
+                }
+            }
+        }
+
+        var school = await _context.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == occ.SchoolId, ct);
+        var branch = await _context.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == occ.BranchId, ct);
+
+        var schools = school != null ? new Dictionary<Guid, string> { [school.Id] = school.Name } : new Dictionary<Guid, string>();
+        var branches = branch != null ? new Dictionary<Guid, string> { [branch.Id] = branch.Name } : new Dictionary<Guid, string>();
+
+        // Load linked AssessmentInstances with TemplateVersion and Criteria for accurate response mapping
+        var instances = await _context.AssessmentInstances
+            .Include(a => a.Responses)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .Where(a => a.TaskOccurrenceId == occ.Id)
+            .OrderBy(a => a.TargetDisplayName)
+            .ToListAsync(ct);
+
+        // Point-in-time student roster expansion for Per-Student / Batch student assessments
+        if (occ.TargetType == AssessmentTargetType.Student &&
+            (occ.ExecutionMode == "PerStudent" || occ.ExecutionMode == "Batch" || occ.TemplateVersion?.Template?.TargetType == AssessmentTargetType.Student) &&
+            occ.TemplateVersionId != Guid.Empty)
+        {
+            bool needsRosterExpansion = instances.Count == 0 ||
+                (instances.Count == 1 &&
+                 instances[0].Responses.Count == 0 &&
+                 (instances[0].TargetId == occ.GradeClassId || instances[0].TargetId == occ.TargetId || instances[0].TargetDisplayName == occ.TargetName));
+
+            if (needsRosterExpansion)
+            {
+                List<StudentEnrollment> enrollments = new();
+                if (occ.ClassSectionId.HasValue)
+                {
+                    var rosterQuery = _context.StudentEnrollments
+                        .Include(e => e.Student)
+                        .Where(e => e.ClassSectionId == occ.ClassSectionId.Value && e.Status == EnrollmentStatus.Active && !e.IsDeleted);
+
+                    if (occ.AcademicSessionId.HasValue)
+                        rosterQuery = rosterQuery.Where(e => e.AcademicSessionId == occ.AcademicSessionId.Value);
+
+                    enrollments = await rosterQuery.ToListAsync(ct);
+                }
+                else if (occ.GradeClassId.HasValue)
+                {
+                    var sectionIds = await _context.ClassSections
+                        .Where(s => s.GradeClassId == occ.GradeClassId.Value && !s.IsDeleted)
+                        .Select(s => s.Id)
+                        .ToListAsync(ct);
+
+                    var rosterQuery = _context.StudentEnrollments
+                        .Include(e => e.Student)
+                        .Where(e => sectionIds.Contains(e.ClassSectionId) && e.Status == EnrollmentStatus.Active && !e.IsDeleted);
+
+                    if (occ.AcademicSessionId.HasValue)
+                        rosterQuery = rosterQuery.Where(e => e.AcademicSessionId == occ.AcademicSessionId.Value);
+
+                    enrollments = await rosterQuery.ToListAsync(ct);
+                }
+
+                if (enrollments.Count > 0)
+                {
+                    // Safely remove placeholder dummy instance if it has 0 responses
+                    if (instances.Count == 1 && instances[0].Responses.Count == 0)
+                    {
+                        _context.AssessmentInstances.Remove(instances[0]);
+                        instances.Clear();
+                    }
+
+                    foreach (var enr in enrollments)
+                    {
+                        var studentInstance = new AssessmentInstance
+                        {
+                            TenantId = occ.TenantId,
+                            SchoolId = occ.SchoolId,
+                            BranchId = occ.BranchId,
+                            TaskOccurrenceId = occ.Id,
+                            TemplateVersionId = occ.TemplateVersionId,
+                            TargetId = enr.StudentId,
+                            TargetType = AssessmentTargetType.Student,
+                            TargetDisplayName = $"{enr.Student?.FullName ?? "Student"} (Roll: {enr.Student?.RollNumber ?? "N/A"})",
+                            EvaluatorUserId = occ.AssigneeUserId,
+                            Status = AssessmentStatus.Draft,
+                            AcademicSessionId = occ.AcademicSessionId,
+                            ClassSectionId = enr.ClassSectionId,
+                            SubjectId = occ.SubjectId
+                        };
+
+                        _context.AssessmentInstances.Add(studentInstance);
+                        instances.Add(studentInstance);
+                    }
+
+                    await _context.SaveChangesAsync(ct);
+                }
+            }
+        }
+        else if (instances.Count == 0 && occ.TemplateVersionId != Guid.Empty)
+        {
+            var inst = new AssessmentInstance
+            {
+                TenantId = occ.TenantId,
+                SchoolId = occ.SchoolId,
+                BranchId = occ.BranchId,
+                TaskOccurrenceId = occ.Id,
+                TemplateVersionId = occ.TemplateVersionId,
+                TargetId = occ.TargetId ?? occ.Id,
+                TargetType = occ.TargetType,
+                TargetDisplayName = occ.TargetName,
+                EvaluatorUserId = occ.AssigneeUserId,
+                Status = AssessmentStatus.Draft,
+                AcademicSessionId = occ.AcademicSessionId,
+                ClassSectionId = occ.ClassSectionId,
+                SubjectId = occ.SubjectId
+            };
+
+            _context.AssessmentInstances.Add(inst);
+            await _context.SaveChangesAsync(ct);
+            instances.Add(inst);
+        }
+
+        // If expanded student instances exist, clean up and exclude any obsolete placeholder roster instance with 0 responses
+        bool hasIndividualStudentInstances = instances.Any(i => i.TargetType == AssessmentTargetType.Student &&
+            i.TargetDisplayName != null && i.TargetDisplayName.Contains("Roll:"));
+
+        if (hasIndividualStudentInstances)
+        {
+            var placeholderInstances = instances
+                .Where(i => i.Responses.Count == 0 &&
+                            (i.TargetDisplayName == occ.TargetName ||
+                             (i.TargetDisplayName != null && (i.TargetDisplayName.EndsWith("- Roster") || i.TargetDisplayName.Contains(" Roster")))))
+                .ToList();
+
+            if (placeholderInstances.Count > 0)
+            {
+                foreach (var ph in placeholderInstances)
+                {
+                    _context.AssessmentInstances.Remove(ph);
+                    instances.Remove(ph);
+                }
+                await _context.SaveChangesAsync(ct);
+            }
+        }
+
+        var instanceDtos = new List<AssessmentInstanceDto>();
+        foreach (var inst in instances)
+        {
+            instanceDtos.Add(await MapToInstanceDtoAsync(inst, ct));
+        }
+
+        // Build Criteria Tree with existing responses from the target primary instance:
+        // Priority 1: Explicitly requested instanceId (e.g. from supervisory inspection or student selection)
+        // Priority 2: Active Draft or Returned instance requiring action
+        // Priority 3: First available instance
+        var primaryInstance = (instanceId.HasValue ? instances.FirstOrDefault(i => i.Id == instanceId.Value) : null)
+            ?? instances.FirstOrDefault(i => i.Status == AssessmentStatus.Draft || i.Status == AssessmentStatus.Returned)
+            ?? instances.FirstOrDefault();
+        var criteria = occ.TemplateVersion?.Criteria?.ToList() ?? new List<TemplateCriterion>();
+        var responseMap = primaryInstance?.Responses?.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last()) ?? new Dictionary<Guid, AssessmentResponse>();
+
+        var roots = criteria.Where(c => c.ParentId == null).OrderBy(c => c.DisplayOrder).ToList();
+        var childLookup = criteria.Where(c => c.ParentId.HasValue).ToLookup(c => c.ParentId!.Value);
+
+        var criteriaTree = roots
+            .Select(r => MapTaskCriterionRecursive(r, childLookup, responseMap, criteria, 0))
+            .ToList();
+
+        // Determine evaluator execution rights:
+        // Only the assigned evaluator (or platform admin in break-glass support) can execute/edit draft responses
+        bool isEvaluator = _tenantContext.IsPlatformAdmin ||
+            (_tenantContext.UserId.HasValue &&
+             (occ.AssigneeUserId == _tenantContext.UserId.Value ||
+              instances.Any(i => i.EvaluatorUserId == _tenantContext.UserId.Value)));
+
+        bool canExecute = isEvaluator &&
+            (occ.Status == TaskOccurrenceStatus.Scheduled ||
+             occ.Status == TaskOccurrenceStatus.InProgress ||
+             occ.Status == TaskOccurrenceStatus.Returned ||
+             instances.Any(i => i.Status == AssessmentStatus.Draft || i.Status == AssessmentStatus.Returned));
+
+        var taskDto = MapToTaskDto(occ, code, schools, branches);
+        return new TaskDetailDto(taskDto, instanceDtos, criteriaTree, canExecute, isEvaluator);
+    }
+
+    private static TaskCriterionDto MapTaskCriterionRecursive(
+        TemplateCriterion c,
+        ILookup<Guid, TemplateCriterion> childLookup,
+        IDictionary<Guid, AssessmentResponse> responseMap,
+        IReadOnlyList<TemplateCriterion> allCriteria,
+        int level)
+    {
+        responseMap.TryGetValue(c.Id, out var existingResp);
+        var parent = c.ParentId.HasValue ? allCriteria.FirstOrDefault(p => p.Id == c.ParentId.Value) : null;
+        var childrenDtos = new List<TaskCriterionDto>();
+
+        var dto = new TaskCriterionDto(
+            Code: c.Code,
+            Title: c.Title,
+            ParentCode: parent?.Code,
+            ResponseType: c.ResponseType.ToString(),
+            ScoringMode: c.ScoringMode.ToString(),
+            MaxScore: c.MaxScore,
+            Weight: c.Weight,
+            IsRequired: c.IsRequired,
+            DisplayOrder: c.DisplayOrder,
+            ExistingResponse: existingResp?.StringValue,
+            ExistingNumericScore: existingResp?.NumericScore,
+            IsNotApplicable: existingResp?.IsNotApplicable ?? false,
+            NotApplicableReason: existingResp?.NotApplicableReason,
+            Remarks: existingResp?.Remarks,
+            CriterionId: c.Id,
+            ParentId: c.ParentId,
+            Level: level,
+            MinScore: c.MinScore,
+            AllowNotApplicable: c.AllowNotApplicable,
+            AllowRemarks: c.AllowRemarks,
+            RequireRemarks: c.RequireRemarks,
+            AllowEvidence: c.AllowEvidence,
+            RequireEvidence: c.RequireEvidence,
+            Description: c.Description,
+            ChoiceOptionsJson: c.ChoiceOptionsJson,
+            Children: childrenDtos
+        );
+
+        foreach (var child in childLookup[c.Id].OrderBy(ch => ch.DisplayOrder))
+        {
+            childrenDtos.Add(MapTaskCriterionRecursive(child, childLookup, responseMap, allCriteria, level + 1));
+        }
+
+        return dto;
+    }
+
+    public async Task<AssessmentInstanceDto?> GetAssessmentInstanceAsync(Guid instanceId, CancellationToken ct = default)
+    {
+        var inst = await _context.AssessmentInstances
+            .Include(a => a.Responses)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
+
+        if (inst == null) return null;
+
+        // Tenant Isolation and Scoping Check
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && inst.SchoolId != _tenantContext.SchoolId.Value)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Teacher) &&
+                !_tenantContext.HasRole(SystemRole.Principal) &&
+                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
+                !_tenantContext.HasRole(SystemRole.Coordinator) &&
+                !_tenantContext.HasRole(SystemRole.HOD))
+            {
+                bool isTargetOfApproved = inst.TargetId == _tenantContext.UserId && inst.Status == AssessmentStatus.Approved;
+                bool isAssignedEvaluator = inst.EvaluatorUserId == _tenantContext.UserId;
+                if (!isTargetOfApproved && !isAssignedEvaluator)
+                {
+                    return null;
+                }
+            }
+        }
+
+        return await MapToInstanceDtoAsync(inst, ct);
+    }
+
+    public async Task<AssessmentInstanceDto> SaveDraftAssessmentAsync(
+        Guid instanceId,
+        SaveAssessmentDraftRequest request,
+        string userEmail,
+        CancellationToken ct = default)
+    {
+        var inst = await _context.AssessmentInstances
+            .Include(a => a.Responses)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .Include(a => a.TaskOccurrence)
+            .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
+
+        if (inst == null)
+            throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
+
+        // Tenant Isolation Check
+        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+            throw new System.Security.SecurityException("Cross-tenant assessment modification rejected.");
+
+        if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
+            throw new InvalidOperationException($"Assessment is in '{inst.Status}' status and cannot be edited as draft.");
+
+        // Evaluator Authorization Check: Only designated evaluator can modify assessment draft
+        bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
+            (_tenantContext.UserId.HasValue &&
+             (inst.EvaluatorUserId == _tenantContext.UserId.Value ||
+              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)));
+
+        if (!isAssignedEvaluator)
+        {
+            throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can edit or save draft responses.");
+        }
+
+        var criteria = inst.TemplateVersion?.Criteria?.ToList() ?? new List<TemplateCriterion>();
+        var criteriaById = criteria.ToDictionary(c => c.Id);
+        var criteriaByCodeLookup = criteria.ToLookup(c => c.Code, StringComparer.OrdinalIgnoreCase);
+
+        // Upsert responses
+        var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
+
+        foreach (var input in request.Responses)
+        {
+            var targetCriterionId = input.CriterionId;
+            if (targetCriterionId == Guid.Empty && !string.IsNullOrWhiteSpace(input.CriterionCode))
+            {
+                var matches = criteriaByCodeLookup[input.CriterionCode].ToList();
+                if (matches.Count == 1)
+                {
+                    targetCriterionId = matches[0].Id;
+                    input.CriterionId = matches[0].Id;
+                }
+                else if (matches.Count > 1)
+                {
+                    throw new InvalidOperationException($"Criterion code '{input.CriterionCode}' is ambiguous because multiple criteria share this code in template version '{inst.TemplateVersionId}'. Please supply CriterionId.");
+                }
+                else
+                {
+                    throw new InvalidOperationException($"Criterion code '{input.CriterionCode}' was not found in template version '{inst.TemplateVersionId}'.");
+                }
+            }
+
+            if (targetCriterionId == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (!criteriaById.TryGetValue(targetCriterionId, out var criterion))
+            {
+                throw new InvalidOperationException($"Criterion ID '{targetCriterionId}' does not belong to the template version assigned to this assessment.");
+            }
+
+            // Exclude structural heading nodes (NoneGroup or Informational) from individual stored responses
+            if (criterion.ScoringMode == CriterionScoringMode.NoneGroup || criterion.ResponseType == CriterionResponseType.Informational)
+            {
+                continue;
+            }
+
+            if (existingResponseMap.TryGetValue(targetCriterionId, out var existing))
+            {
+                existing.NumericScore = input.NumericScore;
+                existing.StringValue = input.StringValue;
+                existing.IsNotApplicable = input.IsNotApplicable;
+                existing.NotApplicableReason = input.NotApplicableReason;
+                existing.Remarks = input.Remarks;
+                existing.AttachmentFileId = input.AttachmentFileId;
+                existing.AttachmentFileName = input.AttachmentFileName;
+            }
+            else
+            {
+                var newResp = new AssessmentResponse
+                {
+                    TenantId = inst.TenantId,
+                    AssessmentInstanceId = inst.Id,
+                    CriterionId = targetCriterionId,
+                    NumericScore = input.NumericScore,
+                    StringValue = input.StringValue,
+                    IsNotApplicable = input.IsNotApplicable,
+                    NotApplicableReason = input.NotApplicableReason,
+                    Remarks = input.Remarks,
+                    AttachmentFileId = input.AttachmentFileId,
+                    AttachmentFileName = input.AttachmentFileName
+                };
+                _context.AssessmentResponses.Add(newResp);
+                if (!inst.Responses.Contains(newResp))
+                {
+                    inst.Responses.Add(newResp);
+                }
+                existingResponseMap[targetCriterionId] = newResp;
+            }
+        }
+
+        inst.EvaluatorRemarks = !string.IsNullOrWhiteSpace(request.EvaluatorRemarks) ? request.EvaluatorRemarks : request.Remarks;
+        inst.Status = AssessmentStatus.Draft;
+
+        // Calculate interim score
+        if (criteria.Count > 0)
+        {
+            var calc = _scoreCalculator.Calculate(criteria, inst.Responses.GroupBy(r => r.CriterionId).Select(g => g.Last()).ToList());
+            inst.RawScoreEarned = calc.RawScoreEarned;
+            inst.MaxScorePossible = calc.MaxScorePossible;
+            inst.NormalizedPercentage = calc.NormalizedPercentage;
+        }
+
+        // Update task occurrence status to InProgress
+        if (inst.TaskOccurrence != null && inst.TaskOccurrence.Status == TaskOccurrenceStatus.Scheduled)
+        {
+            inst.TaskOccurrence.Status = TaskOccurrenceStatus.InProgress;
+        }
+
+        await _context.SaveChangesAsync(ct);
+        return await MapToInstanceDtoAsync(inst, ct);
+    }
+
+    public async Task<AssessmentInstanceDto> SubmitAssessmentAsync(
+        Guid instanceId,
+        SubmitAssessmentRequest request,
+        string userEmail,
+        CancellationToken ct = default)
+    {
+        var inst = await _context.AssessmentInstances
+            .Include(a => a.Responses)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .Include(a => a.TaskOccurrence)
+            .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
+
+        if (inst == null)
+            throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
+
+        // Tenant Isolation Check
+        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+            throw new System.Security.SecurityException("Cross-tenant assessment submission rejected.");
+
+        if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
+            throw new InvalidOperationException($"Assessment has already been {inst.Status}.");
+
+        // Evaluator Authorization Check: Only designated evaluator can submit assessment
+        bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
+            (_tenantContext.UserId.HasValue &&
+             (inst.EvaluatorUserId == _tenantContext.UserId.Value ||
+              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)));
+
+        if (!isAssignedEvaluator)
+        {
+            throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can submit responses.");
+        }
+
+        var criteria = inst.TemplateVersion?.Criteria?.ToList() ?? new List<TemplateCriterion>();
+        if (criteria.Count == 0)
+            throw new InvalidOperationException("Assessment cannot be submitted because the assigned template version has no criteria.");
+
+        var criteriaById = criteria.ToDictionary(c => c.Id);
+        var criteriaByCodeLookup = criteria.ToLookup(c => c.Code, StringComparer.OrdinalIgnoreCase);
+
+        // Upsert responses from request
+        var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
+
+        foreach (var input in request.Responses)
+        {
+            var targetCriterionId = input.CriterionId;
+            if (targetCriterionId == Guid.Empty && !string.IsNullOrWhiteSpace(input.CriterionCode))
+            {
+                var matches = criteriaByCodeLookup[input.CriterionCode].ToList();
+                if (matches.Count == 1)
+                {
+                    targetCriterionId = matches[0].Id;
+                    input.CriterionId = matches[0].Id;
+                }
+                else if (matches.Count > 1)
+                {
+                    throw new InvalidOperationException($"Criterion code '{input.CriterionCode}' is ambiguous because multiple criteria share this code in template version '{inst.TemplateVersionId}'. Please supply CriterionId.");
+                }
+                else
+                {
+                    throw new InvalidOperationException($"Criterion code '{input.CriterionCode}' was not found in template version '{inst.TemplateVersionId}'.");
+                }
+            }
+
+            if (targetCriterionId == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (!criteriaById.TryGetValue(targetCriterionId, out var criterion))
+            {
+                throw new InvalidOperationException($"Criterion ID '{targetCriterionId}' does not belong to the template version assigned to this assessment.");
+            }
+
+            // Exclude structural heading nodes (NoneGroup or Informational) from individual stored responses
+            if (criterion.ScoringMode == CriterionScoringMode.NoneGroup || criterion.ResponseType == CriterionResponseType.Informational)
+            {
+                continue;
+            }
+
+            if (existingResponseMap.TryGetValue(targetCriterionId, out var existing))
+            {
+                existing.NumericScore = input.NumericScore;
+                existing.StringValue = input.StringValue;
+                existing.IsNotApplicable = input.IsNotApplicable;
+                existing.NotApplicableReason = input.NotApplicableReason;
+                existing.Remarks = input.Remarks;
+                existing.AttachmentFileId = input.AttachmentFileId;
+                existing.AttachmentFileName = input.AttachmentFileName;
+            }
+            else
+            {
+                var newResp = new AssessmentResponse
+                {
+                    TenantId = inst.TenantId,
+                    AssessmentInstanceId = inst.Id,
+                    CriterionId = targetCriterionId,
+                    NumericScore = input.NumericScore,
+                    StringValue = input.StringValue,
+                    IsNotApplicable = input.IsNotApplicable,
+                    NotApplicableReason = input.NotApplicableReason,
+                    Remarks = input.Remarks,
+                    AttachmentFileId = input.AttachmentFileId,
+                    AttachmentFileName = input.AttachmentFileName
+                };
+                _context.AssessmentResponses.Add(newResp);
+                if (!inst.Responses.Contains(newResp))
+                {
+                    inst.Responses.Add(newResp);
+                }
+                existingResponseMap[targetCriterionId] = newResp;
+            }
+        }
+
+        // Validate required criteria — STRICTLY EXCLUDING structural headings (NoneGroup or Informational)
+        var currentResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
+        foreach (var crit in criteria.Where(c => c.IsRequired && c.ScoringMode != CriterionScoringMode.NoneGroup && c.ResponseType != CriterionResponseType.Informational))
+        {
+            if (!currentResponseMap.TryGetValue(crit.Id, out var resp))
+            {
+                throw new InvalidOperationException($"Criterion '{crit.Code}: {crit.Title}' must be answered before submission.");
+            }
+
+            if (resp.IsNotApplicable)
+            {
+                if (!crit.AllowNotApplicable)
+                {
+                    throw new InvalidOperationException($"Criterion '{crit.Code}: {crit.Title}' does not allow Not Applicable.");
+                }
+                if (string.IsNullOrWhiteSpace(resp.NotApplicableReason))
+                {
+                    throw new InvalidOperationException($"A reason is required when marking criterion '{crit.Code}: {crit.Title}' as Not Applicable.");
+                }
+            }
+            else
+            {
+                bool hasAnswer = resp.NumericScore.HasValue || !string.IsNullOrWhiteSpace(resp.StringValue);
+                if (!hasAnswer && crit.ScoringMode != CriterionScoringMode.Derived)
+                {
+                    throw new InvalidOperationException($"Criterion '{crit.Code}: {crit.Title}' must be answered before submission.");
+                }
+
+                if (crit.ResponseType == CriterionResponseType.NumericMarks && resp.NumericScore.HasValue)
+                {
+                    var min = crit.MinScore;
+                    var max = crit.MaxScore > 0 ? crit.MaxScore : 100m;
+                    if (resp.NumericScore.Value < min || resp.NumericScore.Value > max)
+                    {
+                        throw new InvalidOperationException($"Score {resp.NumericScore.Value} for criterion '{crit.Code}: {crit.Title}' must be between {min:F2} and {max:F2}.");
+                    }
+                }
+                else if (crit.ResponseType == CriterionResponseType.Percentage && resp.NumericScore.HasValue)
+                {
+                    if (resp.NumericScore.Value < 0m || resp.NumericScore.Value > 100m)
+                    {
+                        throw new InvalidOperationException($"Percentage score {resp.NumericScore.Value} for criterion '{crit.Code}: {crit.Title}' must be between 0% and 100%.");
+                    }
+                }
+
+                if (crit.RequireRemarks && string.IsNullOrWhiteSpace(resp.Remarks))
+                {
+                    throw new InvalidOperationException($"Specific remarks are required for criterion '{crit.Code}: {crit.Title}'.");
+                }
+            }
+        }
+
+        // Authoritative server-side score calculation
+        var calc = _scoreCalculator.Calculate(criteria, inst.Responses.GroupBy(r => r.CriterionId).Select(g => g.Last()).ToList());
+        inst.RawScoreEarned = calc.RawScoreEarned;
+        inst.MaxScorePossible = calc.MaxScorePossible;
+        inst.NormalizedPercentage = calc.NormalizedPercentage;
+        inst.EvaluatorRemarks = !string.IsNullOrWhiteSpace(request.EvaluatorRemarks) ? request.EvaluatorRemarks : request.Remarks;
+        inst.Status = AssessmentStatus.Submitted;
+        inst.SubmittedAtUtc = DateTime.UtcNow;
+
+        // Quota check & consumption: ensure monthly assessment quota
+        await _entitlementService.EnsureWithinQuotaAsync(inst.TenantId, LimitKey.MaxAssessmentsPerMonth, 1, ct);
+
+        // Update parent TaskOccurrence
+        if (inst.TaskOccurrence != null)
+        {
+            var allInstances = await _context.AssessmentInstances
+                .Where(a => a.TaskOccurrenceId == inst.TaskOccurrenceId)
+                .ToListAsync(ct);
+
+            bool allSubmittedOrApproved = allInstances.All(a => a.Id == inst.Id || a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.Approved);
+            if (allSubmittedOrApproved)
+            {
+                inst.TaskOccurrence.Status = TaskOccurrenceStatus.Submitted;
+                inst.TaskOccurrence.SubmittedAtUtc = DateTime.UtcNow;
+                inst.TaskOccurrence.ReturnReason = null;
+
+                // Average score across all submitted instances in this occurrence
+                var scores = allInstances
+                    .Where(a => a.Id == inst.Id ? inst.NormalizedPercentage.HasValue : a.NormalizedPercentage.HasValue)
+                    .Select(a => a.Id == inst.Id ? inst.NormalizedPercentage!.Value : a.NormalizedPercentage!.Value)
+                    .ToList();
+
+                if (scores.Count > 0)
+                {
+                    inst.TaskOccurrence.ScorePercentage = Math.Round(scores.Average(), 2);
+                }
+            }
+            else
+            {
+                inst.TaskOccurrence.Status = TaskOccurrenceStatus.InProgress;
+            }
+        }
+
+        await _context.SaveChangesAsync(ct);
+        return await MapToInstanceDtoAsync(inst, ct);
+    }
+
+    public async Task<StudentBatchRosterDto?> GetStudentBatchRosterAsync(Guid taskOccurrenceId, CancellationToken ct = default)
+    {
+        var occ = await _context.TaskOccurrences
+            .Include(t => t.TemplateVersion)
+            .FirstOrDefaultAsync(t => t.Id == taskOccurrenceId, ct);
+
+        if (occ == null) return null;
+
+        // Enforce role-based and branch-based supervisory/evaluator scoping
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
+                return null;
+
+            if (_tenantContext.HasRole(SystemRole.Teacher) &&
+                !_tenantContext.HasRole(SystemRole.Principal) &&
+                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
+                !_tenantContext.HasRole(SystemRole.Coordinator) &&
+                !_tenantContext.HasRole(SystemRole.HOD))
+            {
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
+                {
+                    return null;
+                }
+            }
+            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
+                     !_tenantContext.HasRole(SystemRole.Principal) &&
+                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
+            {
+                if (occ.AssigneeUserId != _tenantContext.UserId &&
+                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
+                {
+                    return null;
+                }
+            }
+        }
+
+        var instances = await _context.AssessmentInstances
+            .Include(a => a.Responses)
+            .Where(a => a.TaskOccurrenceId == taskOccurrenceId)
+            .ToListAsync(ct);
+
+        // If instances need expansion (empty or placeholder dummy instance with 0 responses), auto-expand enrolled students!
+        bool needsRosterExpansion = instances.Count == 0 ||
+            (instances.Count == 1 &&
+             instances[0].Responses.Count == 0 &&
+             (instances[0].TargetId == occ.GradeClassId || instances[0].TargetId == occ.TargetId || instances[0].TargetDisplayName == occ.TargetName));
+
+        if (needsRosterExpansion && occ.TemplateVersionId != Guid.Empty)
+        {
+            List<StudentEnrollment> enrollments = new();
+            if (occ.ClassSectionId.HasValue)
+            {
+                var rosterQuery = _context.StudentEnrollments
+                    .Include(e => e.Student)
+                    .Where(e => e.ClassSectionId == occ.ClassSectionId.Value && e.Status == EnrollmentStatus.Active && !e.IsDeleted);
+
+                if (occ.AcademicSessionId.HasValue)
+                    rosterQuery = rosterQuery.Where(e => e.AcademicSessionId == occ.AcademicSessionId.Value);
+
+                enrollments = await rosterQuery.ToListAsync(ct);
+            }
+            else if (occ.GradeClassId.HasValue)
+            {
+                var sectionIds = await _context.ClassSections
+                    .Where(s => s.GradeClassId == occ.GradeClassId.Value && !s.IsDeleted)
+                    .Select(s => s.Id)
+                    .ToListAsync(ct);
+
+                var rosterQuery = _context.StudentEnrollments
+                    .Include(e => e.Student)
+                    .Where(e => sectionIds.Contains(e.ClassSectionId) && e.Status == EnrollmentStatus.Active && !e.IsDeleted);
+
+                if (occ.AcademicSessionId.HasValue)
+                    rosterQuery = rosterQuery.Where(e => e.AcademicSessionId == occ.AcademicSessionId.Value);
+
+                enrollments = await rosterQuery.ToListAsync(ct);
+            }
+
+            if (enrollments.Count > 0)
+            {
+                // Safely remove placeholder dummy instance if it has 0 responses
+                if (instances.Count == 1 && instances[0].Responses.Count == 0)
+                {
+                    _context.AssessmentInstances.Remove(instances[0]);
+                    instances.Clear();
+                }
+
+                foreach (var enr in enrollments)
+                {
+                    var inst = new AssessmentInstance
+                    {
+                        TenantId = occ.TenantId,
+                        SchoolId = occ.SchoolId,
+                        BranchId = occ.BranchId,
+                        TaskOccurrenceId = occ.Id,
+                        TemplateVersionId = occ.TemplateVersionId,
+                        TargetId = enr.StudentId,
+                        TargetType = AssessmentTargetType.Student,
+                        TargetDisplayName = $"{enr.Student?.FullName ?? "Student"} (Roll: {enr.Student?.RollNumber ?? "N/A"})",
+                        EvaluatorUserId = occ.AssigneeUserId,
+                        Status = AssessmentStatus.Draft,
+                        AcademicSessionId = occ.AcademicSessionId,
+                        ClassSectionId = enr.ClassSectionId,
+                        SubjectId = occ.SubjectId
+                    };
+
+                    _context.AssessmentInstances.Add(inst);
+                    instances.Add(inst);
+                }
+
+                await _context.SaveChangesAsync(ct);
+            }
+        }
+
+        var studentIds = instances.Select(a => a.TargetId).Distinct().ToList();
+        var students = await _context.Students
+            .Where(s => studentIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        var studentItems = new List<StudentBatchRosterItemDto>();
+        int completed = 0;
+        int inProgress = 0;
+        int pending = 0;
+
+        foreach (var inst in instances)
+        {
+            students.TryGetValue(inst.TargetId, out var student);
+            bool isComp = inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved;
+            bool hasDraft = inst.Responses != null && inst.Responses.Any(r => r.NumericScore.HasValue || !string.IsNullOrEmpty(r.StringValue) || r.IsNotApplicable);
+
+            if (isComp) completed++;
+            else if (hasDraft) inProgress++;
+            else pending++;
+
+            studentItems.Add(new StudentBatchRosterItemDto
+            {
+                StudentId = inst.TargetId,
+                FullName = student?.FullName ?? inst.TargetDisplayName,
+                RollNumber = student?.RollNumber ?? "N/A",
+                AssessmentInstanceId = inst.Id,
+                Status = inst.Status.ToString(),
+                ScorePercentage = inst.NormalizedPercentage,
+                HasDraftResponses = hasDraft,
+                IsCompleted = isComp
+            });
+        }
+
+        return new StudentBatchRosterDto
+        {
+            TaskOccurrenceId = occ.Id,
+            TaskTitle = occ.Title,
+            ClassSectionId = occ.ClassSectionId,
+            GradeName = occ.GradeName,
+            SectionName = string.Empty,
+            SubjectName = occ.SubjectName,
+            TotalStudents = studentItems.Count,
+            CompletedCount = completed,
+            InProgressCount = inProgress,
+            PendingCount = pending,
+            Students = studentItems.OrderBy(s => s.RollNumber).ToList()
+        };
+    }
+
+    public async Task<int> BatchSaveDraftAsync(
+        BatchSaveDraftRequest request,
+        string userEmail,
+        CancellationToken ct = default)
+    {
+        var occ = await _context.TaskOccurrences.FirstOrDefaultAsync(t => t.Id == request.TaskOccurrenceId, ct);
+        if (occ != null)
+        {
+            if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+                throw new System.Security.SecurityException("Cross-tenant batch assessment modification rejected.");
+
+            bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
+                (_tenantContext.UserId.HasValue && occ.AssigneeUserId == _tenantContext.UserId.Value);
+
+            if (!isAssignedEvaluator)
+                throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can save batch drafts.");
+        }
+
+        int saved = 0;
+        foreach (var item in request.Items)
+        {
+            Guid instanceId = item.AssessmentInstanceId ?? Guid.Empty;
+            if (instanceId == Guid.Empty)
+            {
+                var found = await _context.AssessmentInstances
+                    .FirstOrDefaultAsync(a => a.TaskOccurrenceId == request.TaskOccurrenceId && a.TargetId == item.StudentId, ct);
+                if (found != null) instanceId = found.Id;
+            }
+
+            if (instanceId != Guid.Empty)
+            {
+                await SaveDraftAssessmentAsync(instanceId, new SaveAssessmentDraftRequest
+                {
+                    EvaluatorRemarks = item.EvaluatorRemarks,
+                    Responses = item.Responses
+                }, userEmail, ct);
+                saved++;
+            }
+        }
+
+        return saved;
+    }
+
+    public async Task<int> BatchSubmitAsync(
+        BatchSubmitRequest request,
+        string userEmail,
+        CancellationToken ct = default)
+    {
+        var occ = await _context.TaskOccurrences.FirstOrDefaultAsync(t => t.Id == request.TaskOccurrenceId, ct);
+        if (occ != null)
+        {
+            if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+                throw new System.Security.SecurityException("Cross-tenant batch assessment submission rejected.");
+
+            bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
+                (_tenantContext.UserId.HasValue && occ.AssigneeUserId == _tenantContext.UserId.Value);
+
+            if (!isAssignedEvaluator)
+                throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can submit batch assessments.");
+        }
+
+        var query = _context.AssessmentInstances
+            .Where(a => a.TaskOccurrenceId == request.TaskOccurrenceId && a.Status != AssessmentStatus.Submitted && a.Status != AssessmentStatus.Approved);
+
+        if (request.AssessmentInstanceIds != null && request.AssessmentInstanceIds.Count > 0)
+        {
+            query = query.Where(a => request.AssessmentInstanceIds.Contains(a.Id));
+        }
+
+        var toSubmit = await query.ToListAsync(ct);
+        int submitted = 0;
+
+        foreach (var inst in toSubmit)
+        {
+            try
+            {
+                var existingResp = await _context.AssessmentResponses.Where(r => r.AssessmentInstanceId == inst.Id).ToListAsync(ct);
+                var inputs = existingResp.Select(r => new SaveResponseInput
+                {
+                    CriterionId = r.CriterionId,
+                    NumericScore = r.NumericScore,
+                    StringValue = r.StringValue,
+                    IsNotApplicable = r.IsNotApplicable,
+                    NotApplicableReason = r.NotApplicableReason,
+                    Remarks = r.Remarks,
+                    AttachmentFileId = r.AttachmentFileId,
+                    AttachmentFileName = r.AttachmentFileName
+                }).ToList();
+
+                await SubmitAssessmentAsync(inst.Id, new SubmitAssessmentRequest
+                {
+                    EvaluatorRemarks = inst.EvaluatorRemarks,
+                    Responses = inputs
+                }, userEmail, ct);
+
+                submitted++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to submit assessment instance '{InstanceId}' during batch submission", inst.Id);
+            }
+        }
+
+        return submitted;
+    }
+
+    public async Task<List<AssessmentInstanceDto>> GetAssessmentsListAsync(
+        string? status = null,
+        Guid? branchId = null,
+        Guid? evaluatorUserId = null,
+        string? targetType = null,
+        CancellationToken ct = default)
+    {
+        var query = _context.AssessmentInstances
+            .Include(a => a.TaskOccurrence)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Template)
+            .Include(a => a.Responses)
+            .AsQueryable();
+
+        bool isStaffOrTeacherOnly = _tenantContext.HasRole(SystemRole.Teacher) &&
+            !_tenantContext.HasRole(SystemRole.Principal) &&
+            !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+            !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
+            !_tenantContext.HasRole(SystemRole.Coordinator) &&
+            !_tenantContext.HasRole(SystemRole.HOD) &&
+            !_tenantContext.HasRole(SystemRole.Owner) &&
+            !_tenantContext.IsPlatformAdmin;
+
+        if (isStaffOrTeacherOnly)
+        {
+            var teacherId = _tenantContext.UserId;
+            // Teachers can only view approved/released observations where they are the designated target
+            query = query.Where(a => a.TargetId == teacherId && a.Status == AssessmentStatus.Approved);
+        }
+
+        if (branchId.HasValue)
+            query = query.Where(a => a.BranchId == branchId.Value);
+
+        if (evaluatorUserId.HasValue)
+            query = query.Where(a => a.EvaluatorUserId == evaluatorUserId.Value);
+
+        if (!string.IsNullOrEmpty(status) && Enum.TryParse<AssessmentStatus>(status, true, out var ast))
+            query = query.Where(a => a.Status == ast);
+
+        if (!string.IsNullOrEmpty(targetType) && Enum.TryParse<AssessmentTargetType>(targetType, true, out var tt))
+            query = query.Where(a => a.TargetType == tt);
+
+        var list = await query.OrderByDescending(a => a.CreatedAtUtc).ToListAsync(ct);
+
+        var dtoList = new List<AssessmentInstanceDto>();
+        foreach (var inst in list)
+        {
+            dtoList.Add(await MapToInstanceDtoAsync(inst, ct));
+        }
+
+        return dtoList;
+    }
+
+    private async Task<(TaskOccurrence? occ, string code)> ResolveOccurrenceByIdOrCodeAsync(string idOrCode, CancellationToken ct)
+    {
+        if (Guid.TryParse(idOrCode, out var guid))
+        {
+            var found = await _context.TaskOccurrences
+                .Include(t => t.TemplateVersion)
+                    .ThenInclude(v => v!.Template)
+                .Include(t => t.TemplateVersion)
+                    .ThenInclude(v => v!.Criteria)
+                .FirstOrDefaultAsync(t => t.Id == guid, ct);
+
+            return (found, found != null ? $"T-{found.Id.ToString()[..4].ToUpper()}" : "T-UNKNOWN");
+        }
+
+        // Resolving code like T-1001, T-1002, etc.
+        var allOccurrences = await _context.TaskOccurrences
+            .Include(t => t.TemplateVersion)
+                .ThenInclude(v => v!.Template)
+            .Include(t => t.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .OrderBy(t => t.IdempotencyKey.StartsWith("INIT_TASK_") ? 0 : 1)
+            .ThenBy(t => t.IdempotencyKey)
+            .ThenBy(t => t.CreatedAtUtc)
+            .ToListAsync(ct);
+
+        for (int i = 0; i < allOccurrences.Count; i++)
+        {
+            var code = $"T-100{i + 1}";
+            if (string.Equals(code, idOrCode, StringComparison.OrdinalIgnoreCase))
+            {
+                return (allOccurrences[i], code);
+            }
+        }
+
+        return (null, idOrCode);
+    }
+
+    private TaskDto MapToTaskDto(
+        TaskOccurrence occ,
+        string code,
+        Dictionary<Guid, string> schools,
+        Dictionary<Guid, string> branches)
+    {
+        schools.TryGetValue(occ.SchoolId, out var schoolName);
+        branches.TryGetValue(occ.BranchId, out var branchName);
+
+        var criteria = occ.TemplateVersion?.Criteria ?? new List<TemplateCriterion>();
+        var criteriaDtos = criteria
+            .OrderBy(c => c.DisplayOrder)
+            .Select(c =>
+            {
+                var parent = c.ParentId.HasValue ? criteria.FirstOrDefault(p => p.Id == c.ParentId.Value) : null;
+                return new TaskCriterionDto(
+                    Code: c.Code,
+                    Title: c.Title,
+                    ParentCode: parent?.Code,
+                    ResponseType: c.ResponseType.ToString(),
+                    ScoringMode: c.ScoringMode.ToString(),
+                    MaxScore: c.MaxScore,
+                    Weight: c.Weight,
+                    IsRequired: c.IsRequired,
+                    DisplayOrder: c.DisplayOrder,
+                    CriterionId: c.Id
+                );
+            })
+            .ToList();
+
+        return new TaskDto(
+            Id: occ.Id.ToString(),
+            Code: code,
+            Title: occ.Title,
+            TemplateCode: occ.TemplateVersion?.Template?.Code ?? "TMP-101",
+            TemplateName: occ.TemplateVersion?.Template?.Name ?? "Classroom Observation",
+            TemplateVersion: occ.TemplateVersion?.VersionNumber ?? 1,
+            AssigneeName: occ.AssigneeName,
+            TargetName: occ.TargetName,
+            TargetType: occ.TargetType.ToString(),
+            GradeName: occ.GradeName,
+            SubjectName: occ.SubjectName,
+            ScheduledDate: occ.ScheduledDate,
+            DueDate: occ.DueDate,
+            Status: occ.Status.ToString(),
+            ScorePercentage: occ.ScorePercentage,
+            Remarks: occ.Remarks,
+            SchoolName: schoolName ?? "Greenfield Public School",
+            BranchName: branchName ?? "Main Campus",
+            Criteria: criteriaDtos,
+            AssignmentPlanId: occ.AssignmentPlanId,
+            TemplateVersionId: occ.TemplateVersionId,
+            TargetId: occ.TargetId,
+            AssigneeUserId: occ.AssigneeUserId,
+            ExecutionMode: occ.ExecutionMode,
+            Priority: occ.Priority,
+            ReturnReason: occ.ReturnReason
+        );
+    }
+
+    private async Task<AssessmentInstanceDto> MapToInstanceDtoAsync(AssessmentInstance inst, CancellationToken ct)
+    {
+        string evaluatorName = string.Empty;
+        var user = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.EvaluatorUserId, ct);
+        if (user != null) evaluatorName = user.FullName;
+
+        string reviewerName = string.Empty;
+        if (inst.ReviewedByUserId.HasValue)
+        {
+            var reviewer = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.ReviewedByUserId.Value, ct);
+            if (reviewer != null) reviewerName = reviewer.FullName;
+        }
+
+        var criteria = inst.TemplateVersion?.Criteria?.ToList()
+            ?? await _context.TemplateCriteria.Where(c => c.TemplateVersionId == inst.TemplateVersionId).ToListAsync(ct);
+        var respDtos = new List<AssessmentResponseDto>();
+
+        if (inst.Responses != null)
+        {
+            var uniqueResponses = inst.Responses.GroupBy(r => r.CriterionId).Select(g => g.Last());
+            foreach (var r in uniqueResponses)
+            {
+                var crit = criteria.FirstOrDefault(c => c.Id == r.CriterionId);
+                respDtos.Add(new AssessmentResponseDto
+                {
+                    Id = r.Id,
+                    CriterionId = r.CriterionId,
+                    CriterionCode = crit?.Code ?? string.Empty,
+                    CriterionTitle = crit?.Title ?? string.Empty,
+                    ResponseType = crit?.ResponseType.ToString() ?? "Rating1To5",
+                    ScoringMode = crit?.ScoringMode.ToString() ?? "Direct",
+                    MaxScore = crit?.MaxScore ?? 5,
+                    Weight = crit?.Weight ?? 1,
+                    IsRequired = crit?.IsRequired ?? false,
+                    NumericScore = r.NumericScore,
+                    StringValue = r.StringValue,
+                    IsNotApplicable = r.IsNotApplicable,
+                    NotApplicableReason = r.NotApplicableReason,
+                    Remarks = r.Remarks,
+                    AttachmentFileId = r.AttachmentFileId,
+                    AttachmentFileName = r.AttachmentFileName
+                });
+            }
+        }
+
+        return new AssessmentInstanceDto
+        {
+            Id = inst.Id,
+            TaskOccurrenceId = inst.TaskOccurrenceId,
+            TemplateVersionId = inst.TemplateVersionId,
+            TargetId = inst.TargetId,
+            TargetType = inst.TargetType.ToString(),
+            TargetDisplayName = inst.TargetDisplayName,
+            EvaluatorUserId = inst.EvaluatorUserId,
+            EvaluatorName = evaluatorName,
+            Status = inst.Status.ToString(),
+            RawScoreEarned = inst.RawScoreEarned,
+            MaxScorePossible = inst.MaxScorePossible,
+            NormalizedPercentage = inst.NormalizedPercentage,
+            EvaluatorRemarks = inst.EvaluatorRemarks,
+            SubmittedAtUtc = inst.SubmittedAtUtc,
+            ApprovedAtUtc = inst.ApprovedAtUtc,
+            ApprovedByUserId = inst.ApprovedByUserId,
+            ReviewRemarks = inst.ReviewRemarks,
+            ReturnReason = inst.ReturnReason,
+            ReviewedByUserId = inst.ReviewedByUserId,
+            ReviewedByName = reviewerName,
+            ReviewedAtUtc = inst.ReviewedAtUtc,
+            Responses = respDtos
+        };
+    }
+}

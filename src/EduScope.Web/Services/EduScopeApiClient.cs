@@ -1,0 +1,1559 @@
+using System.Net.Http.Json;
+using EduScope.Contracts.Academic;
+using EduScope.Contracts.Auth;
+using EduScope.Contracts.Common;
+using EduScope.Contracts.Dashboard;
+using EduScope.Contracts.Packages;
+using EduScope.Contracts.Staff;
+using EduScope.Contracts.Students;
+using EduScope.Contracts.Subscriptions;
+using EduScope.Contracts.Tasks;
+using EduScope.Contracts.TeacherForms;
+using EduScope.Contracts.Templates;
+using EduScope.Contracts.Tenancy;
+using EduScope.Domain.Enums;
+
+namespace EduScope.Web.Services;
+
+public class EduScopeApiClient : IEduScopeApiClient
+{
+    private readonly HttpClient _httpClient;
+    private readonly ILogger<EduScopeApiClient> _logger;
+
+    public EduScopeApiClient(HttpClient httpClient, ILogger<EduScopeApiClient> logger)
+    {
+        _httpClient = httpClient;
+        _logger = logger;
+    }
+
+    public async Task<ApiResponse<LoginResponse>?> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/auth/login", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to call /api/v1/auth/login");
+            return ApiResponse<LoginResponse>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<TaskDto>> GetTasksAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<TaskDto>>>("/api/v1/tasks", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<TaskDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch tasks from EduScope API");
+            return Array.Empty<TaskDto>();
+        }
+    }
+
+    public async Task<TaskDto?> GetTaskByIdAsync(string id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/tasks/{Uri.EscapeDataString(id)}", cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<TaskDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch task '{Id}' from EduScope API", id);
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<TaskDto>> GetTasksFilteredAsync(string? tab = null, Guid? branchId = null, Guid? assigneeUserId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrEmpty(tab)) query.Add($"tab={Uri.EscapeDataString(tab)}");
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (assigneeUserId.HasValue) query.Add($"assigneeUserId={assigneeUserId.Value}");
+
+            var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<TaskDto>>>($"/api/v1/tasks{qs}", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<TaskDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch filtered tasks from EduScope API");
+            return Array.Empty<TaskDto>();
+        }
+    }
+
+    public Task<TaskDetailDto?> GetTaskDetailsAsync(string id, CancellationToken cancellationToken = default)
+        => GetTaskDetailsAsync(id, null, cancellationToken);
+
+    public async Task<TaskDetailDto?> GetTaskDetailsAsync(string id, Guid? instanceId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = $"/api/v1/tasks/{Uri.EscapeDataString(id)}/details";
+            if (instanceId.HasValue && instanceId.Value != Guid.Empty)
+            {
+                url += $"?instanceId={instanceId.Value}";
+            }
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<TaskDetailDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch task details for '{Id}' from EduScope API", id);
+            return null;
+        }
+    }
+
+    public async Task<StudentBatchRosterDto?> GetTaskTargetsAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/tasks/{id}/targets", cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<StudentBatchRosterDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch task targets for '{Id}' from EduScope API", id);
+            return null;
+        }
+    }
+
+
+    public async Task<IReadOnlyList<OrganizationDto>> GetOrganizationsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<OrganizationDto>>>("/api/v1/organizations", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<OrganizationDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch organizations");
+            return Array.Empty<OrganizationDto>();
+        }
+    }
+
+    public async Task<OrganizationDetailDto?> GetOrganizationByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/organizations/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationDetailDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch organization '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<OrganizationDto>?> CreateOrganizationAsync(CreateOrganizationRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/organizations", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create organization");
+            return ApiResponse<OrganizationDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> UpdateTenantStatusAsync(Guid id, UpdateTenantStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/organizations/{id}/status", request, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update tenant status '{Id}'", id);
+            return false;
+        }
+    }
+
+    public async Task<TenantUsageDto?> GetTenantUsageAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<TenantUsageDto>>($"/api/v1/organizations/{id}/usage", cancellationToken);
+            return response?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch usage for organization '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<SchoolDto>> GetSchoolsAsync(Guid? tenantId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = tenantId.HasValue ? $"/api/v1/schools?tenantId={tenantId.Value}" : "/api/v1/schools";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<SchoolDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<SchoolDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch schools");
+            return Array.Empty<SchoolDto>();
+        }
+    }
+
+    public async Task<SchoolDto?> GetSchoolByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/schools/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<SchoolDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch school '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<SchoolDto>?> CreateSchoolAsync(CreateSchoolRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/schools", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create school");
+            return ApiResponse<SchoolDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (schoolId.HasValue) query.Add($"schoolId={schoolId.Value}");
+            if (tenantId.HasValue) query.Add($"tenantId={tenantId.Value}");
+            var url = "/api/v1/branches" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<BranchDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<BranchDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch branches");
+            return Array.Empty<BranchDto>();
+        }
+    }
+
+    public async Task<ApiResponse<BranchDto>?> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/branches", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<BranchDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create branch");
+            return ApiResponse<BranchDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<PackageDto>> GetPackagesAsync(bool includeInactive = false, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = includeInactive ? "/api/v1/packages?includeInactive=true" : "/api/v1/packages";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<PackageDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<PackageDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch packages");
+            return Array.Empty<PackageDto>();
+        }
+    }
+
+    public async Task<PackageDto?> GetPackageByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/packages/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<PackageDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch package '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<PackageDto>?> CreatePackageAsync(CreatePackageRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/packages", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<PackageDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create package");
+            return ApiResponse<PackageDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> PublishPackageVersionAsync(Guid packageId, Guid versionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/packages/{packageId}/versions/{versionId}/publish", null, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to publish package version");
+            return false;
+        }
+    }
+
+    public async Task<IReadOnlyList<SubscriptionDto>> GetSubscriptionsAsync(Guid? tenantId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = tenantId.HasValue ? $"/api/v1/subscriptions?tenantId={tenantId.Value}" : "/api/v1/subscriptions";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<SubscriptionDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<SubscriptionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch subscriptions");
+            return Array.Empty<SubscriptionDto>();
+        }
+    }
+
+    public async Task<SubscriptionDto?> GetActiveSubscriptionAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<SubscriptionDto>>("/api/v1/subscriptions/current", cancellationToken);
+            return response?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch current subscription");
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<SubscriptionDto>?> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/subscriptions", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SubscriptionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to assign subscription");
+            return ApiResponse<SubscriptionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> UpdateSubscriptionStatusAsync(Guid id, UpdateSubscriptionStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/subscriptions/{id}/status", request, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update subscription status");
+            return false;
+        }
+    }
+
+    #region Academic Structure
+
+    public async Task<AcademicStructureSummaryDto?> GetAcademicSummaryAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/academic/summary?branchId={branchId.Value}" : "/api/v1/academic/summary";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<AcademicStructureSummaryDto>>(url, cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch academic summary");
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<AcademicSessionDto>> GetAcademicSessionsAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/academic/sessions?branchId={branchId.Value}" : "/api/v1/academic/sessions";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<AcademicSessionDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<AcademicSessionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch academic sessions");
+            return Array.Empty<AcademicSessionDto>();
+        }
+    }
+
+    public async Task<AcademicSessionDto?> GetAcademicSessionByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/academic/sessions/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<AcademicSessionDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch academic session '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<AcademicSessionDto>?> CreateAcademicSessionAsync(CreateAcademicSessionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/academic/sessions", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AcademicSessionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create academic session");
+            return ApiResponse<AcademicSessionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AcademicSessionDto>?> UpdateAcademicSessionAsync(Guid id, UpdateAcademicSessionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/academic/sessions/{id}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AcademicSessionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update academic session");
+            return ApiResponse<AcademicSessionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> SetCurrentAcademicSessionAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsync($"/api/v1/academic/sessions/{id}/set-current", null, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set academic session as current");
+            return false;
+        }
+    }
+
+    public async Task<IReadOnlyList<GradeClassDto>> GetGradesAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/academic/grades?branchId={branchId.Value}" : "/api/v1/academic/grades";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<GradeClassDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<GradeClassDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch grades");
+            return Array.Empty<GradeClassDto>();
+        }
+    }
+
+    public async Task<ApiResponse<GradeClassDto>?> CreateGradeAsync(CreateGradeRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/academic/grades", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<GradeClassDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create grade");
+            return ApiResponse<GradeClassDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<ClassSectionDto>> GetSectionsAsync(Guid? gradeId = null, Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (gradeId.HasValue) query.Add($"gradeId={gradeId.Value}");
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            var url = "/api/v1/academic/sections" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<ClassSectionDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<ClassSectionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch sections");
+            return Array.Empty<ClassSectionDto>();
+        }
+    }
+
+    public async Task<ApiResponse<ClassSectionDto>?> CreateSectionAsync(CreateSectionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/academic/sections", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<ClassSectionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create section");
+            return ApiResponse<ClassSectionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<SubjectDto>> GetSubjectsAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/academic/subjects?branchId={branchId.Value}" : "/api/v1/academic/subjects";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<SubjectDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<SubjectDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch subjects");
+            return Array.Empty<SubjectDto>();
+        }
+    }
+
+    public async Task<ApiResponse<SubjectDto>?> CreateSubjectAsync(CreateSubjectRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/academic/subjects", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SubjectDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create subject");
+            return ApiResponse<SubjectDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<TeacherSubjectMappingDto>> GetTeacherSubjectMappingsAsync(Guid? sessionId = null, Guid? sectionId = null, Guid? teacherId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (sessionId.HasValue) query.Add($"sessionId={sessionId.Value}");
+            if (sectionId.HasValue) query.Add($"sectionId={sectionId.Value}");
+            if (teacherId.HasValue) query.Add($"teacherId={teacherId.Value}");
+            var url = "/api/v1/academic/offerings" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<TeacherSubjectMappingDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<TeacherSubjectMappingDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch teacher-subject offerings");
+            return Array.Empty<TeacherSubjectMappingDto>();
+        }
+    }
+
+    public async Task<ApiResponse<TeacherSubjectMappingDto>?> CreateTeacherSubjectMappingAsync(CreateTeacherSubjectMappingRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/academic/offerings", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TeacherSubjectMappingDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save teacher-subject offering");
+            return ApiResponse<TeacherSubjectMappingDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> DeleteTeacherSubjectMappingAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/academic/offerings/{id}", cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete teacher-subject offering");
+            return false;
+        }
+    }
+
+    #endregion
+
+    #region Staff
+
+    public async Task<IReadOnlyList<StaffDto>> GetStaffListAsync(Guid? branchId = null, string? role = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (!string.IsNullOrWhiteSpace(role)) query.Add($"role={Uri.EscapeDataString(role)}");
+            var url = "/api/v1/staff" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<StaffDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<StaffDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch staff list");
+            return Array.Empty<StaffDto>();
+        }
+    }
+
+    public async Task<StaffDto?> GetStaffByIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/staff/{userId}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch staff member '{UserId}'", userId);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<StaffDto>?> CreateStaffAsync(CreateStaffRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/staff", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create staff account");
+            return ApiResponse<StaffDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<StaffDto>?> UpdateStaffAsync(Guid userId, UpdateStaffRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/staff/{userId}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update staff member");
+            return ApiResponse<StaffDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<UserScopeGrantDto>> GetScopeGrantsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<UserScopeGrantDto>>>($"/api/v1/staff/{userId}/scopes", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<UserScopeGrantDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch scope grants for user '{UserId}'", userId);
+            return Array.Empty<UserScopeGrantDto>();
+        }
+    }
+
+    public async Task<ApiResponse<UserScopeGrantDto>?> CreateScopeGrantAsync(Guid userId, CreateScopeGrantRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/staff/{userId}/scopes", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<UserScopeGrantDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create scope grant");
+            return ApiResponse<UserScopeGrantDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> RevokeScopeGrantAsync(Guid grantId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/staff/scopes/{grantId}", cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to revoke scope grant");
+            return false;
+        }
+    }
+
+    #endregion
+
+    #region Students
+
+    public async Task<IReadOnlyList<StudentDto>> GetStudentsAsync(Guid? branchId = null, Guid? sectionId = null, string? search = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (sectionId.HasValue) query.Add($"sectionId={sectionId.Value}");
+            if (!string.IsNullOrWhiteSpace(search)) query.Add($"search={Uri.EscapeDataString(search)}");
+            var url = "/api/v1/students" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<StudentDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<StudentDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch students");
+            return Array.Empty<StudentDto>();
+        }
+    }
+
+    public async Task<StudentDto?> GetStudentByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/students/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch student '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<StudentDto>?> CreateStudentAsync(CreateStudentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/students", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create/enroll student");
+            return ApiResponse<StudentDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<StudentDto>?> UpdateStudentAsync(Guid id, UpdateStudentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/students/{id}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update student");
+            return ApiResponse<StudentDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<StudentEnrollmentDto>> GetStudentEnrollmentsAsync(Guid studentId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<StudentEnrollmentDto>>>($"/api/v1/students/{studentId}/enrollments", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<StudentEnrollmentDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch student enrollments");
+            return Array.Empty<StudentEnrollmentDto>();
+        }
+    }
+
+    public async Task<ApiResponse<StudentEnrollmentDto>?> EnrollStudentAsync(Guid studentId, EnrollStudentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/students/{studentId}/enroll", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StudentEnrollmentDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to enroll student");
+            return ApiResponse<StudentEnrollmentDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<StudentEnrollmentDto>?> TransferStudentSectionAsync(Guid studentId, Guid enrollmentId, TransferSectionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/students/{studentId}/enrollments/{enrollmentId}/transfer", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StudentEnrollmentDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to transfer student section");
+            return ApiResponse<StudentEnrollmentDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<StudentEnrollmentDto>?> WithdrawStudentAsync(Guid studentId, Guid enrollmentId, WithdrawStudentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/students/{studentId}/enrollments/{enrollmentId}/withdraw", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StudentEnrollmentDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to withdraw student");
+            return ApiResponse<StudentEnrollmentDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ClassSectionRosterDto?> GetSectionRosterAsync(Guid sectionId, Guid? sessionId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = sessionId.HasValue ? $"/api/v1/students/sections/{sectionId}/roster?sessionId={sessionId.Value}" : $"/api/v1/students/sections/{sectionId}/roster";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<ClassSectionRosterDto>>(url, cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch section roster");
+            return null;
+        }
+    }
+
+    #endregion
+
+    #region Coordinator Scopes
+
+    public async Task<CoordinatorScopeSummaryDto?> GetCoordinatorScopeSummaryAsync(Guid userId, Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/coordinatorscopes/summary/{userId}?branchId={branchId.Value}" : $"/api/v1/coordinatorscopes/summary/{userId}";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<CoordinatorScopeSummaryDto>>(url, cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch coordinator scope summary");
+            return null;
+        }
+    }
+
+    public async Task<CoordinatorScopeSummaryDto?> GetMyCoordinatorScopeAsync(Guid? branchId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = branchId.HasValue ? $"/api/v1/coordinatorscopes/my-scope?branchId={branchId.Value}" : "/api/v1/coordinatorscopes/my-scope";
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<CoordinatorScopeSummaryDto>>(url, cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch current user's coordinator scope");
+            return null;
+        }
+    }
+
+    #endregion
+
+    #region Phase 4 Templates & Criteria
+
+    public async Task<IReadOnlyList<AssessmentTemplateDto>> GetTemplatesAsync(Guid? schoolId = null, Guid? branchId = null, TemplateType? type = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (schoolId.HasValue) query.Add($"schoolId={schoolId.Value}");
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (type.HasValue) query.Add($"type={type.Value}");
+            var url = query.Count > 0 ? $"/api/v1/assessment-templates?{string.Join("&", query)}" : "/api/v1/assessment-templates";
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<AssessmentTemplateDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<AssessmentTemplateDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assessment templates");
+            return Array.Empty<AssessmentTemplateDto>();
+        }
+    }
+
+    public async Task<AssessmentTemplateDto?> GetTemplateByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<AssessmentTemplateDto>>($"/api/v1/assessment-templates/{id}", cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assessment template '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentTemplateDto>?> CreateTemplateAsync(CreateTemplateRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessment-templates", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentTemplateDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create assessment template");
+            return ApiResponse<AssessmentTemplateDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentTemplateDto>?> UpdateTemplateAsync(Guid id, UpdateTemplateRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/assessment-templates/{id}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentTemplateDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update assessment template");
+            return ApiResponse<AssessmentTemplateDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> ArchiveTemplateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/assessment-templates/{id}", cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to archive assessment template");
+            return false;
+        }
+    }
+
+    public async Task<IReadOnlyList<TemplateVersionDto>> GetTemplateVersionsAsync(Guid templateId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<TemplateVersionDto>>>($"/api/v1/assessment-templates/{templateId}/versions", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<TemplateVersionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch template versions for '{TemplateId}'", templateId);
+            return Array.Empty<TemplateVersionDto>();
+        }
+    }
+
+    public async Task<TemplateVersionDto?> GetTemplateVersionDetailsAsync(Guid templateId, Guid versionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<TemplateVersionDto>>($"/api/v1/assessment-templates/{templateId}/versions/{versionId}", cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch template version '{VersionId}'", versionId);
+            return null;
+        }
+    }
+
+    public async Task<TemplateVersionDto?> GetPublishedTemplateVersionAsync(Guid templateId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<TemplateVersionDto>>($"/api/v1/assessment-templates/{templateId}/published-version", cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch published template version for '{TemplateId}'", templateId);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<TemplateVersionDto>?> PublishTemplateVersionAsync(Guid templateId, Guid versionId, PublishTemplateVersionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/publish", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TemplateVersionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to publish template version");
+            return ApiResponse<TemplateVersionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TemplateVersionDto>?> CreateNewTemplateVersionAsync(Guid templateId, CreateNewVersionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/new-version", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TemplateVersionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create new template version");
+            return ApiResponse<TemplateVersionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TemplateCriterionDto>?> AddCriterionAsync(Guid templateId, Guid versionId, CreateCriterionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/criteria", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TemplateCriterionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to add criterion");
+            return ApiResponse<TemplateCriterionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TemplateCriterionDto>?> UpdateCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, UpdateCriterionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/criteria/{criterionId}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TemplateCriterionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update criterion");
+            return ApiResponse<TemplateCriterionDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<bool> DeleteCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/criteria/{criterionId}", cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete criterion");
+            return false;
+        }
+    }
+
+    public async Task<bool> MoveCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, MoveCriterionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/criteria/{criterionId}/move", request, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to move criterion");
+            return false;
+        }
+    }
+
+    public async Task<ScoreCalculationPreviewResponse?> PreviewCalculateScoreAsync(ScoreCalculationPreviewRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessment-templates/preview-calculate", request, cancellationToken);
+            var apiResp = await response.Content.ReadFromJsonAsync<ApiResponse<ScoreCalculationPreviewResponse>>(cancellationToken: cancellationToken);
+            return apiResp?.Success == true ? apiResp.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to calculate preview score");
+            return null;
+        }
+    }
+
+    #endregion
+
+    #region Phase 4 Teacher Forms
+
+    public async Task<IReadOnlyList<TeacherFormDto>> GetTeacherFormsAsync(Guid? branchId = null, Guid? teacherUserId = null, string? status = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (teacherUserId.HasValue) query.Add($"teacherUserId={teacherUserId.Value}");
+            if (!string.IsNullOrWhiteSpace(status)) query.Add($"status={status}");
+            var url = query.Count > 0 ? $"/api/v1/teacher-forms?{string.Join("&", query)}" : "/api/v1/teacher-forms";
+
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<TeacherFormDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<TeacherFormDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch teacher forms");
+            return Array.Empty<TeacherFormDto>();
+        }
+    }
+
+    public async Task<TeacherFormDto?> GetTeacherFormByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<TeacherFormDto>>($"/api/v1/teacher-forms/{id}", cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch teacher form '{Id}'", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<TeacherFormDto>?> AssignTeacherFormAsync(AssignTeacherFormRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/teacher-forms/assign", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TeacherFormDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to assign teacher form");
+            return ApiResponse<TeacherFormDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TeacherFormDto>?> SaveTeacherFormDraftAsync(Guid id, SaveTeacherFormDraftRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/teacher-forms/{id}/draft", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TeacherFormDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save teacher form draft");
+            return ApiResponse<TeacherFormDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TeacherFormDto>?> SubmitTeacherFormAsync(Guid id, SubmitTeacherFormRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/teacher-forms/{id}/submit", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TeacherFormDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to submit teacher form");
+            return ApiResponse<TeacherFormDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<TeacherFormDto>?> ReviewTeacherFormAsync(Guid id, string? reviewRemarks = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/teacher-forms/{id}/review", reviewRemarks ?? string.Empty, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TeacherFormDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to review teacher form");
+            return ApiResponse<TeacherFormDto>.Fail(ex.Message);
+        }
+    }
+
+    #endregion
+
+    #region Phase 5 Assignments, Assessments & Reviews
+
+    public async Task<IReadOnlyList<AssignmentPlanDto>> GetAssignmentPlansAsync(AssignmentPlanFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (filter?.BranchId.HasValue == true) query.Add($"BranchId={filter.BranchId.Value}");
+            if (filter?.AcademicSessionId.HasValue == true) query.Add($"AcademicSessionId={filter.AcademicSessionId.Value}");
+            if (filter?.TemplateId.HasValue == true) query.Add($"TemplateId={filter.TemplateId.Value}");
+            if (filter?.AssigneeUserId.HasValue == true) query.Add($"AssigneeUserId={filter.AssigneeUserId.Value}");
+            if (!string.IsNullOrEmpty(filter?.Status)) query.Add($"Status={Uri.EscapeDataString(filter.Status)}");
+            if (!string.IsNullOrEmpty(filter?.TargetType)) query.Add($"TargetType={Uri.EscapeDataString(filter.TargetType)}");
+
+            var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<AssignmentPlanDto>>>($"/api/v1/assessment-assignments{qs}", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<AssignmentPlanDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assignment plans from EduScope API");
+            return Array.Empty<AssignmentPlanDto>();
+        }
+    }
+
+    public async Task<AssignmentPlanDto?> GetAssignmentPlanByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/assessment-assignments/{id}", cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assignment plan '{Id}' from EduScope API", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> CreateAssignmentPlanAsync(CreateAssignmentPlanRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessment-assignments", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create assignment plan");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> UpdateAssignmentPlanAsync(Guid id, UpdateAssignmentPlanRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/assessment-assignments/{id}", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update assignment plan");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> PauseAssignmentPlanAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/assessment-assignments/{id}/pause", null, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to pause assignment plan");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> ResumeAssignmentPlanAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/assessment-assignments/{id}/resume", null, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to resume assignment plan");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> ReassignCoordinatorAsync(Guid id, ReassignCoordinatorRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-assignments/{id}/reassign", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reassign coordinator");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssignmentPlanDto>?> CloseAssignmentPlanAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/assessment-assignments/{id}/close", null, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to close assignment plan");
+            return ApiResponse<AssignmentPlanDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<GenerateDueOccurrencesResult>?> GenerateDueOccurrencesAsync(GenerateDueOccurrencesRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessment-schedules/generate-due", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<GenerateDueOccurrencesResult>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to generate due occurrences");
+            return ApiResponse<GenerateDueOccurrencesResult>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<ScheduleEventDto>> GetPlannerScheduleAsync(DateTime? start = null, DateTime? end = null, Guid? branchId = null, Guid? assigneeId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (start.HasValue) query.Add($"startDate={start.Value:yyyy-MM-dd}");
+            if (end.HasValue) query.Add($"endDate={end.Value:yyyy-MM-dd}");
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (assigneeId.HasValue) query.Add($"assigneeUserId={assigneeId.Value}");
+
+            var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<ScheduleEventDto>>>($"/api/v1/assessment-schedules/planner{qs}", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<ScheduleEventDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch planner schedule from EduScope API");
+            return Array.Empty<ScheduleEventDto>();
+        }
+    }
+
+    public async Task<IReadOnlyList<AssessmentInstanceDto>> GetAssessmentsAsync(string? status = null, Guid? branchId = null, Guid? evaluatorUserId = null, string? targetType = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrEmpty(status)) query.Add($"status={Uri.EscapeDataString(status)}");
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (evaluatorUserId.HasValue) query.Add($"evaluatorUserId={evaluatorUserId.Value}");
+            if (!string.IsNullOrEmpty(targetType)) query.Add($"targetType={Uri.EscapeDataString(targetType)}");
+
+            var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<AssessmentInstanceDto>>>($"/api/v1/assessments{qs}", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<AssessmentInstanceDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assessments from EduScope API");
+            return Array.Empty<AssessmentInstanceDto>();
+        }
+    }
+
+    public async Task<AssessmentInstanceDto?> GetAssessmentByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/assessments/{id}", cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch assessment '{Id}' from EduScope API", id);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentInstanceDto>?> SaveAssessmentDraftAsync(Guid id, SaveAssessmentDraftRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/assessments/{id}/draft", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save assessment draft");
+            return ApiResponse<AssessmentInstanceDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentInstanceDto>?> SubmitAssessmentAsync(Guid id, SubmitAssessmentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessments/{id}/submit", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to submit assessment");
+            return ApiResponse<AssessmentInstanceDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<int>?> BatchSaveDraftAsync(BatchSaveDraftRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessments/batch-draft", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<int>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to batch save drafts");
+            return ApiResponse<int>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<int>?> BatchSubmitAsync(BatchSubmitRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/assessments/batch-submit", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<int>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to batch submit assessments");
+            return ApiResponse<int>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<PendingReviewDto>> GetPendingReviewsAsync(ReviewFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (filter?.BranchId.HasValue == true) query.Add($"BranchId={filter.BranchId.Value}");
+            if (filter?.AcademicSessionId.HasValue == true) query.Add($"AcademicSessionId={filter.AcademicSessionId.Value}");
+            if (!string.IsNullOrEmpty(filter?.TargetType)) query.Add($"TargetType={Uri.EscapeDataString(filter.TargetType)}");
+            if (!string.IsNullOrEmpty(filter?.Status)) query.Add($"Status={Uri.EscapeDataString(filter.Status)}");
+
+            var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<List<PendingReviewDto>>>($"/api/v1/assessment-reviews/pending{qs}", cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<PendingReviewDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch pending reviews from EduScope API");
+            return Array.Empty<PendingReviewDto>();
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentInstanceDto>?> ApproveAssessmentAsync(Guid id, ApproveAssessmentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-reviews/{id}/approve", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to approve assessment");
+            return ApiResponse<AssessmentInstanceDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AssessmentInstanceDto>?> ReturnAssessmentAsync(Guid id, ReturnAssessmentRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-reviews/{id}/return", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to return assessment");
+            return ApiResponse<AssessmentInstanceDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<DashboardSummaryDto?> GetDashboardSummaryAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<DashboardSummaryDto>>("/api/v1/dashboard/summary", cancellationToken);
+            return response?.Success == true ? response.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to get dashboard summary from API");
+            return null;
+        }
+    }
+
+    #endregion
+
+}

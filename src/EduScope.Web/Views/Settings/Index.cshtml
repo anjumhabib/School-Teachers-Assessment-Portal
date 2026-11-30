@@ -1,0 +1,58 @@
+@{
+    ViewData["Title"] = "System & School Settings — EduScope";
+}
+
+<!-- Module 17: Settings -->
+<div id="view-settings" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">System Configuration</div>
+            <h1>School Settings</h1>
+            <p class="lead">Institution identity, supervisory approval policies, submission rules and teacher visibility controls.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.showToast('Settings saved successfully.')">Save Settings</button>
+        </div>
+    </div>
+    <div class="card card-pad" style="max-width:850px">
+        <div class="form-grid">
+            <div class="field">
+                <label>Institution Name</label>
+                <input class="input" value="Greenfield Public School">
+            </div>
+            <div class="field">
+                <label>Active Campus</label>
+                <input class="input" value="Main Campus">
+            </div>
+            <div class="field">
+                <label>Assessment Approval Policy</label>
+                <select class="select">
+                    <option selected>Senior Coordinator Review &amp; Sign-off</option>
+                    <option>Principal Final Approval Required</option>
+                    <option>Auto-finalize on Submission</option>
+                    <option>Two-Level Hierarchical Approval</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>Late Submission Policy</label>
+                <select class="select">
+                    <option selected>Allowed with Overdue Flag</option>
+                    <option>Require Written Supervisor Justification</option>
+                    <option>Locked Immediately After Deadline</option>
+                </select>
+            </div>
+            <div class="field full">
+                <label>Teacher Observation Visibility</label>
+                <select class="select">
+                    <option selected>Visible After Supervisory Approval</option>
+                    <option>Visible Immediately on Submission</option>
+                    <option>Never Visible Without Explicit Coordinator Release</option>
+                </select>
+            </div>
+        </div>
+        <div class="divider"></div>
+        <p class="subtle small">
+            <b>Production Policy Notice:</b> Settings are enforced at both the API and database levels. Changes to approval workflows create versioned audit records in compliance with school board policy.
+        </p>
+    </div>
+</div>

@@ -1,0 +1,168 @@
+using EduScope.Application.Common.Interfaces;
+using EduScope.Contracts.Auth;
+using EduScope.Contracts.Common;
+using EduScope.Infrastructure.Identity;
+using EduScope.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+
+namespace EduScope.Api.Controllers.v1;
+
+[ApiController]
+[Route("api/v1/[controller]")]
+public class AuthController : ControllerBase
+{
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly EduScopeDbContext _context;
+    private readonly IConfiguration _configuration;
+    private readonly ICurrentTenantContext _tenantContext;
+
+    public AuthController(
+        UserManager<ApplicationUser> userManager,
+        SignInManager<ApplicationUser> signInManager,
+        EduScopeDbContext context,
+        IConfiguration configuration,
+        ICurrentTenantContext tenantContext)
+    {
+        _userManager = userManager;
+        _signInManager = signInManager;
+        _context = context;
+        _configuration = configuration;
+        _tenantContext = tenantContext;
+    }
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] LoginRequest request)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        if (user == null || !user.IsActive)
+        {
+            return Unauthorized(ApiResponse<object>.Fail("Invalid credentials or account is inactive."));
+        }
+
+        var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: false);
+        if (!result.Succeeded)
+        {
+            return Unauthorized(ApiResponse<object>.Fail("Invalid credentials."));
+        }
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault() ?? "Viewer";
+
+        // Query tenant and branch details if applicable
+        string? tenantName = null;
+        string? schoolName = null;
+        string? branchName = null;
+
+        if (user.CurrentTenantId.HasValue)
+        {
+            var t = await _context.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == user.CurrentTenantId.Value);
+            tenantName = t?.Name;
+        }
+
+        if (user.CurrentSchoolId.HasValue)
+        {
+            var s = await _context.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == user.CurrentSchoolId.Value);
+            schoolName = s?.Name;
+        }
+
+        if (user.CurrentBranchId.HasValue)
+        {
+            var b = await _context.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == user.CurrentBranchId.Value);
+            branchName = b?.Name;
+        }
+
+        // Generate JWT token
+        var tokenHandler = new JwtSecurityTokenHandler();
+        var secret = _configuration["JwtSettings:Secret"] ?? "EduScope_Super_Secret_Key_For_Jwt_Signing_Must_Be_Long_Enough_2026!";
+        var key = Encoding.UTF8.GetBytes(secret);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Email, user.Email ?? string.Empty),
+            new(ClaimTypes.Name, user.FullName),
+            new(ClaimTypes.Role, primaryRole),
+            new("is_platform_admin", user.IsPlatformAdmin.ToString())
+        };
+
+        if (user.CurrentTenantId.HasValue)
+            claims.Add(new Claim("tenant_id", user.CurrentTenantId.Value.ToString()));
+        if (user.CurrentSchoolId.HasValue)
+            claims.Add(new Claim("school_id", user.CurrentSchoolId.Value.ToString()));
+        if (user.CurrentBranchId.HasValue)
+            claims.Add(new Claim("branch_id", user.CurrentBranchId.Value.ToString()));
+
+        var tokenDescriptor = new SecurityTokenDescriptor
+        {
+            Subject = new ClaimsIdentity(claims),
+            Expires = DateTime.UtcNow.AddMinutes(int.Parse(_configuration["JwtSettings:ExpiryMinutes"] ?? "120")),
+            Issuer = _configuration["JwtSettings:Issuer"] ?? "https://eduscope.app",
+            Audience = _configuration["JwtSettings:Audience"] ?? "https://eduscope.app",
+            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+        };
+
+        var token = tokenHandler.CreateToken(tokenDescriptor);
+        var tokenString = tokenHandler.WriteToken(token);
+
+        var profile = new UserProfileDto(
+            Id: user.Id,
+            Email: user.Email ?? string.Empty,
+            FullName: user.FullName,
+            Role: primaryRole,
+            TenantId: user.CurrentTenantId,
+            TenantName: tenantName,
+            SchoolId: user.CurrentSchoolId,
+            SchoolName: schoolName,
+            BranchId: user.CurrentBranchId,
+            BranchName: branchName,
+            IsPlatformAdmin: user.IsPlatformAdmin,
+            Permissions: roles.ToArray()
+        );
+
+        return Ok(ApiResponse<LoginResponse>.Ok(new LoginResponse(
+            Token: tokenString,
+            RefreshToken: Guid.NewGuid().ToString("N"),
+            ExpiresAtUtc: tokenDescriptor.Expires.Value,
+            User: profile
+        ), "Sign-in successful."));
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> GetCurrentUser()
+    {
+        var uid = _tenantContext.UserId;
+        if (!uid.HasValue) return Unauthorized(ApiResponse<object>.Fail("Unauthorized."));
+
+        var user = await _userManager.FindByIdAsync(uid.Value.ToString());
+        if (user == null) return NotFound(ApiResponse<object>.Fail("User not found."));
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault() ?? "Viewer";
+
+        var profile = new UserProfileDto(
+            Id: user.Id,
+            Email: user.Email ?? string.Empty,
+            FullName: user.FullName,
+            Role: primaryRole,
+            TenantId: user.CurrentTenantId,
+            TenantName: null,
+            SchoolId: user.CurrentSchoolId,
+            SchoolName: null,
+            BranchId: user.CurrentBranchId,
+            BranchName: null,
+            IsPlatformAdmin: user.IsPlatformAdmin,
+            Permissions: roles.ToArray()
+        );
+
+        return Ok(ApiResponse<UserProfileDto>.Ok(profile));
+    }
+}

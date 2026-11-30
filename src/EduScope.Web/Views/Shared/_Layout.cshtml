@@ -1,0 +1,169 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment
+@inject EduScope.Web.Services.INavigationService NavigationService
+@{
+    var activeMod = (ViewBag.ActiveModule as string) ?? "overview";
+    var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
+    var isPlatformAdmin = User.IsInRole("PlatformAdmin") || User.FindFirst("is_platform_admin")?.Value == "True";
+    var isOwner = User.IsInRole("Owner");
+
+    var userName = isAuthenticated ? (User.Identity?.Name ?? "User") : "Guest User";
+    var userRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? (isPlatformAdmin ? "PlatformAdmin" : (isOwner ? "Owner" : "Principal"));
+
+    var tenantName = isPlatformAdmin ? "EduScope Platform" : (User.FindFirst("tenant_name")?.Value ?? (isAuthenticated ? "My Organization" : "EduScope Portal"));
+    var branchName = isPlatformAdmin ? "Global SaaS Administration" : (User.FindFirst("branch_name")?.Value ?? "Main Campus");
+
+    var initials = isPlatformAdmin ? "PA" : "U";
+    if (!string.IsNullOrEmpty(userName) && userName != "Guest User" && userName != "User")
+    {
+        var parts = userName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        initials = parts.Length > 1 ? $"{parts[0][0]}{parts[1][0]}" : $"{parts[0][0]}";
+    }
+
+    var navSections = NavigationService.GetNavigationSections(User, activeMod);
+    var bottomNavItems = NavigationService.GetBottomNavigation(User, activeMod);
+    var isDemoAllowed = Environment.IsDevelopment() || Configuration.GetValue<bool>("EnableDemoQuickLogin");
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@(ViewData["Title"] ?? "EduScope — School Academic Monitoring Portal")</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="app">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">✦</div>
+                <div>
+                    <div class="brand-name">EduScope</div>
+                    <div class="brand-mini">@(isPlatformAdmin ? "Platform Operations" : "Academic Excellence Hub")</div>
+                </div>
+            </div>
+
+            <div class="nav-heading" style="color: #60a5fa; font-weight: 700;">@tenantName</div>
+
+            @foreach (var navSec in navSections)
+            {
+                @if (navSec.IsCollapsible)
+                {
+                    var hasActiveChild = navSec.Items.Any(i => i.IsActive);
+                    <details class="nav-section-details" @(hasActiveChild || !navSec.IsCollapsed ? "open" : "")>
+                        <summary class="nav-heading nav-summary" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; user-select: none;">
+                            <span>@navSec.Title</span>
+                            <span class="nav-chevron" style="font-size: 11px; transition: transform .2s ease;">▾</span>
+                        </summary>
+                        @foreach (var item in navSec.Items)
+                        {
+                            <a href="@item.Url" class="nav-btn @(item.IsActive ? "active" : "")" data-page="@item.PageKey">
+                                <span class="nav-ico">@item.Icon</span><span>@item.Title</span>
+                            </a>
+                        }
+                    </details>
+                }
+                else
+                {
+                    <div class="nav-heading">@navSec.Title</div>
+                    @foreach (var item in navSec.Items)
+                    {
+                        <a href="@item.Url" class="nav-btn @(item.IsActive ? "active" : "")" data-page="@item.PageKey">
+                            <span class="nav-ico">@item.Icon</span><span>@item.Title</span>
+                        </a>
+                    }
+                }
+            }
+
+            <div class="nav-footer">
+                <div class="nav-user" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <div class="avatar dark" id="user-avatar">@initials</div>
+                        <div>
+                            <strong id="user-name" style="display: block; font-size: 13px;">@userName</strong>
+                            <small id="user-role-label" style="display: block; font-size: 11px; color: #94a3b8;">@userRole</small>
+                        </div>
+                    </div>
+                    @if (isAuthenticated)
+                    {
+                        <a href="/auth/logout" title="Sign Out" style="color: #94a3b8; text-decoration: none; font-size: 14px; padding: 4px;">
+                            ↪
+                        </a>
+                    }
+                    else
+                    {
+                        <a href="/auth/login" title="Sign In" style="color: #60a5fa; text-decoration: none; font-size: 12px; font-weight: 600;">
+                            Sign In
+                        </a>
+                    }
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Body -->
+        <div class="main">
+            <!-- Topbar Header -->
+            <div class="topbar">
+                <div class="top-left">
+                    <button class="toolbar-btn menu-toggle" id="btn-menu-toggle">☰</button>
+                    <div>
+                        <div class="top-school">@tenantName</div>
+                        <div class="top-small">@branchName · Academic Year 2026–2027</div>
+                    </div>
+                </div>
+                <div class="top-right">
+                    <button class="toolbar-btn" id="btn-api-status" title="Test Live API &amp; SQL Server Connectivity">
+                        <span id="api-status-dot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#e3a641;margin-right:4px;"></span>
+                        <span id="api-status-text">API: Connecting...</span>
+                    </button>
+                    <button class="toolbar-btn" id="btn-phone-toggle">▯ Phone Preview</button>
+                    <a href="/notifications" class="toolbar-btn" title="Notifications" style="text-decoration:none; display:flex; align-items:center;">
+                        ♧ <span class="tag blue" id="unread-notifications-count" style="margin-left:4px;">2</span>
+                    </a>
+                    @if (isDemoAllowed)
+                    {
+                        <select class="role-select" id="role-select" aria-label="Switch demo persona" onchange="if(this.value) window.location.href='/auth/switch-demo?persona=' + encodeURIComponent(this.value) + '&returnUrl=' + encodeURIComponent(window.location.pathname);">
+                            <option value="admin" selected="@(isPlatformAdmin ? "selected" : null)">Platform Admin</option>
+                            <option value="owner" selected="@(userRole == "Owner" && tenantName.Contains("Greenfield") ? "selected" : null)">Org Owner (Greenfield)</option>
+                            <option value="principal" selected="@(userRole == "Principal" ? "selected" : null)">Principal (Nadia)</option>
+                            <option value="seniorcoordinator" selected="@(userRole == "SeniorCoordinator" ? "selected" : null)">Sr Coordinator (Farah)</option>
+                            <option value="coordinator" selected="@(userRole == "Coordinator" && !tenantName.Contains("Beacon") ? "selected" : null)">Coordinator (Sana)</option>
+                            <option value="teacher" selected="@(userRole == "Teacher" ? "selected" : null)">Teacher (Ayesha)</option>
+                            <option value="beacon-owner" selected="@(userRole == "Owner" && tenantName.Contains("Beacon") ? "selected" : null)">Beacon Network Owner</option>
+                            <option value="beacon-coordinator" selected="@(userRole == "Coordinator" && tenantName.Contains("Beacon") ? "selected" : null)">Beacon Coordinator</option>
+                        </select>
+                    }
+                </div>
+            </div>
+
+            <!-- Page Content Injection -->
+            <div class="content">
+                @RenderBody()
+            </div>
+
+            <!-- Phone Mode Bottom Navigation -->
+            <div class="bottom-nav">
+                @foreach (var item in bottomNavItems)
+                {
+                    <a href="@item.Url" class="@(item.IsActive ? "active" : "")" data-page="@item.PageKey">
+                        <span>@item.Icon</span>@item.Title
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <div class="overlay" id="sidebar-overlay"></div>
+
+    <script>
+        window.EDUSCOPE_API_BASE = '@(Configuration["ApiSettings:BaseUrl"] ?? "https://localhost:7055")';
+        window.EDUSCOPE_ACTIVE_MODULE = '@activeMod';
+        window.EDUSCOPE_USER_ROLE = '@userRole';
+        window.EDUSCOPE_IS_PLATFORM_ADMIN = @(isPlatformAdmin.ToString().ToLower());
+    </script>
+    <script src="~/dist/bundle.iife.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

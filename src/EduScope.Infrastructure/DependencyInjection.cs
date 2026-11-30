@@ -1,0 +1,70 @@
+using EduScope.Application.Common.Interfaces;
+using EduScope.Application.Interfaces;
+using EduScope.Application.Services;
+using EduScope.Infrastructure.Identity;
+using EduScope.Infrastructure.Persistence;
+using EduScope.Infrastructure.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace EduScope.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? "Server=.;Database=EduScopeDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;";
+
+        services.AddDbContext<EduScopeDbContext>(options =>
+            options.UseSqlServer(connectionString, sql =>
+            {
+                sql.MigrationsAssembly(typeof(EduScopeDbContext).Assembly.FullName);
+                sql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null);
+            }));
+
+        services.AddIdentity<ApplicationUser, ApplicationRole>(options =>
+        {
+            options.Password.RequireDigit = false;
+            options.Password.RequireLowercase = false;
+            options.Password.RequireUppercase = false;
+            options.Password.RequireNonAlphanumeric = false;
+            options.Password.RequiredLength = 6;
+            options.User.RequireUniqueEmail = true;
+        })
+        .AddEntityFrameworkStores<EduScopeDbContext>()
+        .AddDefaultTokenProviders();
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentTenantContext, CurrentTenantContext>();
+
+        // Phase 2 Multi-Tenant SaaS & Entitlement Services
+        services.AddScoped<IFeatureEntitlementService, FeatureEntitlementService>();
+        services.AddScoped<ITenantService, TenantService>();
+        services.AddScoped<ISchoolBranchService, SchoolBranchService>();
+        services.AddScoped<IPackageService, PackageService>();
+        services.AddScoped<ISubscriptionService, SubscriptionService>();
+
+        // Phase 3 Academic Structure & Scope Services
+        services.AddScoped<IAcademicStructureService, AcademicStructureService>();
+        services.AddScoped<IStaffManagementService, StaffManagementService>();
+        services.AddScoped<IStudentEnrollmentService, StudentEnrollmentService>();
+        services.AddScoped<ICoordinatorScopeService, CoordinatorScopeService>();
+
+        // Phase 4 Assessment Templates, Scoring & Teacher Forms
+        services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<ITeacherFormService, TeacherFormService>();
+        services.AddScoped<IFileStorageService, FileStorageService>();
+
+        // Phase 5 Coordinator Task Assignments, Scheduling & Academic Assessment Execution
+        services.AddScoped<ITaskRecurrenceService, TaskRecurrenceService>();
+        services.AddScoped<IAssignmentPlanService, AssignmentPlanService>();
+        services.AddScoped<IAssessmentExecutionService, AssessmentExecutionService>();
+        services.AddScoped<IAssessmentReviewService, AssessmentReviewService>();
+        services.AddScoped<IDashboardService, DashboardService>();
+
+        return services;
+    }
+}

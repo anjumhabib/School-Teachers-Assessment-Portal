@@ -1,0 +1,301 @@
+@model IReadOnlyList<EduScope.Contracts.TeacherForms.TeacherFormDto>
+@{
+    ViewData["Title"] = "Teacher Progress Declarations — EduScope";
+    var currentTab = ViewBag.CurrentTab as string ?? "assigned";
+    var allForms = ViewBag.AllForms as IReadOnlyList<EduScope.Contracts.TeacherForms.TeacherFormDto> ?? Model;
+    var eligibleTemplates = ViewBag.EligibleTemplates as IReadOnlyList<EduScope.Contracts.Templates.AssessmentTemplateDto> ?? new List<EduScope.Contracts.Templates.AssessmentTemplateDto>();
+    var grades = ViewBag.Grades as IReadOnlyList<EduScope.Contracts.Academic.GradeClassDto> ?? new List<EduScope.Contracts.Academic.GradeClassDto>();
+    var teachers = ViewBag.Teachers as IReadOnlyList<EduScope.Contracts.Staff.StaffDto> ?? new List<EduScope.Contracts.Staff.StaffDto>();
+    var sections = ViewBag.Sections as IReadOnlyList<EduScope.Contracts.Academic.ClassSectionDto> ?? new List<EduScope.Contracts.Academic.ClassSectionDto>();
+    var subjects = ViewBag.Subjects as IReadOnlyList<EduScope.Contracts.Academic.SubjectDto> ?? new List<EduScope.Contracts.Academic.SubjectDto>();
+
+    int totalCount = allForms.Count;
+    int draftCount = allForms.Count(f => f.Status == "Draft");
+    int submittedCount = allForms.Count(f => f.Status is "Submitted" or "Reviewed");
+}
+
+<div id="view-teacher-forms" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Quality & Self-Declarations</div>
+            <h1>Teacher Forms</h1>
+            <p class="lead">Teacher syllabus progress, daily lesson logs, and self-review declarations, maintaining separation of concerns from coordinator evaluations.</p>
+        </div>
+        <div class="actions">
+            @if (User.IsInRole("PlatformAdmin") || User.IsInRole("Owner") || User.IsInRole("Principal") || User.IsInRole("SeniorCoordinator") || User.IsInRole("HOD") || User.IsInRole("SchoolAdmin"))
+            {
+                <button type="button" class="btn primary" onclick="document.getElementById('modal-assign-form').style.display = 'flex';">
+                    + Assign New Form
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="callout green" style="margin-bottom: 16px;">
+            <b>Success:</b> @TempData["SuccessMessage"]
+        </div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="callout red" style="margin-bottom: 16px;">
+            <b>Error:</b> @TempData["ErrorMessage"]
+        </div>
+    }
+
+    <!-- Stat Badges -->
+    <div class="metrics-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px;">
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Total Forms</div>
+            <div style="font-size: 28px; font-weight: 800; color: var(--text); margin-top: 4px;">@totalCount</div>
+        </div>
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">In Progress / Draft</div>
+            <div style="font-size: 28px; font-weight: 800; color: #f59e0b; margin-top: 4px;">@draftCount</div>
+        </div>
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Submitted / Completed</div>
+            <div style="font-size: 28px; font-weight: 800; color: #10b981; margin-top: 4px;">@submittedCount</div>
+        </div>
+    </div>
+
+    <!-- Tab Bar -->
+    <div style="display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+        <a href="/teacher-forms?tab=assigned" class="btn sm @(currentTab == "assigned" ? "primary" : "secondary")">Assigned & Drafts (@draftCount)</a>
+        <a href="/teacher-forms?tab=submitted" class="btn sm @(currentTab == "submitted" ? "primary" : "secondary")">Submitted Declarations (@submittedCount)</a>
+        <a href="/teacher-forms?tab=all" class="btn sm @(currentTab == "all" ? "primary" : "secondary")">All Declarations (@totalCount)</a>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Form Name</th>
+                        <th>Teacher</th>
+                        <th>Class / Subject</th>
+                        <th>Reporting Period</th>
+                        <th>Progress / Coverage</th>
+                        <th>Status</th>
+                        <th>Due Date</th>
+                        <th style="text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" style="text-align: center; padding: 32px; color: var(--text-muted);">
+                                No teacher forms found for this filter.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var form in Model)
+                        {
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 700;">@form.Title</div>
+                                    <div style="font-size: 11px; color: var(--text-muted);">Template: @form.TemplateName (@form.TemplateCode)</div>
+                                </td>
+                                <td>
+                                    <strong>@form.TeacherName</strong>
+                                </td>
+                                <td>
+                                    @(string.IsNullOrWhiteSpace(form.GradeName) ? "General" : form.GradeName)
+                                    @if (!string.IsNullOrWhiteSpace(form.SubjectName))
+                                    {
+                                        <span>· @form.SubjectName</span>
+                                    }
+                                </td>
+                                <td>@(form.ReportingPeriod ?? "General")</td>
+                                <td>
+                                    @if (form.CoveragePercentage.HasValue)
+                                    {
+                                        <div style="display:flex; align-items:center; gap:8px">
+                                            <span style="font-weight:700">@form.CoveragePercentage.Value%</span>
+                                            <div class="progress @(form.CoveragePercentage.Value >= 80 ? "green" : "")" style="width:70px">
+                                                <b style="width:@form.CoveragePercentage.Value%"></b>
+                                            </div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span style="color: var(--text-muted); font-size: 12px;">--</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (form.Status == "Submitted")
+                                    {
+                                        <span class="tag green">Submitted</span>
+                                    }
+                                    else if (form.Status == "Reviewed")
+                                    {
+                                        <span class="tag" style="background:#e0e7ff; color:#3730a3;">Reviewed</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag blue">Draft</span>
+                                    }
+                                </td>
+                                <td>
+                                    @(form.DueDate?.ToString("MMM dd, yyyy") ?? "No deadline")
+                                </td>
+                                <td style="text-align: right; white-space: nowrap;">
+                                    @if (form.Status == "Draft")
+                                    {
+                                        <a href="/teacher-forms/@form.Id/edit" class="btn sm primary" style="text-decoration: none;">
+                                            Fill Form
+                                        </a>
+                                    }
+                                    else if (form.Status == "Submitted")
+                                    {
+                                        @if (User.IsInRole("PlatformAdmin") || User.IsInRole("Owner") || User.IsInRole("Principal") || User.IsInRole("SeniorCoordinator") || User.IsInRole("Coordinator") || User.IsInRole("HOD") || User.IsInRole("SchoolAdmin"))
+                                        {
+                                            <a href="/teacher-forms/@form.Id" class="btn sm primary" style="text-decoration: none; margin-right: 4px;">
+                                                Review Form
+                                            </a>
+                                        }
+                                        <a href="/teacher-forms/@form.Id" class="btn sm secondary" style="text-decoration: none;">
+                                            View Report
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <a href="/teacher-forms/@form.Id" class="btn sm secondary" style="text-decoration: none;">
+                                            View Report
+                                        </a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="callout" style="margin-top:16px; font-size: 13px;">
+        <b>Separation of Concerns:</b> Teacher progress declarations are self-submitted records. They are tracked separately from independent coordinator evaluations, allowing objective comparison during academic reviews and notebook audits.
+    </div>
+</div>
+
+<!-- Modal: Assign Form -->
+<div id="modal-assign-form" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 540px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin: 0; font-size: 18px;">Assign Form to Teacher</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-assign-form').style.display = 'none';">✕</button>
+        </div>
+        <form method="post" action="/teacher-forms/assign">
+            @Html.AntiForgeryToken()
+
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Select Form Template *</label>
+                <select name="TemplateId" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <option value="">-- Choose Published Template --</option>
+                    @foreach (var tmpl in eligibleTemplates)
+                    {
+                        <option value="@tmpl.Id">@tmpl.Name (@tmpl.Code) — v@tmpl.LatestVersionNumber</option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Assign to Teacher *</label>
+                <select name="TeacherUserId" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <option value="">-- Choose Teacher --</option>
+                    @foreach (var tch in teachers)
+                    {
+                        <option value="@tch.Id">@tch.FullName (@tch.Email)</option>
+                    }
+                </select>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Grade / Class (Optional)</label>
+                    <select id="assign-grade-select" class="form-control" onchange="filterAssignSections()" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="">-- All Grades / General --</option>
+                        @foreach (var g in grades)
+                        {
+                            <option value="@g.Id">@g.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Class Section (Optional)</label>
+                    <select name="ClassSectionId" id="assign-section-select" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="">-- None / General --</option>
+                        @foreach (var sec in sections)
+                        {
+                            <option value="@sec.Id" data-grade-id="@sec.GradeClassId">@sec.GradeName - @sec.SectionName</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Subject (Optional)</label>
+                    <select name="SubjectId" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="">-- None / General --</option>
+                        @foreach (var sub in subjects)
+                        {
+                            <option value="@sub.Id">@sub.Name (@sub.Code)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Due Date</label>
+                    <input type="date" name="DueDate" class="form-control" value="@DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd")" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Reporting Period</label>
+                <input type="text" name="ReportingPeriod" class="form-control" placeholder="e.g. Week of Nov 17, 2026" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+            </div>
+
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Instructions / Notes for Teacher</label>
+                <textarea name="InitialRemarks" class="form-control" rows="2" placeholder="Please complete syllabus tracking for this week..." style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-assign-form').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Assign Form</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function filterAssignSections() {
+        const gradeSelect = document.getElementById('assign-grade-select');
+        const sectionSelect = document.getElementById('assign-section-select');
+        const selectedGradeId = gradeSelect.value;
+        const options = sectionSelect.querySelectorAll('option');
+
+        options.forEach(opt => {
+            if (!opt.value) {
+                opt.style.display = '';
+                return;
+            }
+            const optGradeId = opt.getAttribute('data-grade-id');
+            if (!selectedGradeId || optGradeId === selectedGradeId) {
+                opt.style.display = '';
+            } else {
+                opt.style.display = 'none';
+            }
+        });
+
+        // Reset section value if the currently selected option is now hidden
+        const currentOpt = sectionSelect.querySelector(`option[value="${sectionSelect.value}"]`);
+        if (currentOpt && currentOpt.style.display === 'none') {
+            sectionSelect.value = '';
+        }
+    }
+</script>

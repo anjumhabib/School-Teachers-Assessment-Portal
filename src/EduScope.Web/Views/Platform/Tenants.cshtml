@@ -1,0 +1,49 @@
+@{
+    ViewData["Title"] = "School Tenants & Packages — EduScope";
+}
+
+<!-- Module 19: School Tenants & Subscriptions -->
+<div id="view-tenants" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Platform Administration</div>
+            <h1>School Tenants &amp; Packages</h1>
+            <p class="lead">Multi-school platform management, packages, quotas and SaaS billing controls.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Organization Name</th>
+                        <th>Campuses</th>
+                        <th>Package Plan</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Greenfield Public School</strong></td>
+                        <td>1 Campus (Main Campus)</td>
+                        <td>Professional (PRO)</td>
+                        <td><span class="tag green">Active</span></td>
+                        <td>
+                            <button class="btn sm" onclick="EduScope.openModal('Tenant Plan: Greenfield Public School', '<div class=\'callout\'><b>Package: Professional (PRO)</b><br>Max Schools: 5 · Max Branches: 10 · Max Students: 2,500 · Max Templates: 50<br><br>Features: Rubric Tree, Recurrence Engine, Analytics Dashboard, Audit Trail, DOCX Exports.<br><br><i>Full platform subscription management will be activated in Phase 8 (Subscription &amp; Platform Administration).</i></div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">Manage</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><strong>Beacon Academy (Demo)</strong></td>
+                        <td>2 Campuses</td>
+                        <td>Free Trial (TRIAL)</td>
+                        <td><span class="tag blue">Trial</span></td>
+                        <td>
+                            <button class="btn sm" onclick="EduScope.openModal('Tenant Plan: Beacon Academy', '<div class=\'callout\'><b>Package: Free Trial (TRIAL)</b><br>Max Schools: 1 · Max Branches: 1 · Max Students: 150 · Max Templates: 5<br><br><i>Full platform subscription management will be activated in Phase 8 (Subscription &amp; Platform Administration).</i></div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">Manage</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

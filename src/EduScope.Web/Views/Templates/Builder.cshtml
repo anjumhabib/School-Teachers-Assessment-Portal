@@ -1,0 +1,441 @@
+@model EduScope.Contracts.Templates.TemplateVersionDto
+@{
+    var template = ViewBag.Template as EduScope.Contracts.Templates.AssessmentTemplateDto;
+    var versions = ViewBag.Versions as IReadOnlyList<EduScope.Contracts.Templates.TemplateVersionDto> ?? new List<EduScope.Contracts.Templates.TemplateVersionDto>();
+    ViewData["Title"] = $"Builder: {template?.Name} — EduScope";
+    bool isDraft = Model?.Status == EduScope.Domain.Enums.TemplateStatus.Draft;
+    bool isPublished = Model?.Status == EduScope.Domain.Enums.TemplateStatus.Published;
+}
+
+<div id="view-template-builder" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">
+                <a href="/templates" style="color: var(--primary); text-decoration: none;">&larr; Templates Catalog</a>
+                &nbsp;/&nbsp; @template?.Code
+            </div>
+            <h1>@template?.Name</h1>
+            <p class="lead">
+                Hierarchy tree editor, rubric scoring configuration, and immutable version lifecycle management.
+            </p>
+        </div>
+        <div class="actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="/templates/@template?.Id/preview@(Model != null ? $"?versionId={Model.Id}" : "")" class="btn secondary">
+                👁 Preview Form
+            </a>
+
+            @if (isDraft)
+            {
+                <button type="button" class="btn secondary" onclick="openAddCriterionModal(null, 'Root Criterion')">
+                    + Add Root Criterion
+                </button>
+                <button type="button" class="btn primary" onclick="document.getElementById('modal-publish-version').style.display = 'flex';">
+                    ✓ Publish Version @Model?.VersionNumber
+                </button>
+            }
+            else if (isPublished)
+            {
+                <form method="post" action="/templates/@template?.Id/new-version" style="display: inline;">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="VersionNotes" value="New draft branched from Version @Model?.VersionNumber" />
+                    <button type="submit" class="btn primary">
+                        + Create New Draft Version
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="callout green" style="margin-bottom: 16px;">
+            <b>Success:</b> @TempData["SuccessMessage"]
+        </div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="callout red" style="margin-bottom: 16px;">
+            <b>Error:</b> @TempData["ErrorMessage"]
+        </div>
+    }
+
+    <!-- Template & Version Status Bar -->
+    <div class="card" style="margin-bottom: 20px; padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <span style="font-weight: 700; font-size: 16px;">Version @Model?.VersionNumber</span>
+                @if (isPublished)
+                {
+                    <span class="tag green">Published (Immutable)</span>
+                    <span style="font-size: 12px; color: var(--text-muted);">
+                        Published on @Model?.PublishedAtUtc?.ToString("MMM dd, yyyy HH:mm") UTC
+                    </span>
+                }
+                else if (isDraft)
+                {
+                    <span class="tag" style="background:#fef3c7; color:#92400e;">Draft (Editable)</span>
+                }
+                else
+                {
+                    <span class="tag" style="background:#f3f4f6; color:#6b7280;">Archived</span>
+                }
+
+                <span class="tag blue">@template?.Category</span>
+                <span class="tag">Target: @template?.TargetType</span>
+                <span class="tag">Purpose: @template?.TemplateType</span>
+            </div>
+
+            <!-- Version Switcher -->
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Switch Version:</label>
+                <select class="form-control" onchange="window.location.href='/templates/@template?.Id/builder?versionId=' + this.value;" style="padding: 4px 8px; font-size: 13px; border-radius: 4px; border: 1px solid var(--border);">
+                    @foreach (var v in versions)
+                    {
+                        <!option value="@v.Id" @(v.Id == Model?.Id ? "selected" : "")>
+                            Version @v.VersionNumber (@v.Status)
+                        </!option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        @if (isPublished)
+        {
+            <div class="callout" style="margin-top: 12px; font-size: 13px; background: #f8fafc; border-left: 4px solid #6366f1;">
+                <strong>Immutable Version Notice:</strong> This version is published. Active assessment tasks and teacher submissions reference this exact rubric definition. To modify or add criteria, click <strong>Create New Draft Version</strong> to branch an editable draft.
+            </div>
+        }
+    </div>
+
+    <!-- Criteria Tree Section -->
+    <div class="card">
+        <div style="padding: 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+            <h2 style="margin: 0; font-size: 16px;">Criteria & Rubric Tree (@(Model?.Criteria.Count ?? 0) Root Categories)</h2>
+            <div style="font-size: 12px; color: var(--text-muted);">
+                Arbitrary nesting depth supported · Cycle-detected · Hybrid scoring
+            </div>
+        </div>
+
+        <div style="padding: 16px;">
+            @if (Model?.Criteria == null || Model.Criteria.Count == 0)
+            {
+                <div style="text-align: center; padding: 48px; color: var(--text-muted);">
+                    <div style="font-size: 32px; margin-bottom: 8px;">📋</div>
+                    <h3>No criteria defined yet</h3>
+                    <p style="margin-bottom: 16px;">Add root criteria or scoring categories to begin structuring this assessment rubric.</p>
+                    @if (isDraft)
+                    {
+                        <button type="button" class="btn primary" onclick="openAddCriterionModal(null, 'Root Criterion')">
+                            + Add First Root Criterion
+                        </button>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="criteria-tree-container">
+                    @foreach (var rootCriterion in Model.Criteria)
+                    {
+                        @await Html.PartialAsync("_CriterionNode", rootCriterion, new ViewDataDictionary(ViewData) { { "IsDraft", isDraft }, { "TemplateId", template?.Id }, { "VersionId", Model.Id } })
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Add Criterion -->
+<div id="modal-add-criterion" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 600px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 id="modal-add-title" style="margin: 0; font-size: 18px;">Add Criterion</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-add-criterion').style.display = 'none';">✕</button>
+        </div>
+        <form method="post" action="/templates/@template?.Id/criteria/create">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="versionId" value="@Model?.Id" />
+            <input type="hidden" name="ParentId" id="add-parent-id" value="" />
+
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+                Parent Node: <strong id="add-parent-label">Root Level</strong>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Code *</label>
+                    <input type="text" name="Code" class="form-control" placeholder="e.g. 1.1 or C1" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Criterion Title *</label>
+                    <input type="text" name="Title" class="form-control" placeholder="e.g. Lesson Plan Availability" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Instructions / Rubric Description</label>
+                <textarea name="Description" class="form-control" rows="2" placeholder="Guidance for evaluators or teachers..." style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Response Type *</label>
+                    <select name="ResponseType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Rating1To5">Rating (1–5 Stars / Rubric Scale)</option>
+                        <option value="YesNo">Yes / No Switch</option>
+                        <option value="NumericMarks">Numeric Marks / Score</option>
+                        <option value="Percentage">Percentage (0–100%)</option>
+                        <option value="Choice">Single Selection (Choice)</option>
+                        <option value="MultipleChoice">Multiple Selection</option>
+                        <option value="ShortText">Short Text</option>
+                        <option value="LongText">Long Text / Narrative Remarks</option>
+                        <option value="Date">Date Picker</option>
+                        <option value="EvidenceUpload">Evidence Attachment (File/Photo)</option>
+                        <option value="Informational">Informational Text (Unanswered Heading)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Scoring Mode *</label>
+                    <select name="ScoringMode" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Direct">Direct (Scored directly)</option>
+                        <option value="Derived">Derived (Calculated from children)</option>
+                        <option value="Hybrid">Hybrid (Direct score + Child aggregate)</option>
+                        <option value="NoneGroup">None/Group (Category heading, non-scored)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Max Score</label>
+                    <input type="number" step="0.5" name="MaxScore" value="5.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Weight</label>
+                    <input type="number" step="0.1" name="Weight" value="1.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Display Order</label>
+                    <input type="number" name="DisplayOrder" value="0" class="form-control" placeholder="Auto" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+
+            <div style="margin-bottom: 16px; border: 1px solid var(--border); border-radius: 4px; padding: 12px; background: #fafafa;">
+                <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px;">Behavioral Options & Permissions</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px;">
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="IsRequired" value="true" checked />
+                        <span>Required field</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="AllowNotApplicable" value="true" />
+                        <span>Allow N/A (Not Applicable)</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="AllowRemarks" value="true" checked />
+                        <span>Allow Evaluator Remarks</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="RequireRemarks" value="true" />
+                        <span>Mandatory Remarks</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="AllowEvidence" value="true" />
+                        <span>Allow Evidence Attachment</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" name="RequireEvidence" value="true" />
+                        <span>Mandatory Evidence</span>
+                    </label>
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-add-criterion').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Save Criterion</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Edit Criterion -->
+<div id="modal-edit-criterion" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 600px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 id="modal-edit-title" style="margin: 0; font-size: 18px;">Edit Criterion</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-edit-criterion').style.display = 'none';">✕</button>
+        </div>
+        <form id="form-edit-criterion" method="post" action="">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="versionId" value="@Model?.Id" />
+
+            <div style="display: grid; grid-template-columns: 120px 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Code *</label>
+                    <input type="text" id="edit-crit-code" name="Code" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Criterion Title *</label>
+                    <input type="text" id="edit-crit-title" name="Title" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Instructions / Rubric Description</label>
+                <textarea id="edit-crit-desc" name="Description" class="form-control" rows="2" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Response Type *</label>
+                    <select id="edit-crit-response-type" name="ResponseType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Rating1To5">Rating (1 to 5 Stars)</option>
+                        <option value="YesNo">Yes / No</option>
+                        <option value="NumericMarks">Numeric Marks</option>
+                        <option value="Percentage">Percentage (0-100%)</option>
+                        <option value="Choice">Multiple Choice Dropdown</option>
+                        <option value="ShortText">Short Text Response</option>
+                        <option value="LongText">Long Text / Narrative</option>
+                        <option value="RemarksOnly">Remarks / Qualitative Note</option>
+                        <option value="Date">Date Picker</option>
+                        <option value="EvidenceUpload">Evidence Attachment (File)</option>
+                        <option value="Informational">Informational Group Header</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Scoring Mode *</label>
+                    <select id="edit-crit-scoring-mode" name="ScoringMode" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Direct">Direct Score Entry</option>
+                        <option value="Derived">Derived from Children</option>
+                        <option value="Hybrid">Hybrid (Direct + Children)</option>
+                        <option value="NoneGroup">None / Group Category</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Min Score</label>
+                    <input type="number" step="0.5" id="edit-crit-min-score" name="MinScore" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Max Score</label>
+                    <input type="number" step="0.5" id="edit-crit-max-score" name="MaxScore" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Weight</label>
+                    <input type="number" step="0.1" id="edit-crit-weight" name="Weight" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 16px;">
+                <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--text);">Rules & Evidence Controls</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px;">
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-required" name="IsRequired" value="true" />
+                        <span>Mandatory Question</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-na" name="AllowNotApplicable" value="true" />
+                        <span>Allow N/A (Not Applicable)</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-remarks" name="AllowRemarks" value="true" />
+                        <span>Allow Remarks Field</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-req-remarks" name="RequireRemarks" value="true" />
+                        <span>Mandatory Remarks</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-evidence" name="AllowEvidence" value="true" />
+                        <span>Allow Evidence Attachment</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="edit-crit-req-evidence" name="RequireEvidence" value="true" />
+                        <span>Mandatory Evidence</span>
+                    </label>
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-edit-criterion').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Update Criterion</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Publish Version -->
+<div id="modal-publish-version" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin: 0; font-size: 18px;">Publish Template Version @Model?.VersionNumber</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-publish-version').style.display = 'none';">✕</button>
+        </div>
+        <form method="post" action="/templates/@template?.Id/publish">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="versionId" value="@Model?.Id" />
+
+            <div class="callout" style="margin-bottom: 16px; font-size: 13px;">
+                <strong>Warning:</strong> Once published, Version @Model?.VersionNumber becomes <strong>strictly immutable</strong>. Any assessment instances or teacher forms referencing this version will preserve this criteria hierarchy permanently.
+            </div>
+
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Publication Release Notes</label>
+                <input type="text" name="ChangeSummary" class="form-control" placeholder="e.g. Approved Academic Year 2026-2027 Rubric" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-publish-version').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Confirm & Publish</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function openAddCriterionModal(parentId, parentLabel) {
+        document.getElementById('add-parent-id').value = parentId || '';
+        document.getElementById('add-parent-label').textContent = parentLabel || 'Root Level';
+        document.getElementById('modal-add-title').textContent = parentId ? 'Add Sub-Criterion' : 'Add Root Criterion';
+        document.getElementById('modal-add-criterion').style.display = 'flex';
+    }
+
+    function openEditCriterionModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const code = btn.getAttribute('data-code');
+        const title = btn.getAttribute('data-title');
+        const desc = btn.getAttribute('data-desc');
+        const respType = btn.getAttribute('data-response-type');
+        const scoringMode = btn.getAttribute('data-scoring-mode');
+        const minScore = btn.getAttribute('data-min-score');
+        const maxScore = btn.getAttribute('data-max-score');
+        const weight = btn.getAttribute('data-weight');
+        const req = btn.getAttribute('data-required') === 'true';
+        const na = btn.getAttribute('data-na') === 'true';
+        const remarks = btn.getAttribute('data-remarks') === 'true';
+        const reqRemarks = btn.getAttribute('data-req-remarks') === 'true';
+        const evidence = btn.getAttribute('data-evidence') === 'true';
+        const reqEvidence = btn.getAttribute('data-req-evidence') === 'true';
+
+        document.getElementById('form-edit-criterion').action = `/templates/@template?.Id/criteria/${id}/update`;
+        document.getElementById('edit-crit-code').value = code || '';
+        document.getElementById('edit-crit-title').value = title || '';
+        document.getElementById('edit-crit-desc').value = desc || '';
+        document.getElementById('edit-crit-response-type').value = respType || 'Rating1To5';
+        document.getElementById('edit-crit-scoring-mode').value = scoringMode || 'Direct';
+        document.getElementById('edit-crit-min-score').value = minScore || '0';
+        document.getElementById('edit-crit-max-score').value = maxScore || '5';
+        document.getElementById('edit-crit-weight').value = weight || '1';
+
+        document.getElementById('edit-crit-required').checked = req;
+        document.getElementById('edit-crit-na').checked = na;
+        document.getElementById('edit-crit-remarks').checked = remarks;
+        document.getElementById('edit-crit-req-remarks').checked = reqRemarks;
+        document.getElementById('edit-crit-evidence').checked = evidence;
+        document.getElementById('edit-crit-req-evidence').checked = reqEvidence;
+
+        document.getElementById('modal-edit-title').textContent = `Edit Criterion ${code || ''}`;
+        document.getElementById('modal-edit-criterion').style.display = 'flex';
+    }
+</script>

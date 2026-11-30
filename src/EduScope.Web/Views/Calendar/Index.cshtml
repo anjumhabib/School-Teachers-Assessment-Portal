@@ -1,0 +1,96 @@
+@model EduScope.Web.Models.CalendarViewModel
+@{
+    ViewData["Title"] = "Academic Work Planner — EduScope";
+    var today = DateTime.UtcNow.Date;
+}
+
+<div id="view-calendar" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Planning &amp; Calendar</div>
+            <h1>Academic Work Planner</h1>
+            <p class="lead">Seven-day view of assigned observations, evaluations, and recurring assessment milestones.</p>
+        </div>
+        <div class="actions">
+            <a href="/calendar?start=@Model.StartDate.AddDays(-7).ToString("yyyy-MM-dd")&end=@Model.StartDate.AddDays(-1).ToString("yyyy-MM-dd")" class="btn sm">
+                ← Prev Week
+            </a>
+            <a href="/calendar" class="btn sm">
+                Today
+            </a>
+            <a href="/calendar?start=@Model.EndDate.AddDays(1).ToString("yyyy-MM-dd")&end=@Model.EndDate.AddDays(7).ToString("yyyy-MM-dd")" class="btn sm">
+                Next Week →
+            </a>
+            <form method="post" action="/calendar/generate-due" style="display:inline;">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="horizonDays" value="14" />
+                <button type="submit" class="btn" title="Generate next scheduled occurrences from active recurrence plans">
+                    ⚡ Generate Occurrences
+                </button>
+            </form>
+            <a href="/assignments" class="btn primary">
+                + Manage Assignments
+            </a>
+        </div>
+    </div>
+
+    <div class="card card-pad" style="margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <h3 style="margin:0;">
+                @Model.StartDate.ToString("MMM dd, yyyy") — @Model.EndDate.ToString("MMM dd, yyyy")
+            </h3>
+            <span class="small subtle">@Model.Events.Count event(s) scheduled</span>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(@(Math.Min(Model.Days.Count, 7)), 1fr); gap:12px; overflow-x:auto;">
+            @foreach (var day in Model.Days)
+            {
+                var isToday = day.Date == today;
+                var dayEvents = Model.Events.Where(e => e.ScheduledDate.Date == day.Date).ToList();
+                var cardBg = isToday ? "#f0f5ff" : "#fbfcfe";
+                var borderColor = isToday ? "#3b82f6" : "var(--line)";
+
+                <div class="card card-pad" style="background:@cardBg; border:1px solid @borderColor; min-height:220px; display:flex; flex-direction:column; padding:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <b>@day.ToString("ddd") @(isToday ? "· Today" : "")</b>
+                        <span class="tag sm @(isToday ? "blue" : "subtle")" style="font-weight:700;">@day.ToString("MMM dd")</span>
+                    </div>
+
+                    <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
+                        @if (dayEvents.Count == 0)
+                        {
+                            <div class="small subtle" style="font-style:italic; padding-top:12px; text-align:center;">
+                                No tasks
+                            </div>
+                        }
+                        else
+                        {
+                            @foreach (var ev in dayEvents)
+                            {
+                                var badgeClass = ev.Status switch
+                                {
+                                    "Approved" => "green",
+                                    "Submitted" => "purple",
+                                    "InProgress" => "blue",
+                                    "Returned" => "amber",
+                                    _ => "amber"
+                                };
+
+                                <a href="/tasks/@ev.OccurrenceId" style="text-decoration:none; color:inherit;">
+                                    <div style="background:white; border:1px solid var(--line); border-left:3px solid var(--blue); border-radius:6px; padding:8px; font-size:12px; transition:transform 0.15s ease;" onmouseover="this.style.boxShadow='0 2px 8px rgba(0,0,0,0.08)'" onmouseout="this.style.boxShadow='none'">
+                                        <div style="font-weight:700; margin-bottom:2px; line-height:1.2;">@ev.Title</div>
+                                        <div class="small subtle" style="margin-bottom:4px;">@ev.TargetName</div>
+                                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                                            <span class="tag sm @badgeClass">@ev.Status</span>
+                                            <span class="small subtle" style="font-size:10px;">@ev.Code</span>
+                                        </div>
+                                    </div>
+                                </a>
+                            }
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>

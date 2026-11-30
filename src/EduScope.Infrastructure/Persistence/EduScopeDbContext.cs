@@ -1,0 +1,355 @@
+using EduScope.Application.Common.Interfaces;
+using EduScope.Domain.Common;
+using EduScope.Domain.Entities.Academic;
+using EduScope.Domain.Entities.Assessments;
+using EduScope.Domain.Entities.Audit;
+using EduScope.Domain.Entities.Identity;
+using EduScope.Domain.Entities.Packages;
+using EduScope.Domain.Entities.Quality;
+using EduScope.Domain.Entities.Storage;
+using EduScope.Domain.Entities.Subscriptions;
+using EduScope.Domain.Entities.Tasks;
+using EduScope.Domain.Entities.Templates;
+using EduScope.Domain.Entities.Tenancy;
+using EduScope.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using System.Reflection;
+
+namespace EduScope.Infrastructure.Persistence;
+
+public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>
+{
+    private readonly ICurrentTenantContext? _tenantContext;
+
+    public EduScopeDbContext(
+        DbContextOptions<EduScopeDbContext> options,
+        ICurrentTenantContext? tenantContext = null)
+        : base(options)
+    {
+        _tenantContext = tenantContext;
+    }
+
+    // SaaS & Tenancy
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<School> Schools => Set<School>();
+    public DbSet<Branch> Branches => Set<Branch>();
+
+    // Packages & Subscriptions
+    public DbSet<Package> Packages => Set<Package>();
+    public DbSet<PackageVersion> PackageVersions => Set<PackageVersion>();
+    public DbSet<PackageLimit> PackageLimits => Set<PackageLimit>();
+    public DbSet<PackageFeature> PackageFeatures => Set<PackageFeature>();
+    public DbSet<OrganizationSubscription> Subscriptions => Set<OrganizationSubscription>();
+    public DbSet<SubscriptionPeriod> SubscriptionPeriods => Set<SubscriptionPeriod>();
+    public DbSet<EntitlementOverride> EntitlementOverrides => Set<EntitlementOverride>();
+    public DbSet<UsageCounter> UsageCounters => Set<UsageCounter>();
+
+    // Domain Identity & Scopes
+    public DbSet<User> DomainUsers => Set<User>();
+    public DbSet<UserTenantMembership> UserTenantMemberships => Set<UserTenantMembership>();
+    public DbSet<UserScopeGrant> UserScopeGrants => Set<UserScopeGrant>();
+
+    // Academic Structure
+    public DbSet<AcademicSession> AcademicSessions => Set<AcademicSession>();
+    public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
+    public DbSet<GradeClass> GradeClasses => Set<GradeClass>();
+    public DbSet<ClassSection> ClassSections => Set<ClassSection>();
+    public DbSet<SubjectMaster> SubjectMasters => Set<SubjectMaster>();
+    public DbSet<TeacherSubjectMapping> TeacherSubjectMappings => Set<TeacherSubjectMapping>();
+    public DbSet<Student> Students => Set<Student>();
+    public DbSet<StudentEnrollment> StudentEnrollments => Set<StudentEnrollment>();
+
+    // Templates
+    public DbSet<AssessmentTemplate> AssessmentTemplates => Set<AssessmentTemplate>();
+    public DbSet<TemplateVersion> TemplateVersions => Set<TemplateVersion>();
+    public DbSet<TemplateCriterion> TemplateCriteria => Set<TemplateCriterion>();
+
+    // Tasks & Scheduling
+    public DbSet<AssignmentPlan> AssignmentPlans => Set<AssignmentPlan>();
+    public DbSet<TaskOccurrence> TaskOccurrences => Set<TaskOccurrence>();
+
+    // Assessments
+    public DbSet<AssessmentInstance> AssessmentInstances => Set<AssessmentInstance>();
+    public DbSet<AssessmentResponse> AssessmentResponses => Set<AssessmentResponse>();
+
+    // Quality & Forms
+    public DbSet<TeacherForm> TeacherForms => Set<TeacherForm>();
+    public DbSet<TeacherFormResponse> TeacherFormResponses => Set<TeacherFormResponse>();
+    public DbSet<ObservationRelease> ObservationReleases => Set<ObservationRelease>();
+    public DbSet<CorrectiveAction> CorrectiveActions => Set<CorrectiveAction>();
+
+    // Storage
+    public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
+
+    // Audit
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Configure Tenancy & Constraints
+        modelBuilder.Entity<Tenant>(b =>
+        {
+            b.HasIndex(t => t.Code).IsUnique();
+            b.Property(t => t.Name).HasMaxLength(200).IsRequired();
+            b.Property(t => t.Code).HasMaxLength(50).IsRequired();
+        });
+
+        modelBuilder.Entity<School>(b =>
+        {
+            b.HasIndex(s => new { s.TenantId, s.Code }).IsUnique();
+            b.Property(s => s.Name).HasMaxLength(200).IsRequired();
+            b.Property(s => s.Code).HasMaxLength(50).IsRequired();
+            b.HasOne(s => s.Tenant)
+                .WithMany(t => t.Schools)
+                .HasForeignKey(s => s.TenantId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Branch>(b =>
+        {
+            b.HasIndex(br => new { br.TenantId, br.SchoolId, br.Code }).IsUnique();
+            b.Property(br => br.Name).HasMaxLength(200).IsRequired();
+            b.Property(br => br.Code).HasMaxLength(50).IsRequired();
+            b.HasOne(br => br.School)
+                .WithMany(s => s.Branches)
+                .HasForeignKey(br => br.SchoolId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Concurrency tokens
+        modelBuilder.Entity<OrganizationSubscription>()
+            .Property(s => s.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<TaskOccurrence>()
+            .Property(t => t.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<AssessmentInstance>()
+            .Property(a => a.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<TemplateVersion>()
+            .Property(v => v.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<TeacherForm>()
+            .Property(f => f.RowVersion)
+            .IsRowVersion();
+
+        // Idempotency constraint on task occurrences
+        modelBuilder.Entity<TaskOccurrence>()
+            .HasIndex(t => t.IdempotencyKey)
+            .IsUnique();
+
+        // Decimal Precision Specifications
+        modelBuilder.Entity<PackageVersion>(b =>
+        {
+            b.Property(p => p.MonthlyPrice).HasPrecision(18, 2);
+            b.Property(p => p.AnnualPrice).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<SubscriptionPeriod>(b =>
+        {
+            b.Property(p => p.AmountDue).HasPrecision(18, 2);
+            b.Property(p => p.AmountPaid).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<TemplateCriterion>(b =>
+        {
+            b.Property(p => p.MinScore).HasPrecision(9, 2);
+            b.Property(p => p.MaxScore).HasPrecision(9, 2);
+            b.Property(p => p.Weight).HasPrecision(9, 2);
+        });
+
+        modelBuilder.Entity<TaskOccurrence>(b =>
+        {
+            b.Property(p => p.ScorePercentage).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<AssessmentInstance>(b =>
+        {
+            b.Property(p => p.RawScoreEarned).HasPrecision(9, 2);
+            b.Property(p => p.MaxScorePossible).HasPrecision(9, 2);
+            b.Property(p => p.NormalizedPercentage).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<AssessmentResponse>(b =>
+        {
+            b.Property(p => p.NumericScore).HasPrecision(9, 2);
+        });
+
+        modelBuilder.Entity<TeacherFormResponse>(b =>
+        {
+            b.Property(p => p.NumericScore).HasPrecision(9, 2);
+            b.HasOne(r => r.TeacherForm)
+                .WithMany(f => f.Responses)
+                .HasForeignKey(r => r.TeacherFormId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(r => r.Criterion)
+                .WithMany()
+                .HasForeignKey(r => r.CriterionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TeacherForm>(b =>
+        {
+            b.Property(p => p.CoveragePercentage).HasPrecision(5, 2);
+            b.HasOne(f => f.TemplateVersion)
+                .WithMany()
+                .HasForeignKey(f => f.TemplateVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AcademicTerm>(b =>
+        {
+            b.Property(p => p.WeightagePercentage).HasPrecision(5, 2);
+            b.HasOne(t => t.AcademicSession)
+                .WithMany(s => s.Terms)
+                .HasForeignKey(t => t.AcademicSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Rubric hierarchy configuration
+        modelBuilder.Entity<TemplateCriterion>()
+            .HasOne(c => c.Parent)
+            .WithMany(p => p.Children)
+            .HasForeignKey(c => c.ParentId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // SQL Server cycle prevention
+        modelBuilder.Entity<AssessmentInstance>(b =>
+        {
+            b.HasOne(a => a.TaskOccurrence)
+                .WithMany(t => t.AssessmentInstances)
+                .HasForeignKey(a => a.TaskOccurrenceId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasOne(a => a.TemplateVersion)
+                .WithMany()
+                .HasForeignKey(a => a.TemplateVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TaskOccurrence>(b =>
+        {
+            b.HasOne(t => t.AssignmentPlan)
+                .WithMany(p => p.Occurrences)
+                .HasForeignKey(t => t.AssignmentPlanId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            b.HasOne(t => t.TemplateVersion)
+                .WithMany()
+                .HasForeignKey(t => t.TemplateVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<StudentEnrollment>(b =>
+        {
+            b.HasOne(e => e.Student)
+                .WithMany(s => s.Enrollments)
+                .HasForeignKey(e => e.StudentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasOne(e => e.ClassSection)
+                .WithMany(c => c.Enrollments)
+                .HasForeignKey(e => e.ClassSectionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(e => e.AcademicSession)
+                .WithMany()
+                .HasForeignKey(e => e.AcademicSessionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TeacherSubjectMapping>(b =>
+        {
+            b.HasOne(m => m.AcademicSession)
+                .WithMany()
+                .HasForeignKey(m => m.AcademicSessionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(m => m.ClassSection)
+                .WithMany()
+                .HasForeignKey(m => m.ClassSectionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(m => m.Subject)
+                .WithMany()
+                .HasForeignKey(m => m.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Global Query Filters for Tenancy and Soft Delete
+        Guid currentTenantId = _tenantContext?.TenantId ?? Guid.Empty;
+        bool isPlatformAdmin = _tenantContext?.IsPlatformAdmin ?? false;
+
+        // Apply filters dynamically to all ITenantScopedEntity
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (typeof(ISoftDeletable).IsAssignableFrom(entityType.ClrType) &&
+                typeof(ITenantScopedEntity).IsAssignableFrom(entityType.ClrType))
+            {
+                var method = typeof(EduScopeDbContext)
+                    .GetMethod(nameof(ConfigureTenantAndSoftDeleteFilter), BindingFlags.NonPublic | BindingFlags.Static)?
+                    .MakeGenericMethod(entityType.ClrType);
+
+                method?.Invoke(null, new object[] { modelBuilder, this });
+            }
+            else if (typeof(ISoftDeletable).IsAssignableFrom(entityType.ClrType))
+            {
+                var method = typeof(EduScopeDbContext)
+                    .GetMethod(nameof(ConfigureSoftDeleteFilter), BindingFlags.NonPublic | BindingFlags.Static)?
+                    .MakeGenericMethod(entityType.ClrType);
+
+                method?.Invoke(null, new object[] { modelBuilder });
+            }
+        }
+    }
+
+    private static void ConfigureTenantAndSoftDeleteFilter<TEntity>(ModelBuilder modelBuilder, EduScopeDbContext context)
+        where TEntity : class, ITenantScopedEntity, ISoftDeletable
+    {
+        modelBuilder.Entity<TEntity>().HasQueryFilter(e =>
+            !e.IsDeleted &&
+            (context._tenantContext == null || context._tenantContext.IsPlatformAdmin || e.TenantId == context._tenantContext.TenantId));
+    }
+
+    private static void ConfigureSoftDeleteFilter<TEntity>(ModelBuilder modelBuilder)
+        where TEntity : class, ISoftDeletable
+    {
+        modelBuilder.Entity<TEntity>().HasQueryFilter(e => !e.IsDeleted);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var user = _tenantContext?.UserEmail ?? "System";
+
+        foreach (var entry in ChangeTracker.Entries<AuditableEntity>())
+        {
+            if (entry.State == EntityState.Added)
+            {
+                entry.Entity.CreatedAtUtc = now;
+                entry.Entity.CreatedBy = user;
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                entry.Entity.LastModifiedAtUtc = now;
+                entry.Entity.LastModifiedBy = user;
+            }
+            else if (entry.State == EntityState.Deleted)
+            {
+                entry.State = EntityState.Modified;
+                entry.Entity.IsDeleted = true;
+                entry.Entity.DeletedAtUtc = now;
+                entry.Entity.DeletedBy = user;
+            }
+        }
+
+        return base.SaveChangesAsync(cancellationToken);
+    }
+}

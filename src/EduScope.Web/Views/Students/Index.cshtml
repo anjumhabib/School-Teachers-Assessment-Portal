@@ -1,0 +1,369 @@
+@model EduScope.Web.Models.StudentsIndexViewModel
+@{
+    ViewData["Title"] = "Students & Class Enrollments — EduScope";
+}
+
+<div id="view-students" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Student Registry &amp; Cohorts</div>
+            <h1>Students &amp; Class Enrollments</h1>
+            <p class="lead">Student profiles, section membership and rosters sampled for student-level notebook inspections and academic monitoring.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="document.getElementById('modal-enroll-student').showModal()">+ Enroll Student</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--green); margin-bottom:18px; background:#eef9f5; color:#0e5845;">
+            <strong>Success:</strong> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--red); margin-bottom:18px; background:#fdf2f2; color:#842029;">
+            <strong>Error:</strong> @Model.ErrorMessage
+        </div>
+    }
+
+    <!-- Search and Section Filters -->
+    <form method="get" action="/students" class="filters" style="display:flex; gap:10px; margin-bottom:18px; align-items:center;">
+        <input class="input" name="search" value="@Model.SearchTerm" placeholder="Search student name or roll number..." style="max-width:320px;" />
+        <select class="select" name="sectionId" onchange="this.form.submit()" style="max-width:240px;">
+            <option value="">All Class Sections (@Model.Sections.Count)</option>
+            @foreach (var sec in Model.Sections)
+            {
+                <option value="@sec.Id" selected="@(Model.SelectedSectionId == sec.Id ? "selected" : null)">@sec.FullName (@sec.EnrolledStudentsCount / @sec.Capacity)</option>
+            }
+        </select>
+        <button type="submit" class="btn soft">Filter</button>
+        @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.SelectedSectionId.HasValue)
+        {
+            <a href="/students" class="btn">Clear</a>
+        }
+    </form>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Student Name &amp; Info</th>
+                        <th>Roll Number</th>
+                        <th>Current Class &amp; Section</th>
+                        <th>Academic Session</th>
+                        <th>Guardian</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Students.Any())
+                    {
+                        <tr>
+                            <td colspan="7" style="text-align:center; padding:32px;" class="subtle">
+                                No students found. Enroll a student using "+ Enroll Student" above.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var st in Model.Students)
+                    {
+                        <tr>
+                            <td>
+                                <div class="name">@st.FullName</div>
+                                @if (!string.IsNullOrEmpty(st.Gender))
+                                {
+                                    <div class="line2">Gender: @st.Gender @(st.DateOfBirth.HasValue ? $"· DOB: {st.DateOfBirth.Value:dd MMM yyyy}" : "")</div>
+                                }
+                            </td>
+                            <td><strong>@st.RollNumber</strong></td>
+                            <td>
+                                @if (st.CurrentClassSectionId.HasValue)
+                                {
+                                    <span class="tag blue">@st.CurrentSectionFullName</span>
+                                }
+                                else
+                                {
+                                    <span class="tag">Not Enrolled</span>
+                                }
+                            </td>
+                            <td>@(st.CurrentSessionName ?? "—")</td>
+                            <td>
+                                <div>@(st.GuardianName ?? "—")</div>
+                                @if (!string.IsNullOrEmpty(st.GuardianPhone))
+                                {
+                                    <div class="line2">@st.GuardianPhone</div>
+                                }
+                            </td>
+                            <td>
+                                @if (st.CurrentClassSectionId.HasValue && st.IsActive)
+                                {
+                                    <span class="tag green">Active</span>
+                                }
+                                else if (!st.CurrentClassSectionId.HasValue)
+                                {
+                                    <span class="tag">Not Enrolled</span>
+                                }
+                                else
+                                {
+                                    <span class="tag">Inactive</span>
+                                }
+                            </td>
+                            <td>
+                                @if (st.CurrentClassSectionId.HasValue)
+                                {
+                                    <button type="button" class="btn sm soft" onclick="openStudentHistoryModal('@st.Id', '@st.FullName', '@st.RollNumber', '@st.CurrentClassSectionId', '@st.CurrentSectionFullName')">Profile &amp; Transfer</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn sm primary" onclick="openEnrollExistingModal('@st.Id', '@st.FullName', '@st.RollNumber')">+ Enroll</button>
+                                    <button type="button" class="btn sm soft" onclick="openStudentHistoryModal('@st.Id', '@st.FullName', '@st.RollNumber', '', '')">Profile</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="callout" style="margin-top:16px">
+        <b>Data Isolation &amp; Traceability Note:</b> Student records and historical enrollments are preserved permanently. When a student transfers sections or advances sessions, previous enrollment records remain intact for academic audit.
+    </div>
+</div>
+
+<!-- Modal 1: Enroll New Student -->
+<dialog id="modal-enroll-student" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:520px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/students/enroll">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Enroll New Student</h3>
+        <p class="subtle small">Register a new student and assign initial class section enrollment.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div style="display:grid; grid-template-columns:2fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Full Name *</label>
+                    <input class="input" name="FullName" placeholder="e.g. Zainab Bibi" required style="width:100%;" />
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Roll Number *</label>
+                    <input class="input" name="RollNumber" placeholder="e.g. 07-025" required style="width:100%;" />
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Academic Session *</label>
+                    <select class="select" name="AcademicSessionId" required style="width:100%;">
+                        @foreach (var s in Model.Sessions)
+                        {
+                            <option value="@s.Id" selected="@(s.IsCurrent ? "selected" : null)">@s.Name @(s.IsCurrent ? "(Current)" : "")</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Class Section *</label>
+                    <select class="select" name="ClassSectionId" required style="width:100%;">
+                        @foreach (var sec in Model.Sections)
+                        {
+                            <option value="@sec.Id">@sec.FullName (@sec.EnrolledStudentsCount / @sec.Capacity)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Gender</label>
+                    <select class="select" name="Gender" style="width:100%;">
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Date of Birth</label>
+                    <input class="input" type="date" name="DateOfBirth" style="width:100%;" />
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Guardian Name</label>
+                    <input class="input" name="GuardianName" placeholder="e.g. Muhammad Iqbal" style="width:100%;" />
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Guardian Phone</label>
+                    <input class="input" name="GuardianPhone" placeholder="e.g. 0300-9876543" style="width:100%;" />
+                </div>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Notes / Special Requirements</label>
+                <input class="input" name="Notes" placeholder="e.g. Needs front bench seating" style="width:100%;" />
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-enroll-student').close()">Cancel</button>
+            <button type="submit" class="btn primary">Enroll Student</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 2: Enroll Existing Student -->
+<dialog id="modal-enroll-existing" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:480px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/students/enroll-existing">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="studentId" id="enroll-existing-student-id" />
+        <h3 style="margin-top:0;">Enroll Student in Class</h3>
+        <p class="subtle small">Assign class section enrollment to an existing student profile.</p>
+
+        <div style="background:var(--bg-subtle, #f8fafc); border-radius:8px; padding:12px; margin:12px 0; border:1px solid var(--line);">
+            <div style="font-size:14px; font-weight:600;" id="enroll-existing-student-name">Student Name</div>
+            <div class="subtle small" id="enroll-existing-student-roll">Roll Number</div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Academic Session *</label>
+                <select class="select" name="AcademicSessionId" required style="width:100%;">
+                    @foreach (var s in Model.Sessions)
+                    {
+                        <option value="@s.Id" selected="@(s.IsCurrent ? "selected" : null)">@s.Name @(s.IsCurrent ? "(Current)" : "")</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Target Class Section *</label>
+                <select class="select" name="ClassSectionId" required style="width:100%;">
+                    @foreach (var sec in Model.Sections)
+                    {
+                        <option value="@sec.Id">@sec.FullName (@sec.EnrolledStudentsCount / @sec.Capacity)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-enroll-existing').close()">Cancel</button>
+            <button type="submit" class="btn primary">Confirm Enrollment</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 3: Student Profile, History & Transfer -->
+<dialog id="modal-student-history" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:620px; width:100%; box-shadow:var(--shadow);">
+    <div>
+        <h3 style="margin-top:0;" id="hist-modal-title">Student Profile &amp; Enrollment History</h3>
+        <p class="subtle small" id="hist-modal-subtitle">Enrollment records across academic sessions and section transitions.</p>
+
+        <!-- Chronological History Container -->
+        <div style="margin:16px 0;">
+            <h4 style="margin-bottom:8px;">Enrollment History Log</h4>
+            <div id="hist-list-container" style="max-height:180px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:8px;">
+                <p class="subtle small" style="text-align:center;">Loading history...</p>
+            </div>
+        </div>
+
+        <!-- Unenrolled Callout Alert -->
+        <div id="hist-unenrolled-alert" class="callout warning" style="display:none; margin:14px 0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                <div>
+                    <b>Not Enrolled:</b> This student has no active class enrollment.
+                </div>
+                <button type="button" class="btn sm primary" onclick="switchToEnrollExistingFromHistory()">+ Enroll in Class</button>
+            </div>
+        </div>
+
+        <!-- Section Transfer Form -->
+        <form method="post" action="/students/transfer" id="hist-transfer-form" style="border-top:1px solid var(--line); padding-top:14px; margin-top:14px;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="studentId" id="hist-student-id" />
+            <input type="hidden" name="currentEnrollmentId" id="hist-enrollment-id" />
+            <h4 style="margin-top:0; margin-bottom:8px;">Transfer to Another Section</h4>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Target Class Section *</label>
+                    <select class="select" name="TargetClassSectionId" required style="width:100%;">
+                        @foreach (var sec in Model.Sections)
+                        {
+                            <option value="@sec.Id">@sec.FullName (@sec.EnrolledStudentsCount / @sec.Capacity)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Reason for Transfer</label>
+                    <input class="input" name="Reason" placeholder="e.g. Cohort rebalancing" style="width:100%;" />
+                </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn" onclick="document.getElementById('modal-student-history').close()">Close</button>
+                <button type="submit" class="btn primary">Process Transfer</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<script>
+    var currentModalStudent = { id: '', name: '', roll: '' };
+
+    function openEnrollExistingModal(studentId, fullName, rollNumber) {
+        document.getElementById('enroll-existing-student-id').value = studentId;
+        document.getElementById('enroll-existing-student-name').textContent = fullName;
+        document.getElementById('enroll-existing-student-roll').textContent = 'Roll Number: ' + rollNumber;
+        document.getElementById('modal-enroll-existing').showModal();
+    }
+
+    function switchToEnrollExistingFromHistory() {
+        document.getElementById('modal-student-history').close();
+        openEnrollExistingModal(currentModalStudent.id, currentModalStudent.name, currentModalStudent.roll);
+    }
+
+    function openStudentHistoryModal(studentId, fullName, rollNumber, currentSectionId, currentSectionName) {
+        currentModalStudent = { id: studentId, name: fullName, roll: rollNumber };
+        document.getElementById('hist-student-id').value = studentId;
+        document.getElementById('hist-enrollment-id').value = '';
+        document.getElementById('hist-modal-title').textContent = fullName + ' (Roll: ' + rollNumber + ')';
+        document.getElementById('hist-modal-subtitle').textContent = 'Current Section: ' + (currentSectionName || 'Not Enrolled');
+
+        var container = document.getElementById('hist-list-container');
+        var alertBox = document.getElementById('hist-unenrolled-alert');
+        var transferForm = document.getElementById('hist-transfer-form');
+
+        alertBox.style.display = 'none';
+        transferForm.style.display = 'block';
+        container.innerHTML = '<p class="subtle small" style="text-align:center;">Loading enrollment history...</p>';
+        document.getElementById('modal-student-history').showModal();
+
+        fetch('/students/' + studentId + '/enrollments')
+            .then(function(r) { return r.json(); })
+            .then(function(enrollments) {
+                if (!enrollments || enrollments.length === 0) {
+                    container.innerHTML = '<p class="subtle small" style="text-align:center; padding:12px;">No historical enrollments found.</p>';
+                    alertBox.style.display = 'block';
+                    transferForm.style.display = 'none';
+                    return;
+                }
+
+                // Set active enrollment ID for transfer
+                var active = enrollments.find(function(e) { return e.isActive; });
+                if (active) {
+                    document.getElementById('hist-enrollment-id').value = active.id;
+                    alertBox.style.display = 'none';
+                    transferForm.style.display = 'block';
+                } else {
+                    document.getElementById('hist-enrollment-id').value = '';
+                    alertBox.style.display = 'block';
+                    transferForm.style.display = 'none';
+                }
+
+                var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Session</th><th>Class & Section</th><th>Status</th><th>Date</th><th>Reason</th></tr></thead><tbody>';
+                enrollments.forEach(function(e) {
+                    var statusBadge = e.isActive ? '<span class="tag green">Active</span>' : '<span class="tag">' + e.status + '</span>';
+                    var d = new Date(e.enrollmentDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                    var reason = e.transferReason || '—';
+                    html += '<tr><td><strong>' + e.sessionName + '</strong></td><td>' + e.fullSectionName + '</td><td>' + statusBadge + '</td><td>' + d + '</td><td>' + reason + '</td></tr>';
+                });
+                html += '</tbody></table>';
+                container.innerHTML = html;
+            })
+            .catch(function(err) {
+                container.innerHTML = '<p class="subtle small" style="color:red; text-align:center;">Failed to load history: ' + err + '</p>';
+            });
+    }
+</script>

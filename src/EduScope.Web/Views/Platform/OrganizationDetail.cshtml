@@ -1,0 +1,268 @@
+@model EduScope.Contracts.Tenancy.OrganizationDetailDto
+@{
+    ViewData["Title"] = ViewBag.Title;
+    var sub = Model.ActiveSubscription;
+    var usage = Model.Usage;
+    var errorMessage = TempData["ErrorMessage"] as string;
+    var successMessage = TempData["SuccessMessage"] as string;
+    var isPlatformAdmin = User.IsInRole("PlatformAdmin") || User.FindFirst("is_platform_admin")?.Value == "True";
+    var isOwnerOrAdmin = isPlatformAdmin || User.IsInRole("Owner");
+}
+
+<div class="module-view">
+    <div class="module-header">
+        <div>
+            <div style="font-size: 13px; color: #64748b; margin-bottom: 4px;">
+                <a href="/platform/organizations" style="color: #64748b; text-decoration: none;">← Organizations</a>
+            </div>
+            <h1 class="page-title">@Model.Name</h1>
+            <p class="text-muted">Tenant Code: <strong style="font-family: monospace;">@Model.Code</strong> · TimeZone: @Model.TimeZoneId · Contact: @Model.PrimaryContactEmail</p>
+        </div>
+        <div class="actions">
+            @if (isOwnerOrAdmin)
+            {
+                <button class="btn primary" onclick="document.getElementById('addSchoolModal').style.display='flex'">
+                    + Add School
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert error" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px;">
+            @errorMessage
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="alert success" style="background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px;">
+            @successMessage
+        </div>
+    }
+
+    <!-- Top Cards: Subscription & Quota Usage -->
+    <div class="layout2" style="margin-bottom: 28px;">
+        <!-- Subscription Summary Card -->
+        <div class="card" style="background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <h3 style="margin: 0 0 12px 0; font-size: 16px; color: #0f172a;">Active Plan & Subscription</h3>
+            @if (sub != null)
+            {
+                <div style="font-size: 20px; font-weight: 700; color: #2563eb; margin-bottom: 4px;">
+                    @sub.PackageName
+                </div>
+                <div style="font-size: 13px; color: #64748b; margin-bottom: 16px;">
+                    Version @sub.PackageVersionNumber · $@sub.CurrentPrice / @sub.BillingCycle.ToLower()
+                </div>
+                <div style="font-size: 13px; line-height: 1.8; color: #334155;">
+                    <div>Status: <span style="font-weight: 600; color: @(sub.Status == "Active" ? "#166534" : "#854d0e");">@sub.Status</span></div>
+                    <div>Started: @sub.StartDateUtc.ToString("dd MMM yyyy")</div>
+                    @if (sub.EndDateUtc.HasValue)
+                    {
+                        <div>Expires: @sub.EndDateUtc.Value.ToString("dd MMM yyyy")</div>
+                    }
+                    @if (sub.GracePeriodEndUtc.HasValue)
+                    {
+                        <div>Grace Until: @sub.GracePeriodEndUtc.Value.ToString("dd MMM yyyy")</div>
+                    }
+                </div>
+            }
+            else
+            {
+                <p style="color: #94a3b8; font-size: 14px;">No active subscription linked.</p>
+            }
+        </div>
+
+        <!-- Quota Progress Card -->
+        <div class="card" style="background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <h3 style="margin: 0 0 16px 0; font-size: 16px; color: #0f172a;">Resource Entitlements & Capacity</h3>
+            @if (usage != null)
+            {
+                var schoolPct = usage.MaxSchools > 0 ? Math.Min(100, (usage.SchoolCount * 100) / usage.MaxSchools) : 0;
+                var branchPct = usage.MaxBranches > 0 ? Math.Min(100, (usage.BranchCount * 100) / usage.MaxBranches) : 0;
+                var userPct = usage.MaxActiveUsers > 0 ? Math.Min(100, (usage.ActiveUserCount * 100) / usage.MaxActiveUsers) : 0;
+                var studentPct = usage.MaxEnrolledStudents > 0 ? Math.Min(100, (usage.StudentCount * 100) / usage.MaxEnrolledStudents) : 0;
+
+                <div class="grid cols2" style="gap: 16px;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span>Schools</span>
+                            <strong>@usage.SchoolCount / @usage.MaxSchools</strong>
+                        </div>
+                        <div style="height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden;">
+                            <div style="height: 100%; width: @schoolPct%; background: @(schoolPct >= 100 ? "#ef4444" : "#2563eb");"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span>Campuses (Branches)</span>
+                            <strong>@usage.BranchCount / @usage.MaxBranches</strong>
+                        </div>
+                        <div style="height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden;">
+                            <div style="height: 100%; width: @branchPct%; background: @(branchPct >= 100 ? "#ef4444" : "#2563eb");"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span>Active Staff Users</span>
+                            <strong>@usage.ActiveUserCount / @usage.MaxActiveUsers</strong>
+                        </div>
+                        <div style="height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden;">
+                            <div style="height: 100%; width: @userPct%; background: @(userPct >= 100 ? "#ef4444" : "#10b981");"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span>Enrolled Students</span>
+                            <strong>@usage.StudentCount / @usage.MaxEnrolledStudents</strong>
+                        </div>
+                        <div style="height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden;">
+                            <div style="height: 100%; width: @studentPct%; background: @(studentPct >= 100 ? "#ef4444" : "#10b981");"></div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Schools & Campuses Hierarchy -->
+    <div class="card" style="background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 18px; color: #0f172a;">Schools & Associated Campuses</h2>
+        </div>
+
+        @if (Model.Schools == null || Model.Schools.Count == 0)
+        {
+            <div style="text-align: center; padding: 40px; color: #94a3b8;">
+                No schools created under this organization yet.
+            </div>
+        }
+        else
+        {
+            foreach (var school in Model.Schools)
+            {
+                <div style="border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 16px; overflow: hidden;">
+                    <div style="background: #f8fafc; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0;">
+                        <div>
+                            <span style="font-size: 16px; font-weight: 700; color: #0f172a;">@school.Name</span>
+                            <span style="font-size: 12px; font-family: monospace; color: #64748b; margin-left: 8px;">(@school.Code)</span>
+                        </div>
+                        <div>
+                            @if (isOwnerOrAdmin)
+                            {
+                                <button class="btn small" onclick="openAddBranchModal('@school.Id', '@school.Name')" style="padding: 6px 12px; font-size: 12px; background: #2563eb; color: #ffffff; border: none; border-radius: 6px; cursor: pointer;">
+                                    + Add Campus
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div style="padding: 14px 18px;">
+                        @if (school.Branches == null || school.Branches.Count == 0)
+                        {
+                            <div style="font-size: 13px; color: #94a3b8; font-style: italic;">
+                                No campuses created under this school yet.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-wrap">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                                <thead>
+                                    <tr style="text-align: left; color: #64748b; border-bottom: 1px solid #f1f5f9;">
+                                        <th style="padding: 8px 0;">Campus Name</th>
+                                        <th style="padding: 8px 0;">Branch Code</th>
+                                        <th style="padding: 8px 0;">Location / City</th>
+                                        <th style="padding: 8px 0;">Phone</th>
+                                        <th style="padding: 8px 0;">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var branch in school.Branches)
+                                    {
+                                        <tr style="border-bottom: 1px solid #f8fafc;">
+                                            <td style="padding: 10px 0; font-weight: 600; color: #1e293b;">@branch.Name</td>
+                                            <td style="padding: 10px 0; font-family: monospace; color: #475569;">@branch.Code</td>
+                                            <td style="padding: 10px 0; color: #64748b;">@(branch.City ?? branch.Address ?? "—")</td>
+                                            <td style="padding: 10px 0; color: #64748b;">@(branch.Phone ?? "—")</td>
+                                            <td style="padding: 10px 0;">
+                                                <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #dcfce7; color: #166534;">
+                                                    Active
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<!-- Modal: Add School -->
+<div id="addSchoolModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 1000;">
+    <div style="background: #ffffff; border-radius: 12px; width: 100%; max-width: 460px; padding: 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
+        <h2 style="margin: 0 0 16px 0; font-size: 18px;">Add New School</h2>
+        <form method="post" action="/platform/schools">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="tenantId" value="@Model.Id" />
+            <div style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;">School Name</label>
+                <input type="text" name="name" required style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;" placeholder="e.g. Beaconhouse Senior School" />
+            </div>
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;">School Code</label>
+                <input type="text" name="code" required style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;" placeholder="e.g. BSS-01" />
+            </div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                <button type="button" onclick="document.getElementById('addSchoolModal').style.display='none'" style="padding: 8px 16px; border: 1px solid #cbd5e1; background: #ffffff; border-radius: 6px; cursor: pointer;">Cancel</button>
+                <button type="submit" class="btn primary" style="padding: 8px 16px; background: #2563eb; color: #ffffff; border: none; border-radius: 6px; cursor: pointer;">Create School</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Add Branch -->
+<div id="addBranchModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 1000;">
+    <div style="background: #ffffff; border-radius: 12px; width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
+        <h2 style="margin: 0 0 16px 0; font-size: 18px;">Add Campus / Branch</h2>
+        <form method="post" action="/platform/branches">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="tenantId" value="@Model.Id" />
+            <input type="hidden" id="targetSchoolId" name="schoolId" value="" />
+            <p id="targetSchoolName" style="color: #64748b; font-size: 14px; margin-bottom: 16px;"></p>
+            <div style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;">Campus Name</label>
+                <input type="text" name="name" required style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;" placeholder="e.g. Johar Town Campus" />
+            </div>
+            <div style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;">Branch Code</label>
+                <input type="text" name="code" required style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;" placeholder="e.g. CAMPUS-JT" />
+            </div>
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;">City</label>
+                <input type="text" name="city" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;" placeholder="e.g. Lahore" />
+            </div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                <button type="button" onclick="document.getElementById('addBranchModal').style.display='none'" style="padding: 8px 16px; border: 1px solid #cbd5e1; background: #ffffff; border-radius: 6px; cursor: pointer;">Cancel</button>
+                <button type="submit" class="btn primary" style="padding: 8px 16px; background: #2563eb; color: #ffffff; border: none; border-radius: 6px; cursor: pointer;">Create Campus</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function openAddBranchModal(schoolId, schoolName) {
+        document.getElementById('targetSchoolId').value = schoolId;
+        document.getElementById('targetSchoolName').innerText = 'Adding campus to: ' + schoolName;
+        document.getElementById('addBranchModal').style.display = 'flex';
+    }
+</script>

@@ -1,0 +1,221 @@
+@{
+    Layout = null;
+    var returnUrl = ViewBag.ReturnUrl as string ?? "/dashboard";
+    var errorMessage = ViewBag.ErrorMessage as string;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign In — EduScope</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #f1f5f9;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #1e293b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        .login-card {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 480px;
+            padding: 2.5rem;
+            box-sizing: border-box;
+        }
+        .logo-wrap {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+        .brand-title {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 0 0 0.5rem 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .brand-subtitle {
+            font-size: 0.875rem;
+            color: #64748b;
+            margin: 0;
+        }
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+        .form-label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 0.5rem;
+        }
+        .form-input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+            transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+        }
+        .form-input:focus {
+            outline: none;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+        }
+        .btn-submit {
+            width: 100%;
+            padding: 0.75rem 1.5rem;
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease-in-out;
+        }
+        .btn-submit:hover {
+            background: #1d4ed8;
+        }
+        .alert-error {
+            background: #fef2f2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            font-size: 0.875rem;
+            margin-bottom: 1.25rem;
+        }
+        .divider {
+            display: flex;
+            align-items: center;
+            text-align: center;
+            margin: 2rem 0 1.5rem 0;
+            color: #94a3b8;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .divider::before, .divider::after {
+            content: '';
+            flex: 1;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .divider::before { margin-right: 0.75em; }
+        .divider::after { margin-left: 0.75em; }
+        .quick-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+        }
+        .quick-btn {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 0.6rem 0.75rem;
+            text-align: left;
+            cursor: pointer;
+            text-decoration: none;
+            color: #1e293b;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.15s ease;
+        }
+        .quick-btn:hover {
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+            transform: translateY(-1px);
+        }
+        .quick-role {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #0f172a;
+        }
+        .quick-desc {
+            font-size: 0.7rem;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="logo-wrap">
+            <h1 class="brand-title">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"></path>
+                    <path d="M6 6h10"></path>
+                    <path d="M6 10h10"></path>
+                </svg>
+                EduScope
+            </h1>
+            <p class="brand-subtitle">School Academic Monitoring & Assessment SaaS</p>
+        </div>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert-error">
+                @errorMessage
+            </div>
+        }
+
+        <form method="post" action="/auth/login">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnUrl" value="@returnUrl" />
+
+            <div class="form-group">
+                <label class="form-label" for="email">Work Email</label>
+                <input class="form-input" type="email" id="email" name="email" placeholder="name@school.edu.pk" required autofocus />
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="password">Password</label>
+                <input class="form-input" type="password" id="password" name="password" placeholder="••••••••" required />
+            </div>
+
+            <button type="submit" class="btn-submit">Sign In to Dashboard</button>
+        </form>
+
+        <div class="divider">Or 1-Click Demo Persona Sign In</div>
+
+        <div class="quick-grid">
+            <a href="/auth/switch-demo?persona=admin&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">Platform Admin</span>
+                <span class="quick-desc">Superadmin (All Tenants)</span>
+            </a>
+            <a href="/auth/switch-demo?persona=owner&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">Org Owner</span>
+                <span class="quick-desc">Greenfield Owner</span>
+            </a>
+            <a href="/auth/switch-demo?persona=principal&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">School Principal</span>
+                <span class="quick-desc">Greenfield Public School</span>
+            </a>
+            <a href="/auth/switch-demo?persona=coordinator&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">Academic Coordinator</span>
+                <span class="quick-desc">Main Campus (Sana)</span>
+            </a>
+            <a href="/auth/switch-demo?persona=teacher&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">Teacher</span>
+                <span class="quick-desc">English (Ayesha Malik)</span>
+            </a>
+            <a href="/auth/switch-demo?persona=beacon-owner&returnUrl=@returnUrl" class="quick-btn">
+                <span class="quick-role">Beacon Network Owner</span>
+                <span class="quick-desc">Tenant 2 (Cross-Tenant Test)</span>
+            </a>
+        </div>
+    </div>
+</body>
+</html>

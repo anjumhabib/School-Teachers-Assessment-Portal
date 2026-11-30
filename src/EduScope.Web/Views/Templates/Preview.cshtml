@@ -1,0 +1,266 @@
+@model EduScope.Contracts.Templates.TemplateVersionDto
+@{
+    var template = ViewBag.Template as EduScope.Contracts.Templates.AssessmentTemplateDto;
+    ViewData["Title"] = $"Preview: {template?.Name} — EduScope";
+}
+
+<div id="view-template-preview" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">
+                <a href="/templates/@template?.Id/builder@(Model != null ? $"?versionId={Model.Id}" : "")" style="color: var(--primary); text-decoration: none;">&larr; Back to Builder</a>
+                &nbsp;/&nbsp; Interactive Preview
+            </div>
+            <h1>Preview: @template?.Name</h1>
+            <p class="lead">
+                Simulated execution preview for Version @(Model?.VersionNumber ?? 1) (@(Model?.Status.ToString() ?? "Draft")).
+            </p>
+        </div>
+        <div class="actions">
+            <a href="/templates/@template?.Id/builder@(Model != null ? $"?versionId={Model.Id}" : "")" class="btn secondary">
+                Back to Builder
+            </a>
+        </div>
+    </div>
+
+    <!-- Preview Notice Banner -->
+    <div class="callout" style="margin-bottom: 20px; background: #e0e7ff; border-left: 4px solid #4338ca; color: #1e1b4b;">
+        <div style="font-weight: 700; font-size: 14px;">Preview Mode Active</div>
+        <div>
+            This is a sandboxed preview of the dynamic form engine. Field validation and live calculations are active, but no submission records will be created in the database.
+        </div>
+    </div>
+
+    @if (Model?.Criteria == null || Model.Criteria.Count == 0)
+    {
+        <div class="card" style="padding: 48px; text-align: center; color: var(--text-muted);">
+            <h3>No criteria found in this version</h3>
+            <p>Please return to the builder and add criteria first.</p>
+        </div>
+    }
+    else
+    {
+        <div style="display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start;">
+            <!-- Form Input Column -->
+            <div class="card" style="padding: 24px;">
+                <h2 style="margin-top: 0; margin-bottom: 16px; font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+                    Form Fields & Rubric Questions
+                </h2>
+
+                <form id="preview-form" onsubmit="return false;">
+                    @foreach (var criterion in Model.Criteria)
+                    {
+                        @await Html.PartialAsync("_PreviewCriterionItem", criterion)
+                    }
+                </form>
+            </div>
+
+            <!-- Live Scoring Preview Sidebar -->
+            <div class="card" style="padding: 20px; position: sticky; top: 20px;">
+                <h3 style="margin-top: 0; font-size: 16px; margin-bottom: 12px;">Live Scoring Summary</h3>
+                <div style="margin-bottom: 16px; text-align: center; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid var(--border);">
+                    <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Normalized Score</div>
+                    <div id="preview-percentage" style="font-size: 36px; font-weight: 800; color: var(--primary); margin: 4px 0;">--%</div>
+                    <div id="preview-status" style="font-size: 12px; color: var(--text-muted);">Interact with fields to calculate</div>
+                </div>
+
+                <div style="font-size: 12px; line-height: 1.6; color: var(--text-muted);">
+                    <div><strong>Template:</strong> @template?.Name</div>
+                    <div><strong>Code:</strong> @template?.Code</div>
+                    <div><strong>Version:</strong> v@Model?.VersionNumber</div>
+                    <div><strong>Scoring Mode:</strong> Normalized Weighted Aggregation</div>
+                </div>
+
+                <hr style="border: 0; border-top: 1px solid var(--border); margin: 16px 0;" />
+
+                <button type="button" class="btn sm secondary" onclick="calculateLiveScore()" style="width: 100%;">
+                    🔄 Recalculate Score
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    let currentCalculationId = 0;
+    let calculationAbortController = null;
+    let debounceTimer = null;
+
+    function collectResponses() {
+        const form = document.getElementById('preview-form');
+        if (!form) return [];
+
+        const responses = [];
+        const items = form.querySelectorAll('.preview-criterion-block');
+
+        items.forEach(el => {
+            const cId = el.getAttribute('data-criterion-id');
+            const naCheckbox = el.querySelector('.preview-na-toggle');
+            const naReason = el.querySelector('.preview-na-reason');
+            const remarksInput = el.querySelector('.preview-remarks-input');
+
+            const isNa = naCheckbox ? naCheckbox.checked : false;
+
+            if (isNa) {
+                responses.push({
+                    criterionId: cId,
+                    numericScore: null,
+                    stringValue: null,
+                    isNotApplicable: true,
+                    notApplicableReason: naReason ? naReason.value : null,
+                    remarks: remarksInput ? remarksInput.value : null
+                });
+                return;
+            }
+
+            let numScore = null;
+            let textVal = null;
+
+            // 1. Radio groups (Rating1To5, YesNo)
+            const radioButtons = el.querySelectorAll('input[type="radio"]');
+            if (radioButtons.length > 0) {
+                const checkedRadio = el.querySelector('input[type="radio"]:checked');
+                if (checkedRadio) {
+                    const parsed = parseFloat(checkedRadio.value);
+                    if (!isNaN(parsed)) {
+                        numScore = parsed;
+                    }
+                    if (checkedRadio.name.startsWith('preview_yesno_')) {
+                        textVal = parsed > 0 ? 'Yes' : 'No';
+                    } else {
+                        textVal = checkedRadio.value;
+                    }
+                }
+            } else {
+                // 2. Numeric / Percentage inputs
+                const numInput = el.querySelector('input[type="number"].preview-score-input');
+                if (numInput && numInput.value.trim() !== '') {
+                    const parsed = parseFloat(numInput.value);
+                    if (!isNaN(parsed)) {
+                        numScore = parsed;
+                    }
+                }
+
+                // 3. Text / Choice inputs
+                const textInput = el.querySelector('.preview-text-input');
+                if (textInput && textInput.value !== undefined) {
+                    textVal = textInput.value;
+                }
+            }
+
+            responses.push({
+                criterionId: cId,
+                numericScore: numScore,
+                stringValue: textVal,
+                isNotApplicable: false,
+                notApplicableReason: null,
+                remarks: remarksInput ? remarksInput.value : null
+            });
+        });
+
+        return responses;
+    }
+
+    async function calculateLiveScore() {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+        }
+
+        const calcId = ++currentCalculationId;
+        if (calculationAbortController) {
+            calculationAbortController.abort();
+        }
+        calculationAbortController = new AbortController();
+
+        const responses = collectResponses();
+
+        try {
+            const resp = await fetch('/templates/preview-calculate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    templateVersionId: '@Model?.Id',
+                    responses: responses
+                }),
+                signal: calculationAbortController.signal
+            });
+
+            // Prevent stale asynchronous responses from overwriting newer scores
+            if (calcId !== currentCalculationId) {
+                return;
+            }
+
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data.success && data.data) {
+                    updateScoreDisplay(data.data);
+                }
+            }
+        } catch (e) {
+            if (e.name !== 'AbortError') {
+                console.error('Failed to calculate preview score', e);
+            }
+        }
+    }
+
+    function updateScoreDisplay(data) {
+        const pctEl = document.getElementById('preview-percentage');
+        const statusEl = document.getElementById('preview-status');
+        if (!pctEl || !statusEl) return;
+
+        if (data.normalizedPercentage !== null && data.normalizedPercentage !== undefined) {
+            pctEl.textContent = data.normalizedPercentage + '%';
+            statusEl.textContent = `Earned ${data.rawScoreEarned} / ${data.maxScorePossible} pts`;
+            pctEl.style.color = data.normalizedPercentage >= 75 ? '#10b981' : (data.normalizedPercentage >= 50 ? '#f59e0b' : '#ef4444');
+        } else {
+            pctEl.textContent = 'N/A';
+            statusEl.textContent = 'No applicable scored criteria';
+            pctEl.style.color = 'var(--text-muted)';
+        }
+    }
+
+    function scheduleCalculation(delayMs = 0) {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+        }
+        if (delayMs <= 0) {
+            calculateLiveScore();
+        } else {
+            debounceTimer = setTimeout(() => {
+                calculateLiveScore();
+            }, delayMs);
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        calculateLiveScore();
+
+        const form = document.getElementById('preview-form');
+        if (!form) return;
+
+        // Centralized event delegation: exactly one change listener on the form
+        form.addEventListener('change', (e) => {
+            if (e.target.matches('.preview-na-toggle')) {
+                const parent = e.target.closest('.preview-criterion-block');
+                if (parent) {
+                    const reasonInput = parent.querySelector('.preview-na-reason');
+                    if (reasonInput) {
+                        reasonInput.style.display = e.target.checked ? 'block' : 'none';
+                    }
+                }
+            }
+
+            if (e.target.matches('input[type="radio"], input[type="checkbox"], select')) {
+                scheduleCalculation(0);
+            }
+        });
+
+        // Centralized event delegation: debounced input listener for numeric and text typing
+        form.addEventListener('input', (e) => {
+            if (e.target.matches('input[type="number"], input[type="text"], textarea')) {
+                scheduleCalculation(250);
+            }
+        });
+    });
+</script>

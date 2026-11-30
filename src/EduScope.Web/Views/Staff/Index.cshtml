@@ -1,0 +1,273 @@
+@model EduScope.Web.Models.StaffIndexViewModel
+@{
+    ViewData["Title"] = "People & Role Access Directory — EduScope";
+}
+
+<div id="view-directory" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Staff &amp; Access Control</div>
+            <h1>People &amp; Role Access Directory</h1>
+            <p class="lead">Staff directory, coordinator scope assignments, academic leadership and user permissions.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="document.getElementById('modal-add-staff').showModal()">+ Add Staff Member</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--green); margin-bottom:18px; background:#eef9f5; color:#0e5845;">
+            <strong>Success:</strong> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--red); margin-bottom:18px; background:#fdf2f2; color:#842029;">
+            <strong>Error:</strong> @Model.ErrorMessage
+        </div>
+    }
+
+    <!-- Role Filters -->
+    <div class="tabs" style="margin-bottom:18px;">
+        <a href="/staff" class="tab @(string.IsNullOrEmpty(Model.SelectedRole) ? "active" : "")">All Staff (@Model.StaffList.Count)</a>
+        <a href="/staff?role=Principal" class="tab @(Model.SelectedRole == "Principal" ? "active" : "")">Principals</a>
+        <a href="/staff?role=SeniorCoordinator" class="tab @(Model.SelectedRole == "SeniorCoordinator" ? "active" : "")">Senior Coordinators</a>
+        <a href="/staff?role=Coordinator" class="tab @(Model.SelectedRole == "Coordinator" ? "active" : "")">Coordinators</a>
+        <a href="/staff?role=Teacher" class="tab @(Model.SelectedRole == "Teacher" ? "active" : "")">Teachers</a>
+        <a href="/staff?role=HOD" class="tab @(Model.SelectedRole == "HOD" ? "active" : "")">HODs</a>
+        <a href="/staff?role=SchoolAdmin" class="tab @(Model.SelectedRole == "SchoolAdmin" ? "active" : "")">School Admins</a>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Name &amp; Email</th>
+                        <th>Role</th>
+                        <th>Assigned Campus / Branch</th>
+                        <th>Active Scope Grants</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.StaffList.Any())
+                    {
+                        <tr>
+                            <td colspan="6" style="text-align:center; padding:28px;" class="subtle">
+                                No staff members found matching the selected filter.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var s in Model.StaffList)
+                    {
+                        var roleBadge = s.Role switch
+                        {
+                            "Principal" => "tag purple",
+                            "SeniorCoordinator" => "tag blue",
+                            "Coordinator" => "tag blue",
+                            "Teacher" => "tag green",
+                            "HOD" => "tag amber",
+                            _ => "tag"
+                        };
+
+                        <tr>
+                            <td>
+                                <div class="name">@s.FullName</div>
+                                <div class="line2">@s.Email @(!string.IsNullOrEmpty(s.PhoneNumber) ? $" · {s.PhoneNumber}" : "")</div>
+                            </td>
+                            <td><span class="@roleBadge">@s.Role</span></td>
+                            <td>
+                                @if (s.AssignedBranches.Any())
+                                {
+                                    <span>@string.Join(", ", s.AssignedBranches)</span>
+                                }
+                                else
+                                {
+                                    <span class="subtle">Unassigned</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="tag">@s.ActiveScopesCount Grants</span>
+                            </td>
+                            <td>
+                                @if (s.IsActive)
+                                {
+                                    <span class="tag green">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="tag danger">Inactive</span>
+                                }
+                            </td>
+                            <td>
+                                <button class="btn sm soft" onclick="openScopeModal('@s.UserId', '@s.FullName', '@s.Role')">Manage Scopes</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="callout" style="margin-top:17px">
+        <b>Tenancy &amp; RBAC Architecture:</b> Scope Grants control coordinator assessment authority additively. A coordinator granted access to Grade 7 in Campus 1 can only evaluate occurrences within those explicit bounds.
+    </div>
+</div>
+
+<!-- Modal 1: Add Staff Member -->
+<dialog id="modal-add-staff" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:480px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/staff">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Add Staff Member</h3>
+        <p class="subtle small">Create a staff user account with primary role and campus assignment.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Full Name *</label>
+                <input class="input" name="FullName" placeholder="e.g. Tariq Mehmood" required style="width:100%;" />
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Email Address *</label>
+                <input class="input" type="email" name="Email" placeholder="e.g. tariq@greenfield.edu.pk" required style="width:100%;" />
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Phone Number</label>
+                <input class="input" name="PhoneNumber" placeholder="e.g. 0300-1234567" style="width:100%;" />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Primary Role *</label>
+                    <select class="select" name="Role" required style="width:100%;">
+                        <option value="Teacher" selected>Teacher</option>
+                        <option value="Coordinator">Coordinator</option>
+                        <option value="SeniorCoordinator">Senior Coordinator</option>
+                        <option value="HOD">HOD</option>
+                        <option value="Principal">Principal</option>
+                        <option value="SchoolAdmin">School Admin</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Primary Campus *</label>
+                    <select class="select" name="BranchId" required style="width:100%;">
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id">@b.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Temporary Password</label>
+                <input class="input" type="password" name="Password" value="Password123!" style="width:100%;" />
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-staff').close()">Cancel</button>
+            <button type="submit" class="btn primary">Create Staff Account</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 2: Manage Scopes -->
+<dialog id="modal-manage-scopes" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:620px; width:100%; box-shadow:var(--shadow);">
+    <div>
+        <h3 style="margin-top:0;" id="scope-modal-title">Coordinator Scope Grants</h3>
+        <p class="subtle small" id="scope-modal-subtitle">Manage granular permissions across campuses, grades, and subjects.</p>
+
+        <!-- Existing Scopes Table -->
+        <div style="margin:16px 0;">
+            <h4 style="margin-bottom:8px;">Active Scope Rules</h4>
+            <div id="scope-list-container" style="max-height:180px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:8px;">
+                <p class="subtle small" style="text-align:center;">Loading scopes...</p>
+            </div>
+        </div>
+
+        <!-- Add Scope Form -->
+        <form method="post" action="/staff/scopes" style="border-top:1px solid var(--line); padding-top:14px; margin-top:14px;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="UserId" id="scope-user-id" />
+            <h4 style="margin-top:0; margin-bottom:8px;">+ Grant New Scope</h4>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Branch / Campus *</label>
+                    <select class="select" name="BranchId" required style="width:100%;">
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id">@b.Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Role in Scope</label>
+                    <select class="select" name="Role" style="width:100%;">
+                        <option value="Coordinator" selected>Coordinator</option>
+                        <option value="SeniorCoordinator">Senior Coordinator</option>
+                        <option value="Teacher">Teacher</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Grade Scope (Optional)</label>
+                    <select class="select" name="ScopedGrade" style="width:100%;">
+                        <option value="">All Grades in Campus</option>
+                        @foreach (var g in Model.Grades)
+                        {
+                            <option value="@g.Name">@g.Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Subject Scope (Optional)</label>
+                    <select class="select" name="ScopedSubject" style="width:100%;">
+                        <option value="">All Subjects</option>
+                        @foreach (var sub in Model.Subjects)
+                        {
+                            <option value="@sub.Name">@sub.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn" onclick="document.getElementById('modal-manage-scopes').close()">Done</button>
+                <button type="submit" class="btn primary">Save Scope Grant</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<script>
+    function openScopeModal(userId, fullName, role) {
+        document.getElementById('scope-user-id').value = userId;
+        document.getElementById('scope-modal-title').textContent = fullName + ' — Scope Grants';
+        document.getElementById('scope-modal-subtitle').textContent = 'Role: ' + role + ' · Additive branch, grade and subject permissions.';
+
+        var container = document.getElementById('scope-list-container');
+        container.innerHTML = '<p class="subtle small" style="text-align:center;">Loading scopes...</p>';
+        document.getElementById('modal-manage-scopes').showModal();
+
+        fetch('/staff/' + userId + '/scopes')
+            .then(function(r) { return r.json(); })
+            .then(function(grants) {
+                if (!grants || grants.length === 0) {
+                    container.innerHTML = '<p class="subtle small" style="text-align:center; padding:12px;">No active scope grants assigned yet.</p>';
+                    return;
+                }
+                var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Branch</th><th>Grade</th><th>Subject</th><th>Action</th></tr></thead><tbody>';
+                grants.forEach(function(g) {
+                    var grade = g.scopedGrade || '<em>All Grades</em>';
+                    var subject = g.scopedSubject || '<em>All Subjects</em>';
+                    html += '<tr><td>' + g.branchName + '</td><td>' + grade + '</td><td>' + subject + '</td>' +
+                        '<td><form method="post" action="/staff/scopes/delete" style="display:inline;" onsubmit="return confirm(\'Revoke this scope?\')">' +
+                        '<input type="hidden" name="__RequestVerificationToken" value="' + document.querySelector('input[name="__RequestVerificationToken"]').value + '" />' +
+                        '<input type="hidden" name="grantId" value="' + g.id + '" />' +
+                        '<button type="submit" class="btn sm danger" style="padding:2px 8px; font-size:11px;">Revoke</button></form></td></tr>';
+                });
+                html += '</tbody></table>';
+                container.innerHTML = html;
+            })
+            .catch(function(err) {
+                container.innerHTML = '<p class="subtle small" style="color:red; text-align:center;">Failed to load scopes: ' + err + '</p>';
+            });
+    }
+</script>

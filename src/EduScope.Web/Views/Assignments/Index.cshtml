@@ -1,0 +1,829 @@
+@model EduScope.Web.Models.AssignmentsIndexViewModel
+@using System.Text.Encodings.Web
+@{
+    ViewData["Title"] = "Assessment Assignments & Recurrence — EduScope";
+    var schoolTodayDate = (string?)ViewBag.SchoolTodayDate ?? DateTime.UtcNow.AddHours(5).ToString("yyyy-MM-dd");
+    var standardTemplates = Model.Templates
+        .Where(t => !t.Code.StartsWith("TMP-TEST", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(t => t.Category)
+        .ThenBy(t => t.Name)
+        .ToList();
+    var testTemplates = Model.Templates
+        .Where(t => t.Code.StartsWith("TMP-TEST", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(t => t.Name)
+        .ToList();
+}
+
+<div id="view-assignments" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Work Allocation &amp; Scheduling</div>
+            <h1>Task Assignments</h1>
+            <p class="lead">Connect published assessment templates with coordinators, target academic scopes, and recurring scheduling rules.</p>
+        </div>
+        <div class="actions">
+            <button type="button" class="btn primary" onclick="openCreateModal()">
+                + Create Assignment
+            </button>
+            <form method="post" action="/assignments/generate-due" style="display:inline;">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="horizonDays" value="14" />
+                <button type="submit" class="btn" id="btn-generate-occurrences" title="Generate task occurrences for all active assignment plans for the next 14 days">
+                    ⚡ Generate Occurrences
+                </button>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @Model.ErrorMessage
+        </div>
+    }
+
+    <div class="grid cols4" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">↔</div>
+            <div class="k">Total Plans</div>
+            <div class="v">@Model.TotalPlans</div>
+            <div class="sub">Configured assignment rules</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⚡</div>
+            <div class="k">Active Plans</div>
+            <div class="v">@Model.ActivePlans</div>
+            <div class="sub">Currently generating tasks</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⏸</div>
+            <div class="k">Paused Plans</div>
+            <div class="v">@Model.PausedPlans</div>
+            <div class="sub">Temporarily halted</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">🗓</div>
+            <div class="k">Generated Occurrences</div>
+            <div class="v">@Model.TotalOccurrencesGenerated</div>
+            <div class="sub">Tasks produced by engine</div>
+        </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div class="sub-nav">
+            <a href="/assignments?tab=all" class="sub-nav-btn @(Model.ActiveTab == "all" ? "active" : "")">All Plans (@Model.Plans.Count)</a>
+            <a href="/assignments?tab=active" class="sub-nav-btn @(Model.ActiveTab == "active" ? "active" : "")">Active (@Model.ActivePlans)</a>
+            <a href="/assignments?tab=paused" class="sub-nav-btn @(Model.ActiveTab == "paused" ? "active" : "")">Paused (@Model.PausedPlans)</a>
+            <a href="/assignments?tab=closed" class="sub-nav-btn @(Model.ActiveTab == "closed" ? "active" : "")">Closed</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Plan &amp; Template</th>
+                        <th>Coordinator</th>
+                        <th>Target Academic Scope</th>
+                        <th>Recurrence &amp; Mode</th>
+                        <th>Next Due</th>
+                        <th>Status</th>
+                        <th style="width:160px; text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Plans == null || Model.Plans.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="empty" style="text-align:center; padding:32px;">
+                                No assignment plans found for this filter. Click <b>+ Create Assignment</b> above to establish recurring or on-demand coordinator assignments.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var plan in Model.Plans)
+                        {
+                            var statusTagClass = plan.Status switch
+                            {
+                                "Active" => "green",
+                                "Paused" => "amber",
+                                "Closed" => "subtle",
+                                _ => "blue"
+                            };
+
+                            <tr>
+                                <td>
+                                    <div><strong>@plan.Title</strong></div>
+                                    <div class="small subtle">@plan.TemplateName (@plan.TemplateCode)</div>
+                                </td>
+                                <td>
+                                    <div><b>@plan.AssigneeName</b></div>
+                                    <div class="small subtle">@plan.SchoolName · @plan.BranchName</div>
+                                </td>
+                                <td>
+                                    <div>
+                                        <span class="tag sm">@plan.TargetType</span>
+                                        @if (!string.IsNullOrEmpty(plan.TargetTeacherName))
+                                        {
+                                            <strong>@plan.TargetTeacherName</strong>
+                                        }
+                                        else
+                                        {
+                                            <span>@(plan.GradeName ?? "All Grades")</span>
+                                        }
+                                    </div>
+                                    <div class="small subtle">
+                                        @(plan.SectionName != null ? $"{plan.SectionName} · " : "")@(plan.SubjectName ?? "General")
+                                    </div>
+                                </td>
+                                <td>
+                                    <div>
+                                        <strong>@plan.Frequency</strong>
+                                    </div>
+                                    <div class="small subtle">Mode: @plan.ExecutionMode | Priority: @plan.Priority</div>
+                                </td>
+                                <td>
+                                    <div>@(plan.NextOccurrenceDate?.ToString("MMM dd, yyyy") ?? "—")</div>
+                                    <div class="small subtle">@plan.TotalOccurrencesCount occurrence(s)</div>
+                                </td>
+                                <td>
+                                    <span class="tag @statusTagClass">@plan.Status</span>
+                                </td>
+                                <td style="text-align:right;">
+                                    <div style="display:inline-flex; gap:6px;">
+                                        @if (plan.Status == "Active")
+                                        {
+                                            <form method="post" action="/assignments/generate-due" style="display:inline;">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="planId" value="@plan.Id" />
+                                                <input type="hidden" name="horizonDays" value="14" />
+                                                <button type="submit" class="btn sm primary" title="Generate occurrence now for this assignment plan">⚡ Generate</button>
+                                            </form>
+                                            <form method="post" action="/assignments/@plan.Id/pause" style="display:inline;">
+                                                @Html.AntiForgeryToken()
+                                                <button type="submit" class="btn sm" title="Pause recurrence">Pause</button>
+                                            </form>
+                                        }
+                                        else if (plan.Status == "Paused")
+                                        {
+                                            <form method="post" action="/assignments/@plan.Id/resume" style="display:inline;">
+                                                @Html.AntiForgeryToken()
+                                                <button type="submit" class="btn sm green" title="Resume recurrence">Resume</button>
+                                            </form>
+                                        }
+
+                                        <button type="button" class="btn sm" onclick="openReassignModal('@plan.Id', '@plan.AssigneeUserId', '@Html.Raw(JavaScriptEncoder.Default.Encode(plan.Title))')">
+                                            Reassign
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Create Assignment Plan -->
+<div id="modal-create" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
+    <div class="modal card" style="max-width:min(680px, 94vw); width:94vw; max-height:92vh; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; background:white; padding:20px; border-radius:12px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04);">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px; border-bottom:1px solid #f1f5f9; padding-bottom:12px;">
+            <div>
+                <h3 style="margin:0 0 4px 0; font-size:1.25rem; font-weight:700; color:#1e293b;">Create New Assessment Assignment</h3>
+                <p style="margin:0; font-size:0.875rem; color:#64748b;">Assign an assessment to a coordinator. An evaluation task will be scheduled and generated automatically.</p>
+            </div>
+            <button type="button" class="btn sm" onclick="closeCreateModal()" style="border:none; background:transparent; font-size:1.25rem; color:#64748b; cursor:pointer; padding:4px 8px;">✕</button>
+        </div>
+
+        <form method="post" action="/assignments/create" id="form-create-assignment">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="GenerateImmediateOccurrence" value="true" />
+            <input type="hidden" name="TargetType" id="plan-target-type" value="Teacher" />
+
+            <div style="display:grid; grid-template-columns:1fr; gap:16px;">
+
+                <!-- 1. Assessment Form -->
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:6px; color:#1e293b;">
+                        1. Assessment Form <span style="color:#e11d48;">*</span>
+                    </label>
+                    <div style="width:100%; max-width:100%; min-width:0; overflow:hidden;">
+                        <select name="TemplateId" id="plan-template" class="select" required style="width:100%; max-width:100%; box-sizing:border-box; text-overflow:ellipsis; overflow:hidden;" onchange="onTemplateChanged()">
+                            <option value="">-- Select Assessment Template --</option>
+                            @if (standardTemplates.Any())
+                            {
+                                <optgroup label="Assessment Rubrics &amp; Standard Forms">
+                                    @foreach (var t in standardTemplates)
+                                    {
+                                        <option value="@t.Id" data-target-type="@t.TargetType" data-template-type="@t.TemplateType" data-name="@t.Name" data-category="@t.Category" title="@t.Name (@t.Category)">
+                                            @t.Name (@t.Category)
+                                        </option>
+                                    }
+                                </optgroup>
+                            }
+                            @if (testTemplates.Any())
+                            {
+                                <optgroup label="Development &amp; Testing Rubrics">
+                                    @foreach (var t in testTemplates)
+                                    {
+                                        <option value="@t.Id" data-target-type="@t.TargetType" data-template-type="@t.TemplateType" data-name="@t.Name" data-category="@t.Category" title="@t.Name (@t.Category)">
+                                            @t.Name (@t.Category)
+                                        </option>
+                                    }
+                                </optgroup>
+                            }
+                        </select>
+                    </div>
+                    <p style="margin:4px 0 0 0; font-size:0.75rem; color:#64748b;" id="template-helper-text">Select the form to evaluate.</p>
+                </div>
+
+                <!-- 2. Target Selection (Dynamic based on Template Target Type) -->
+                <div id="target-selection-container" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px;">
+                    <label style="font-weight:600; display:block; margin-bottom:6px; color:#1e293b;">
+                        2. Target Selection <span style="color:#e11d48;">*</span>
+                    </label>
+
+                    <!-- Teacher Target View -->
+                    <div id="wrapper-teacher-target">
+                        <div style="margin-bottom:10px;">
+                            <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">Target Teacher <span style="color:#e11d48;">*</span></label>
+                            <select name="TargetTeacherUserId" id="plan-target-teacher" class="select" style="width:100%;" onchange="updateGeneratedTitle()">
+                                <option value="">-- Select Teacher to Observe --</option>
+                                @foreach (var tea in Model.Teachers)
+                                {
+                                    <option value="@tea.UserId" data-name="@tea.FullName">@tea.FullName (@tea.Role)</option>
+                                }
+                            </select>
+                        </div>
+                        <div style="margin-top:8px;">
+                            <span style="font-size:0.75rem; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.5px;">Context / Class Location (Optional)</span>
+                            <div class="grid cols3" style="gap:8px; margin-top:4px;">
+                                <div>
+                                    <select name="GradeClassId" id="plan-context-grade" class="select" style="width:100%; font-size:0.8125rem;" onchange="onContextGradeChanged()">
+                                        <option value="">Grade (Optional)</option>
+                                        @foreach (var g in Model.Grades)
+                                        {
+                                            <option value="@g.Id" data-name="@g.Name">@g.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div>
+                                    <select name="ClassSectionId" id="plan-context-section" class="select" style="width:100%; font-size:0.8125rem;" onchange="updateGeneratedTitle()">
+                                        <option value="">Section (Optional)</option>
+                                        @foreach (var s in Model.Sections)
+                                        {
+                                            <option value="@s.Id" data-grade-id="@s.GradeClassId" data-name="@s.SectionName">@s.GradeName - @s.SectionName</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div>
+                                    <select name="SubjectId" id="plan-context-subject" class="select" style="width:100%; font-size:0.8125rem;" onchange="updateGeneratedTitle()">
+                                        <option value="">Subject (Optional)</option>
+                                        @foreach (var sub in Model.Subjects)
+                                        {
+                                            <option value="@sub.Id" data-name="@sub.Name">@sub.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Student Target View (Notebook / Oral / Batch) -->
+                    <div id="wrapper-student-target" style="display:none;">
+                        <div class="grid cols3" style="gap:10px;">
+                            <div>
+                                <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">Grade / Class <span style="color:#e11d48;">*</span></label>
+                                <select id="plan-student-grade" class="select" style="width:100%;" onchange="onStudentGradeChanged()">
+                                    <option value="">-- Select Grade --</option>
+                                    @foreach (var g in Model.Grades)
+                                    {
+                                        <option value="@g.Id" data-name="@g.Name">@g.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">Section</label>
+                                <select id="plan-student-section" class="select" style="width:100%;" onchange="updateGeneratedTitle()">
+                                    <option value="">All Sections (Grade Batch)</option>
+                                    @foreach (var s in Model.Sections)
+                                    {
+                                        <option value="@s.Id" data-grade-id="@s.GradeClassId" data-name="@s.SectionName">@s.GradeName - @s.SectionName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">Subject</label>
+                                <select id="plan-student-subject" class="select" style="width:100%;" onchange="updateGeneratedTitle()">
+                                    <option value="">-- All / General --</option>
+                                    @foreach (var sub in Model.Subjects)
+                                    {
+                                        <option value="@sub.Id" data-name="@sub.Name">@sub.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <p style="margin:6px 0 0 0; font-size:0.75rem; color:#64748b;">
+                            ⚡ Automatically expands into evaluation records for all active students enrolled in the selected roster.
+                        </p>
+                    </div>
+
+                </div>
+
+                <!-- 3. Assigned Coordinator -->
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:6px; color:#1e293b;">
+                        3. Assigned Coordinator <span style="color:#e11d48;">*</span>
+                    </label>
+                    <select name="AssigneeUserId" id="plan-coordinator" class="select" required style="width:100%;">
+                        <option value="">-- Select Assigned Coordinator --</option>
+                        @foreach (var c in Model.Coordinators)
+                        {
+                            <option value="@c.UserId">@c.FullName (@c.Role)</option>
+                        }
+                    </select>
+                </div>
+
+                <!-- 4. Date & Frequency -->
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:6px; color:#1e293b;">
+                        4. Date &amp; Frequency <span style="color:#e11d48;">*</span>
+                    </label>
+                    <div class="grid cols2" style="gap:12px; margin-bottom:8px;">
+                        <div>
+                            <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">Frequency</label>
+                            <select name="Frequency" id="plan-frequency" class="select" required style="width:100%; box-sizing:border-box;" onchange="onFrequencyChanged()">
+                                <option value="OneTime" selected>One-Time / On-Demand</option>
+                                <option value="Weekly">Weekly Recurrence</option>
+                                <option value="Daily">Daily Recurrence</option>
+                                <option value="Monthly">Monthly Recurrence</option>
+                                <option value="Quarterly">Quarterly Recurrence</option>
+                            </select>
+                        </div>
+                        <div id="wrapper-single-date">
+                            <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;" id="lbl-start-date">Scheduled Date <span style="color:#e11d48;">*</span></label>
+                            <input type="date" name="StartDate" id="plan-start-date" class="input" value="@schoolTodayDate" min="@schoolTodayDate" required style="width:100%; box-sizing:border-box;" onchange="onStartDateChanged()" />
+                        </div>
+                    </div>
+                    <div id="wrapper-end-date" style="display:none; margin-top:8px;">
+                        <div style="max-width:50%;">
+                            <label style="font-weight:500; font-size:0.875rem; display:block; margin-bottom:4px; color:#334155;">End Date (Optional)</label>
+                            <input type="date" name="EndDate" id="plan-end-date" class="input" min="@schoolTodayDate" style="width:100%; box-sizing:border-box;" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. Instructions (Optional) -->
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:6px; color:#1e293b;">
+                        5. Instructions for Coordinator <span style="font-size:0.8125rem; font-weight:normal; color:#64748b;">(Optional)</span>
+                    </label>
+                    <textarea name="Instructions" class="input" rows="2" placeholder="Specific focus areas, rubric indicators to observe, or guidance for the coordinator..." style="width:100%; resize:vertical;"></textarea>
+                </div>
+
+                <!-- Collapsed Advanced Options -->
+                <details id="advanced-options" style="border:1px solid #e2e8f0; border-radius:8px; padding:12px; background:#f8fafc;">
+                    <summary style="cursor:pointer; font-weight:600; font-size:0.875rem; color:#475569; user-select:none;">
+                        ⚙️ Advanced Options (Custom Title, Priority, Offset, Execution Mode)
+                    </summary>
+                    <div style="margin-top:12px; display:grid; grid-template-columns:1fr; gap:12px;">
+                        <div>
+                            <label style="font-weight:500; font-size:0.8125rem; display:block; margin-bottom:4px; color:#334155;">Custom Title Override</label>
+                            <input type="text" name="Title" id="plan-title" class="input" placeholder="Auto-generated if left blank" style="width:100%;" oninput="onCustomTitleInput()" />
+                            <span style="font-size:0.75rem; color:#64748b;">Leave blank to auto-generate: <em>{Form} — {Target}</em></span>
+                        </div>
+                        <div class="grid cols3" style="gap:10px;">
+                            <div>
+                                <label style="font-weight:500; font-size:0.8125rem; display:block; margin-bottom:4px; color:#334155;">Priority</label>
+                                <select name="Priority" class="select" style="width:100%;">
+                                    <option value="Normal" selected>Normal</option>
+                                    <option value="High">High</option>
+                                    <option value="Urgent">Urgent</option>
+                                    <option value="Low">Low</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-weight:500; font-size:0.8125rem; display:block; margin-bottom:4px; color:#334155;">Execution Mode</label>
+                                <select name="ExecutionMode" id="plan-execution-mode" class="select" style="width:100%;">
+                                    <option value="SingleTarget" selected>Single Target</option>
+                                    <option value="PerStudent">Per-Student Roster (Batch)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-weight:500; font-size:0.8125rem; display:block; margin-bottom:4px; color:#334155;">Due After (Working Days)</label>
+                                <input type="number" name="DueDaysOffset" id="plan-due-days-offset" value="2" min="1" max="60" class="input" style="width:100%;" onchange="updateDueDatePreview()" oninput="updateDueDatePreview()" />
+                                <span style="font-size:0.75rem; color:#64748b; display:block; margin-top:2px;">(Skips weekends &amp; school holidays)</span>
+                            </div>
+                        </div>
+                        <div id="due-date-preview" style="font-size:0.8125rem; color:#1e40af; background:#eff6ff; padding:6px 10px; border-radius:6px; border-left:3px solid #3b82f6; display:block;">
+                            ⚡ <strong>Due Date Preview:</strong> Scheduled: <span id="preview-sched-date">--</span> · Due: <span id="preview-due-date">--</span> (<span id="preview-offset-days">2</span> working days)
+                        </div>
+                        <div>
+                            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.875rem;">
+                                <input type="checkbox" name="WorkingDaysOnly" value="true" checked />
+                                <span><strong>Working Days Only</strong> (skip weekends &amp; school holidays)</span>
+                            </label>
+                        </div>
+                    </div>
+                </details>
+
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:20px; border-top:1px solid #f1f5f9; padding-top:16px;">
+                <button type="button" class="btn" onclick="closeCreateModal()">Cancel</button>
+                <button type="submit" class="btn primary" id="btn-create-assign" style="display:inline-flex; align-items:center; gap:6px;">
+                    <span>✓ Create &amp; Assign</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Reassign Coordinator -->
+<div id="modal-reassign" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
+    <div class="modal card" style="max-width:480px; width:90%; background:white; padding:24px; border-radius:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <h3>Reassign Coordinator</h3>
+            <button type="button" class="btn sm" onclick="closeReassignModal()">✕</button>
+        </div>
+
+        <form id="form-reassign" method="post" action="">
+            @Html.AntiForgeryToken()
+            <p id="reassign-title" class="small subtle" style="margin-bottom:12px;"></p>
+
+            <div style="margin-bottom:12px;">
+                <label style="font-weight:600; display:block; margin-bottom:4px;">New Coordinator *</label>
+                <select name="NewAssigneeUserId" id="reassign-select" class="select" required style="width:100%;">
+                    <option value="">-- Select Coordinator --</option>
+                    @foreach (var c in Model.Coordinators)
+                    {
+                        <option value="@c.UserId">@c.FullName (@c.Role)</option>
+                    }
+                </select>
+            </div>
+
+            <div style="margin-bottom:16px;">
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Reason / Handover Note</label>
+                <textarea name="Reason" class="input" rows="2" placeholder="Reason for reassignment..." style="width:100%;"></textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn" onclick="closeReassignModal()">Cancel</button>
+                <button type="submit" class="btn primary">Confirm Reassign</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    var isTitleCustomized = false;
+
+    function formatShortDate(dateObj) {
+        if (!dateObj || isNaN(dateObj.getTime())) return '--';
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return months[dateObj.getMonth()] + ' ' + dateObj.getDate() + ', ' + dateObj.getFullYear();
+    }
+
+    function calculateWorkingDays(startDateStr, offsetDays) {
+        if (!startDateStr) return null;
+        var parts = startDateStr.split('-');
+        if (parts.length !== 3) return null;
+        var cur = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        var added = 0;
+        var maxIterations = 120;
+        while (added < offsetDays && maxIterations > 0) {
+            cur.setDate(cur.getDate() + 1);
+            maxIterations--;
+            var day = cur.getDay(); // 0 = Sun, 6 = Sat
+            if (day !== 0 && day !== 6) {
+                added++;
+            }
+        }
+        return cur;
+    }
+
+    function updateDueDatePreview() {
+        var startInput = document.getElementById('plan-start-date');
+        var offsetInput = document.getElementById('plan-due-days-offset');
+        var previewSched = document.getElementById('preview-sched-date');
+        var previewDue = document.getElementById('preview-due-date');
+        var previewOffset = document.getElementById('preview-offset-days');
+
+        if (!startInput || !offsetInput || !previewSched || !previewDue || !previewOffset) return;
+
+        var startVal = startInput.value;
+        var offset = parseInt(offsetInput.value, 10);
+        if (isNaN(offset) || offset < 1) offset = 2;
+
+        previewOffset.textContent = offset;
+
+        if (!startVal) {
+            previewSched.textContent = '--';
+            previewDue.textContent = '--';
+            return;
+        }
+
+        var parts = startVal.split('-');
+        if (parts.length === 3) {
+            var schedDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+            previewSched.textContent = formatShortDate(schedDate);
+        }
+
+        var dueDate = calculateWorkingDays(startVal, offset);
+        if (dueDate) {
+            previewDue.textContent = formatShortDate(dueDate);
+        } else {
+            previewDue.textContent = '--';
+        }
+    }
+
+    function onStartDateChanged() {
+        var startInput = document.getElementById('plan-start-date');
+        var endInput = document.getElementById('plan-end-date');
+        if (startInput && endInput && startInput.value) {
+            endInput.min = startInput.value;
+            if (endInput.value && endInput.value < startInput.value) {
+                endInput.value = startInput.value;
+            }
+        }
+        updateDueDatePreview();
+    }
+
+    function openCreateModal() {
+        setTargetMode('Teacher');
+        document.getElementById('plan-frequency').value = 'OneTime';
+        onFrequencyChanged();
+        isTitleCustomized = false;
+
+        var startInput = document.getElementById('plan-start-date');
+        if (startInput) {
+            var minDate = startInput.getAttribute('min');
+            if (minDate && (!startInput.value || startInput.value < minDate)) {
+                startInput.value = minDate;
+            }
+        }
+        onStartDateChanged();
+
+        var submitBtn = document.getElementById('btn-create-assign');
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<span>✓ Create &amp; Assign</span>';
+        }
+
+        document.getElementById('modal-create').style.display = 'flex';
+    }
+
+    function closeCreateModal() {
+        document.getElementById('modal-create').style.display = 'none';
+    }
+
+    function openReassignModal(planId, currentCoordId, title) {
+        document.getElementById('form-reassign').action = '/assignments/' + planId + '/reassign';
+        document.getElementById('reassign-title').textContent = 'Reassigning plan: ' + title;
+        var sel = document.getElementById('reassign-select');
+        sel.value = currentCoordId;
+        document.getElementById('modal-reassign').style.display = 'flex';
+    }
+
+    function closeReassignModal() {
+        document.getElementById('modal-reassign').style.display = 'none';
+    }
+
+    function onCustomTitleInput() {
+        var titleInput = document.getElementById('plan-title');
+        isTitleCustomized = (titleInput.value.trim().length > 0);
+    }
+
+    function onFrequencyChanged() {
+        var freq = document.getElementById('plan-frequency').value;
+        var lblStart = document.getElementById('lbl-start-date');
+        var endWrapper = document.getElementById('wrapper-end-date');
+
+        if (freq === 'OneTime') {
+            lblStart.innerHTML = 'Scheduled Date <span style="color:#e11d48;">*</span>';
+            endWrapper.style.display = 'none';
+            document.getElementById('plan-end-date').value = '';
+        } else {
+            lblStart.innerHTML = 'Start Date <span style="color:#e11d48;">*</span>';
+            endWrapper.style.display = 'block';
+        }
+    }
+
+    function setTargetMode(mode) {
+        var teacherWrap = document.getElementById('wrapper-teacher-target');
+        var studentWrap = document.getElementById('wrapper-student-target');
+        var teacherSel = document.getElementById('plan-target-teacher');
+        var contextGrade = document.getElementById('plan-context-grade');
+        var contextSection = document.getElementById('plan-context-section');
+        var contextSubject = document.getElementById('plan-context-subject');
+        var studentGrade = document.getElementById('plan-student-grade');
+        var studentSection = document.getElementById('plan-student-section');
+        var studentSubject = document.getElementById('plan-student-subject');
+        var targetTypeInput = document.getElementById('plan-target-type');
+        var execMode = document.getElementById('plan-execution-mode');
+
+        if (mode === 'Student') {
+            targetTypeInput.value = 'Student';
+            teacherWrap.style.display = 'none';
+            studentWrap.style.display = 'block';
+
+            teacherSel.removeAttribute('name');
+            teacherSel.required = false;
+            teacherSel.value = '';
+
+            contextGrade.removeAttribute('name');
+            contextSection.removeAttribute('name');
+            contextSubject.removeAttribute('name');
+
+            studentGrade.setAttribute('name', 'GradeClassId');
+            studentGrade.required = true;
+            studentSection.setAttribute('name', 'ClassSectionId');
+            studentSubject.setAttribute('name', 'SubjectId');
+
+            execMode.value = 'PerStudent';
+        } else {
+            targetTypeInput.value = 'Teacher';
+            teacherWrap.style.display = 'block';
+            studentWrap.style.display = 'none';
+
+            teacherSel.setAttribute('name', 'TargetTeacherUserId');
+            teacherSel.required = true;
+
+            contextGrade.setAttribute('name', 'GradeClassId');
+            contextSection.setAttribute('name', 'ClassSectionId');
+            contextSubject.setAttribute('name', 'SubjectId');
+
+            studentGrade.removeAttribute('name');
+            studentGrade.required = false;
+            studentGrade.value = '';
+            studentSection.removeAttribute('name');
+            studentSection.value = '';
+            studentSubject.removeAttribute('name');
+            studentSubject.value = '';
+
+            execMode.value = 'SingleTarget';
+        }
+        updateGeneratedTitle();
+    }
+
+    function onTemplateChanged() {
+        var sel = document.getElementById('plan-template');
+        var opt = sel.options[sel.selectedIndex];
+        if (!opt || !opt.value) {
+            document.getElementById('template-helper-text').textContent = 'Select the form to evaluate.';
+            return;
+        }
+
+        var targetType = opt.getAttribute('data-target-type') || 'Teacher';
+        var templateType = opt.getAttribute('data-template-type') || '';
+        var category = opt.getAttribute('data-category') || '';
+
+        if (targetType === 'Student' || templateType === 'StudentNotebook' || templateType === 'StudentAssessment') {
+            setTargetMode('Student');
+            document.getElementById('template-helper-text').textContent = 'Category: ' + category + ' · Student evaluation (Batch roster mode).';
+        } else {
+            setTargetMode('Teacher');
+            document.getElementById('template-helper-text').textContent = 'Category: ' + category + ' · Teacher observation.';
+        }
+    }
+
+    function onContextGradeChanged() {
+        var gradeId = document.getElementById('plan-context-grade').value;
+        var sectionSel = document.getElementById('plan-context-section');
+        var opts = sectionSel.options;
+        for (var i = 1; i < opts.length; i++) {
+            var optGradeId = opts[i].getAttribute('data-grade-id');
+            if (!gradeId || optGradeId === gradeId) {
+                opts[i].style.display = '';
+            } else {
+                opts[i].style.display = 'none';
+            }
+        }
+        updateGeneratedTitle();
+    }
+
+    function onStudentGradeChanged() {
+        var gradeId = document.getElementById('plan-student-grade').value;
+        var sectionSel = document.getElementById('plan-student-section');
+        var opts = sectionSel.options;
+        for (var i = 1; i < opts.length; i++) {
+            var optGradeId = opts[i].getAttribute('data-grade-id');
+            if (!gradeId || optGradeId === gradeId) {
+                opts[i].style.display = '';
+            } else {
+                opts[i].style.display = 'none';
+            }
+        }
+        updateGeneratedTitle();
+    }
+
+    function updateGeneratedTitle() {
+        if (isTitleCustomized) return;
+
+        var templateSel = document.getElementById('plan-template');
+        var templateOpt = templateSel.options[templateSel.selectedIndex];
+        var templateName = templateOpt && templateOpt.value ? (templateOpt.getAttribute('data-name') || templateOpt.text) : '';
+        if (!templateName) return;
+
+        var targetType = document.getElementById('plan-target-type').value;
+        var targetName = '';
+
+        if (targetType === 'Teacher') {
+            var teacherSel = document.getElementById('plan-target-teacher');
+            var teacherOpt = teacherSel.options[teacherSel.selectedIndex];
+            if (teacherOpt && teacherOpt.value) {
+                targetName = teacherOpt.getAttribute('data-name') || teacherOpt.text;
+            }
+
+            var gradeSel = document.getElementById('plan-context-grade');
+            var gradeOpt = gradeSel.options[gradeSel.selectedIndex];
+            var gradeName = (gradeOpt && gradeOpt.value) ? (gradeOpt.getAttribute('data-name') || gradeOpt.text) : '';
+
+            var sectionSel = document.getElementById('plan-context-section');
+            var sectionOpt = sectionSel.options[sectionSel.selectedIndex];
+            var sectionName = (sectionOpt && sectionOpt.value) ? (sectionOpt.getAttribute('data-name') || sectionOpt.text) : '';
+
+            var scopeContext = '';
+            if (gradeName) {
+                scopeContext = gradeName + (sectionName ? '-' + sectionName : '');
+            }
+            if (targetName && scopeContext) {
+                targetName = targetName + ' (' + scopeContext + ')';
+            } else if (!targetName && scopeContext) {
+                targetName = scopeContext;
+            }
+        } else {
+            var sGradeSel = document.getElementById('plan-student-grade');
+            var sGradeOpt = sGradeSel.options[sGradeSel.selectedIndex];
+            var sGradeName = (sGradeOpt && sGradeOpt.value) ? (sGradeOpt.getAttribute('data-name') || sGradeOpt.text) : '';
+
+            var sSectionSel = document.getElementById('plan-student-section');
+            var sSectionOpt = sSectionSel.options[sSectionSel.selectedIndex];
+            var sSectionName = (sSectionOpt && sSectionOpt.value) ? (sSectionOpt.getAttribute('data-name') || sSectionOpt.text) : '';
+
+            var sSubjectSel = document.getElementById('plan-student-subject');
+            var sSubjectOpt = sSubjectSel.options[sSubjectSel.selectedIndex];
+            var sSubjectName = (sSubjectOpt && sSubjectOpt.value) ? (sSubjectOpt.getAttribute('data-name') || sSubjectOpt.text) : '';
+
+            if (sGradeName) {
+                targetName = sGradeName + (sSectionName ? '-' + sSectionName : ' (All Sections)');
+                if (sSubjectName) {
+                    targetName += ' · ' + sSubjectName;
+                }
+            }
+        }
+
+        var titleInput = document.getElementById('plan-title');
+        if (templateName && targetName) {
+            titleInput.value = templateName + ' — ' + targetName;
+        } else if (templateName) {
+            titleInput.value = templateName;
+        }
+    }
+
+    document.getElementById('form-create-assignment').addEventListener('submit', function(e) {
+        var startInput = document.getElementById('plan-start-date');
+        var minDate = startInput.getAttribute('min');
+        if (startInput && minDate && startInput.value < minDate) {
+            e.preventDefault();
+            alert("The scheduled date cannot be in the past. Please select today or a future date.");
+            startInput.focus();
+            return false;
+        }
+
+        var freq = document.getElementById('plan-frequency').value;
+        var endInput = document.getElementById('plan-end-date');
+        if (freq !== 'OneTime' && endInput && endInput.value && startInput && endInput.value < startInput.value) {
+            e.preventDefault();
+            alert("The recurrence end date cannot be earlier than the start date.");
+            endInput.focus();
+            return false;
+        }
+
+        updateGeneratedTitle();
+        var titleInput = document.getElementById('plan-title');
+        if (!titleInput.value || !titleInput.value.trim()) {
+            var templateSel = document.getElementById('plan-template');
+            var templateOpt = templateSel.options[templateSel.selectedIndex];
+            titleInput.value = (templateOpt && templateOpt.value) ? (templateOpt.getAttribute('data-name') || 'Assessment Assignment') : 'Assessment Assignment';
+        }
+
+        var submitBtn = document.getElementById('btn-create-assign');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span>⏳ Creating &amp; Scheduling...</span>';
+        }
+    });
+</script>
+}

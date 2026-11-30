@@ -1,0 +1,217 @@
+using System.Security.Claims;
+using EduScope.Contracts.Auth;
+using EduScope.Web.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EduScope.Web.Controllers;
+
+public class AuthController : Controller
+{
+    private readonly IEduScopeApiClient _apiClient;
+    private readonly ILandingPageService _landingPageService;
+    private readonly IWebHostEnvironment _environment;
+    private readonly IConfiguration _configuration;
+    private readonly ILogger<AuthController> _logger;
+
+    public AuthController(
+        IEduScopeApiClient apiClient,
+        ILandingPageService landingPageService,
+        IWebHostEnvironment environment,
+        IConfiguration configuration,
+        ILogger<AuthController> logger)
+    {
+        _apiClient = apiClient;
+        _landingPageService = landingPageService;
+        _environment = environment;
+        _configuration = configuration;
+        _logger = logger;
+    }
+
+    [HttpGet("auth/login")]
+    public IActionResult Login([FromQuery] string? returnUrl = null)
+    {
+        // If already authenticated, redirect directly to role landing page
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) && _landingPageService.IsAuthorizedForUrl(User, returnUrl))
+            {
+                return Redirect(returnUrl);
+            }
+            return Redirect(_landingPageService.GetLandingPage(User));
+        }
+
+        ViewBag.ReturnUrl = returnUrl;
+        ViewBag.Title = "Sign In — EduScope";
+        return View();
+    }
+
+    [HttpPost("auth/login")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Login([FromForm] string email, [FromForm] string password, [FromForm] string? returnUrl = null)
+    {
+        ViewBag.ReturnUrl = returnUrl;
+        ViewBag.Title = "Sign In — EduScope";
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            ViewBag.ErrorMessage = "Please enter both email and password.";
+            return View();
+        }
+
+        var response = await _apiClient.LoginAsync(new LoginRequest(email.Trim(), password));
+        if (response == null || !response.Success || response.Data == null)
+        {
+            ViewBag.ErrorMessage = response?.Message ?? "Invalid credentials. Please verify your email and password.";
+            return View();
+        }
+
+        var principal = await SignInUserAsync(response.Data);
+
+        // Safe local redirect validation
+        if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) && _landingPageService.IsAuthorizedForUrl(principal, returnUrl))
+        {
+            return Redirect(returnUrl);
+        }
+
+        return Redirect(_landingPageService.GetLandingPage(principal));
+    }
+
+    [HttpPost("auth/switch-demo")]
+    [HttpGet("auth/switch-demo")]
+    public async Task<IActionResult> SwitchDemo([FromQuery] string persona, [FromQuery] string? returnUrl = null)
+    {
+        // Guard: Demo quick login is only allowed in Development or under explicit configuration
+        var isDemoEnabled = _environment.IsDevelopment() || _configuration.GetValue<bool>("EnableDemoQuickLogin");
+        if (!isDemoEnabled)
+        {
+            _logger.LogWarning("Attempted to access demo switcher in non-development environment.");
+            return NotFound();
+        }
+
+        var credentials = persona?.ToLowerInvariant() switch
+        {
+            "admin" or "platformadmin" => ("admin@eduscope.app", "Admin@123!"),
+            "owner" or "greenfield-owner" => ("owner@greenfield.edu.pk", "Password123!"),
+            "principal" or "nadia" => ("nadia@greenfield.edu.pk", "Password123!"),
+            "seniorcoordinator" or "farah" => ("farah@greenfield.edu.pk", "Password123!"),
+            "coordinator" or "sana" => ("sana@greenfield.edu.pk", "Password123!"),
+            "usman" => ("usman@greenfield.edu.pk", "Password123!"),
+            "teacher" or "ayesha" => ("ayesha@greenfield.edu.pk", "Password123!"),
+            "beacon-owner" => ("owner@beacon.edu.pk", "Password123!"),
+            "beacon-coordinator" => ("coordinator@beacon.edu.pk", "Password123!"),
+            _ => ("nadia@greenfield.edu.pk", "Password123!")
+        };
+
+        // Complete invalidation of prior session and cookies
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        Response.Cookies.Delete("EduScope.Auth");
+        Response.Cookies.Delete("eduscope_jwt");
+
+        var response = await _apiClient.LoginAsync(new LoginRequest(credentials.Item1, credentials.Item2));
+        if (response == null || !response.Success || response.Data == null)
+        {
+            TempData["ErrorMessage"] = $"Failed to switch to persona '{persona}'.";
+            return Redirect("/auth/login");
+        }
+
+        var principal = await SignInUserAsync(response.Data);
+
+        // Check if ReturnUrl is valid, local, and authorized for the new persona
+        if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) && _landingPageService.IsAuthorizedForUrl(principal, returnUrl))
+        {
+            return Redirect(returnUrl);
+        }
+
+        return Redirect(_landingPageService.GetLandingPage(principal));
+    }
+
+    [HttpGet("auth/logout")]
+    [HttpPost("auth/logout")]
+    public async Task<IActionResult> Logout()
+    {
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        Response.Cookies.Delete("eduscope_jwt");
+        Response.Cookies.Delete("EduScope.Auth");
+        return Redirect("/auth/login");
+    }
+
+    [HttpGet("auth/access-denied")]
+    public IActionResult AccessDenied()
+    {
+        Response.StatusCode = StatusCodes.Status403Forbidden;
+        ViewBag.Title = "Access Denied — EduScope";
+        return View();
+    }
+
+    private async Task<ClaimsPrincipal> SignInUserAsync(LoginResponse data)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, data.User.Id.ToString()),
+            new(ClaimTypes.Name, data.User.FullName),
+            new(ClaimTypes.Email, data.User.Email),
+            new(ClaimTypes.Role, data.User.Role),
+            new("access_token", data.Token),
+            new("is_platform_admin", data.User.IsPlatformAdmin.ToString())
+        };
+
+        // Also add role claim if is_platform_admin is true
+        if (data.User.IsPlatformAdmin && !claims.Any(c => c.Type == ClaimTypes.Role && c.Value == "PlatformAdmin"))
+        {
+            claims.Add(new Claim(ClaimTypes.Role, "PlatformAdmin"));
+        }
+
+        if (data.User.TenantId.HasValue)
+            claims.Add(new Claim("tenant_id", data.User.TenantId.Value.ToString()));
+        if (!string.IsNullOrEmpty(data.User.TenantName))
+            claims.Add(new Claim("tenant_name", data.User.TenantName));
+
+        if (data.User.SchoolId.HasValue)
+            claims.Add(new Claim("school_id", data.User.SchoolId.Value.ToString()));
+        if (!string.IsNullOrEmpty(data.User.SchoolName))
+            claims.Add(new Claim("school_name", data.User.SchoolName));
+
+        if (data.User.BranchId.HasValue)
+            claims.Add(new Claim("branch_id", data.User.BranchId.Value.ToString()));
+        if (!string.IsNullOrEmpty(data.User.BranchName))
+            claims.Add(new Claim("branch_name", data.User.BranchName));
+
+        if (data.User.Permissions != null)
+        {
+            foreach (var perm in data.User.Permissions)
+            {
+                claims.Add(new Claim("permission", perm));
+                // If permission matches a system role, add as ClaimTypes.Role
+                if (!claims.Any(c => c.Type == ClaimTypes.Role && c.Value == perm))
+                {
+                    claims.Add(new Claim(ClaimTypes.Role, perm));
+                }
+            }
+        }
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
+
+        var authProperties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = data.ExpiresAtUtc,
+            IssuedUtc = DateTime.UtcNow
+        };
+
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, authProperties);
+
+        // Store JWT cookie for client-side API requests
+        Response.Cookies.Append("eduscope_jwt", data.Token, new CookieOptions
+        {
+            HttpOnly = false,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Expires = data.ExpiresAtUtc
+        });
+
+        return principal;
+    }
+}

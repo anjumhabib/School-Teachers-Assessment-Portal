@@ -1,0 +1,129 @@
+@model IReadOnlyList<EduScope.Contracts.Tasks.AssessmentInstanceDto>
+@{
+    ViewData["Title"] = "Assessment Records & Evaluations — EduScope";
+    var currentStatus = ViewBag.CurrentStatus as string ?? "all";
+}
+
+<!-- Module 04: Assessment Records -->
+<div id="view-assessments" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Evaluation Management</div>
+            <h1>Assessment Records</h1>
+            <p class="lead">View draft, submitted, returned and approved assessment instances across all assigned coordinators.</p>
+        </div>
+        <div class="actions">
+            <a href="/assignments" class="btn">
+                Work Allocation
+            </a>
+            <a href="/tasks" class="btn primary">
+                + Execution Workspace
+            </a>
+        </div>
+    </div>
+
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">📝</div>
+            <div class="k">Assessment Records</div>
+            <div class="v">@ViewBag.TotalCount</div>
+            <div class="sub">Across visible assignments</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">✅</div>
+            <div class="k">Approved Records</div>
+            <div class="v">@ViewBag.ApprovedCount</div>
+            <div class="sub">Finalized and reported</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">⏳</div>
+            <div class="k">Under Review</div>
+            <div class="v">@ViewBag.SubmittedCount</div>
+            <div class="sub">Awaiting authorization</div>
+        </div>
+    </div>
+
+    <!-- Filter Tabs -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div class="sub-nav">
+            <a href="/assessments" class="sub-nav-btn @(currentStatus == "all" ? "active" : "")">All Records (@ViewBag.TotalCount)</a>
+            <a href="/assessments?status=Draft" class="sub-nav-btn @(currentStatus == "Draft" ? "active" : "")">Draft (@ViewBag.DraftCount)</a>
+            <a href="/assessments?status=Submitted" class="sub-nav-btn @(currentStatus == "Submitted" ? "active" : "")">Under Review (@ViewBag.SubmittedCount)</a>
+            <a href="/assessments?status=Approved" class="sub-nav-btn @(currentStatus == "Approved" ? "active" : "")">Approved (@ViewBag.ApprovedCount)</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment Target</th>
+                        <th>Template</th>
+                        <th>Evaluator Coordinator</th>
+                        <th>Status</th>
+                        <th>Score</th>
+                        <th>Recorded Date</th>
+                        <th style="width:110px; text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model == null || Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="empty" style="text-align:center; padding:32px;">
+                                No assessment records found for this view.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model)
+                        {
+                            var statusClass = item.Status switch
+                            {
+                                "Approved" => "green",
+                                "Submitted" => "purple",
+                                "Returned" => "red",
+                                "Draft" => "blue",
+                                _ => "amber"
+                            };
+
+                            <tr>
+                                <td>
+                                    <div><strong>@item.TargetDisplayName</strong></div>
+                                    <div class="small subtle">
+                                        <span class="tag sm">@item.TargetType</span>
+                                        @(item.SectionName != null ? $"{item.SectionName} · " : "")@(item.SubjectName ?? "")
+                                    </div>
+                                </td>
+                                <td>
+                                    <div>@item.TemplateName</div>
+                                    <div class="small subtle">@item.TemplateCode (v@(item.TemplateVersionNumber))</div>
+                                </td>
+                                <td>@item.EvaluatorName</td>
+                                <td><span class="tag @statusClass">@item.Status</span></td>
+                                <td>
+                                    @if (item.ScorePercentage.HasValue)
+                                    {
+                                        <strong>@item.ScorePercentage.Value.ToString("F1")%</strong>
+                                    }
+                                    else
+                                    {
+                                        <span class="small subtle">—</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div>@(item.SubmittedAtUtc?.ToString("MMM dd, yyyy") ?? item.CreatedAtUtc.ToString("MMM dd, yyyy"))</div>
+                                </td>
+                                <td style="text-align:right;">
+                                    <a href="/tasks/@item.TaskOccurrenceId" class="btn sm primary">Open →</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

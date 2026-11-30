@@ -1,0 +1,118 @@
+@model EduScope.Contracts.TeacherForms.TeacherFormDto
+@{
+    ViewData["Title"] = $"Fill Form: {Model.Title} — EduScope";
+    var version = ViewBag.TemplateVersion as EduScope.Contracts.Templates.TemplateVersionDto;
+    var responsesMap = Model.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
+}
+
+<div id="view-teacher-form-fill" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">
+                <a href="/teacher-forms" style="color: var(--primary); text-decoration: none;">&larr; Teacher Forms</a>
+                &nbsp;/&nbsp; Form Entry
+            </div>
+            <h1>@Model.Title</h1>
+            <p class="lead">
+                Fill in progress milestones, curriculum declarations, and submit your academic report.
+            </p>
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="callout green" style="margin-bottom: 16px;">
+            <b>Success:</b> @TempData["SuccessMessage"]
+        </div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="callout red" style="margin-bottom: 16px;">
+            <b>Error:</b> @TempData["ErrorMessage"]
+        </div>
+    }
+
+    <!-- Form Metadata Header -->
+    <div class="card" style="margin-bottom: 20px; padding: 16px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; font-size: 13px;">
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Teacher</span>
+                <strong style="font-size: 14px;">@Model.TeacherName</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Class / Section</span>
+                <strong>@(string.IsNullOrWhiteSpace(Model.GradeName) ? "General" : Model.GradeName)</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Subject</span>
+                <strong>@(string.IsNullOrWhiteSpace(Model.SubjectName) ? "General" : Model.SubjectName)</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Reporting Period</span>
+                <strong>@(Model.ReportingPeriod ?? "Not Specified")</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Due Date</span>
+                <strong>@(Model.DueDate?.ToString("MMM dd, yyyy") ?? "No deadline")</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-muted); display: block; font-size: 11px; text-transform: uppercase; font-weight: 600;">Status</span>
+                <span class="tag blue">Draft (Editable)</span>
+            </div>
+        </div>
+    </div>
+
+    <form method="post" id="teacher-form" action="/teacher-forms/@Model.Id/draft">
+        @Html.AntiForgeryToken()
+
+        <!-- Overall Progress / Coverage Card -->
+        <div class="card" style="margin-bottom: 20px; padding: 20px;">
+            <h3 style="margin-top: 0; font-size: 16px; margin-bottom: 12px;">Syllabus Progress & General Overview</h3>
+            <div style="display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: center;">
+                <div>
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Syllabus Coverage (%)</label>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <input type="number" name="CoveragePercentage" min="0" max="100" value="@(Model.CoveragePercentage?.ToString("0") ?? "75")" class="form-control" style="width: 100px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 16px; font-weight: 700;" />
+                        <span style="font-size: 16px; font-weight: 700;">%</span>
+                    </div>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">General Notes / Teacher Comments</label>
+                    <input type="text" name="GeneralRemarks" value="@Model.Remarks" placeholder="Summary of this week's progress, challenges, or pacing..." class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Criteria Questions Card -->
+        <div class="card" style="padding: 24px; margin-bottom: 24px;">
+            <h3 style="margin-top: 0; font-size: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+                Declaration Fields & Milestone Checkpoints
+            </h3>
+
+            @if (version?.Criteria == null || version.Criteria.Count == 0)
+            {
+                <div style="padding: 24px; text-align: center; color: var(--text-muted);">
+                    No specific checklist criteria configured for this template. Use the overall progress and general notes above.
+                </div>
+            }
+            else
+            {
+                @foreach (var criterion in version.Criteria)
+                {
+                    @await Html.PartialAsync("_TeacherFormFillItem", criterion, new ViewDataDictionary(ViewData) { { "ResponsesMap", responsesMap } })
+                }
+            }
+        </div>
+
+        <!-- Action Buttons -->
+        <div style="display: flex; justify-content: flex-end; gap: 12px; padding: 16px 0;">
+            <a href="/teacher-forms" class="btn secondary">Cancel</a>
+            <button type="submit" class="btn secondary" formaction="/teacher-forms/@Model.Id/draft" style="font-weight: 600;">
+                💾 Save Draft
+            </button>
+            <button type="submit" class="btn primary" formaction="/teacher-forms/@Model.Id/submit" onclick="return confirm('Submit this completed form? Submitted forms cannot be edited.');" style="font-weight: 700;">
+                ✓ Submit Report
+            </button>
+        </div>
+    </form>
+</div>

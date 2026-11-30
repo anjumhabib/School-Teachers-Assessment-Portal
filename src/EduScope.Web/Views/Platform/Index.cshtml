@@ -1,0 +1,151 @@
+@model IReadOnlyList<EduScope.Contracts.Tenancy.OrganizationDto>
+@{
+    ViewData["Title"] = ViewBag.Title ?? "Platform Overview — EduScope SaaS Management";
+    var totalOrgs = (int)(ViewBag.TotalOrganizations ?? 0);
+    var activeOrgs = (int)(ViewBag.ActiveOrganizations ?? 0);
+    var totalSchools = (int)(ViewBag.TotalSchools ?? 0);
+    var totalBranches = (int)(ViewBag.TotalBranches ?? 0);
+    var totalPackages = (int)(ViewBag.TotalPackages ?? 0);
+    var activeSubs = (int)(ViewBag.ActiveSubscriptions ?? 0);
+
+    var recentSubs = ViewBag.RecentSubscriptions as IReadOnlyList<EduScope.Contracts.Subscriptions.SubscriptionDto> ?? new List<EduScope.Contracts.Subscriptions.SubscriptionDto>();
+}
+
+<div class="module-view">
+    <div class="module-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+        <div>
+            <h1 class="page-title" style="margin: 0; font-size: 24px; font-weight: 700;">Platform Administration Dashboard</h1>
+            <p class="text-muted" style="margin: 4px 0 0 0; color: #64748b;">Global multi-tenant system operations, organizations, and subscription provisioning.</p>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <a href="/platform/organizations" class="btn primary">
+                Manage Organizations
+            </a>
+            <a href="/platform/packages" class="btn secondary">
+                Configure Packages
+            </a>
+        </div>
+    </div>
+
+    <!-- Metrics Row -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
+        <div class="card" style="padding: 20px; background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size: 13px; color: #64748b; font-weight: 600; text-transform: uppercase;">Organizations</div>
+            <div style="font-size: 32px; font-weight: 700; color: #1e293b; margin-top: 6px;">@totalOrgs</div>
+            <div style="font-size: 12px; color: #16a34a; margin-top: 4px;">@activeOrgs active tenants</div>
+        </div>
+
+        <div class="card" style="padding: 20px; background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size: 13px; color: #64748b; font-weight: 600; text-transform: uppercase;">Schools &amp; Campuses</div>
+            <div style="font-size: 32px; font-weight: 700; color: #1e293b; margin-top: 6px;">@totalSchools / @totalBranches</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Across all registered tenants</div>
+        </div>
+
+        <div class="card" style="padding: 20px; background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size: 13px; color: #64748b; font-weight: 600; text-transform: uppercase;">Active Subscriptions</div>
+            <div style="font-size: 32px; font-weight: 700; color: #1e293b; margin-top: 6px;">@activeSubs</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Billing &amp; license status: Healthy</div>
+        </div>
+
+        <div class="card" style="padding: 20px; background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-size: 13px; color: #64748b; font-weight: 600; text-transform: uppercase;">SaaS Tier Packages</div>
+            <div style="font-size: 32px; font-weight: 700; color: #1e293b; margin-top: 6px;">@totalPackages</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;"><a href="/platform/packages" style="color: #2563eb; text-decoration: none;">View tier catalog →</a></div>
+        </div>
+    </div>
+
+    <!-- Quick Operations Grid -->
+    <div class="platform-grid">
+        <!-- Registered Organizations Card -->
+        <div class="card" style="background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="margin: 0; font-size: 16px; font-weight: 700;">Registered School Organizations</h3>
+                <a href="/platform/organizations" style="font-size: 13px; color: #2563eb; text-decoration: none;">View All (@totalOrgs) →</a>
+            </div>
+            <div class="table-wrap">
+            <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #64748b; text-transform: uppercase;">
+                        <th style="padding: 12px 18px; text-align: left;">Name</th>
+                        <th style="padding: 12px 18px; text-align: left;">Code</th>
+                        <th style="padding: 12px 18px; text-align: left;">Status</th>
+                        <th style="padding: 12px 18px; text-align: left;">Schools</th>
+                        <th style="padding: 12px 18px; text-align: right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model == null || Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" style="padding: 24px; text-align: center; color: #94a3b8;">No organizations available.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var org in Model.Take(5))
+                        {
+                            <tr style="border-bottom: 1px solid #f1f5f9;">
+                                <td style="padding: 12px 18px; font-weight: 600;">@org.Name</td>
+                                <td style="padding: 12px 18px; font-family: monospace; color: #64748b;">@org.Code</td>
+                                <td style="padding: 12px 18px;">
+                                    <span class="tag @(org.Status == "Active" ? "green" : "amber")">@org.Status</span>
+                                </td>
+                                <td style="padding: 12px 18px;">@org.SchoolCount schools / @org.BranchCount campuses</td>
+                                <td style="padding: 12px 18px; text-align: right;">
+                                    <a href="/platform/organizations/@org.Id" class="btn sm" style="text-decoration: none;">Manage</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            </div>
+        </div>
+
+        <!-- Quick Platform Actions -->
+        <div class="card" style="background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 700;">Platform Operations</h3>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <a href="/platform/organizations" class="btn secondary" style="display: flex; align-items: center; justify-content: flex-start; text-decoration: none; padding: 10px 14px; text-align: left;">
+                    <span style="font-size: 18px; margin-right: 10px;">⌂</span>
+                    <div>
+                        <strong style="display: block; font-size: 13px;">School Organizations</strong>
+                        <small style="color: #64748b; font-size: 11px;">Inspect tenants, campuses, and status</small>
+                    </div>
+                </a>
+
+                <a href="/platform/packages" class="btn secondary" style="display: flex; align-items: center; justify-content: flex-start; text-decoration: none; padding: 10px 14px; text-align: left;">
+                    <span style="font-size: 18px; margin-right: 10px;">🏷</span>
+                    <div>
+                        <strong style="display: block; font-size: 13px;">SaaS Packages &amp; Tiers</strong>
+                        <small style="color: #64748b; font-size: 11px;">Manage feature flags and quotas</small>
+                    </div>
+                </a>
+
+                <a href="/platform/subscriptions" class="btn secondary" style="display: flex; align-items: center; justify-content: flex-start; text-decoration: none; padding: 10px 14px; text-align: left;">
+                    <span style="font-size: 18px; margin-right: 10px;">💳</span>
+                    <div>
+                        <strong style="display: block; font-size: 13px;">Subscriptions &amp; Billing</strong>
+                        <small style="color: #64748b; font-size: 11px;">Provision and renew organization licenses</small>
+                    </div>
+                </a>
+
+                <a href="/audit" class="btn secondary" style="display: flex; align-items: center; justify-content: flex-start; text-decoration: none; padding: 10px 14px; text-align: left;">
+                    <span style="font-size: 18px; margin-right: 10px;">↻</span>
+                    <div>
+                        <strong style="display: block; font-size: 13px;">Audit Trail</strong>
+                        <small style="color: #64748b; font-size: 11px;">Break-glass and administrative audit records</small>
+                    </div>
+                </a>
+
+                <a href="/settings" class="btn secondary" style="display: flex; align-items: center; justify-content: flex-start; text-decoration: none; padding: 10px 14px; text-align: left;">
+                    <span style="font-size: 18px; margin-right: 10px;">⚙</span>
+                    <div>
+                        <strong style="display: block; font-size: 13px;">System Settings</strong>
+                        <small style="color: #64748b; font-size: 11px;">Environment and security policy</small>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>

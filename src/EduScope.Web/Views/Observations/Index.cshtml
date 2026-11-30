@@ -1,0 +1,52 @@
+@{
+    ViewData["Title"] = "Teacher Released Observations — EduScope";
+}
+
+<!-- Module 06: My Observations -->
+<div id="view-observations" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Feedback</div>
+            <h1>My Observations</h1>
+            <p class="lead">Approved coordinator feedback, evaluations and commendations released to the teacher.</p>
+        </div>
+    </div>
+    <div class="grid cols2">
+        <div class="card card-pad">
+            <div class="item-head">
+                <b>Lesson Plan Review</b>
+                <span class="tag green">Released</span>
+            </div>
+            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
+            <div class="stat-line">
+                <span>Assessment Score</span>
+                <strong style="color:var(--green); font-size:16px">95%</strong>
+            </div>
+            <div class="callout" style="margin:12px 0">
+                "Excellent alignment with learning goals. Activity transitions were smooth and differentiated tasks accommodated varied student abilities."
+            </div>
+            <div class="actions" style="margin-top:14px">
+                <a href="/tasks/T-1003" class="btn sm">View Details →</a>
+                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged and saved to file.')">Acknowledge</button>
+            </div>
+        </div>
+        <div class="card card-pad">
+            <div class="item-head">
+                <b>Classroom Observation</b>
+                <span class="tag green">Released</span>
+            </div>
+            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
+            <div class="stat-line">
+                <span>Assessment Score</span>
+                <strong style="color:var(--green); font-size:16px">88%</strong>
+            </div>
+            <div class="callout" style="margin:12px 0">
+                "Active student participation throughout the lesson. Recommend increasing wait time after asking higher-order analytical questions."
+            </div>
+            <div class="actions" style="margin-top:14px">
+                <a href="/tasks/T-1001" class="btn sm">View Details →</a>
+                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged and saved to file.')">Acknowledge</button>
+            </div>
+        </div>
+    </div>
+</div>

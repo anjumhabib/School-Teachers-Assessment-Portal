@@ -1,0 +1,317 @@
+@model EduScope.Contracts.Dashboard.DashboardSummaryDto
+@{
+    ViewData["Title"] = "Overview — Academic Quality Hub";
+
+    var isPrincipalOrSupervisor = Model.PrincipalMetrics != null;
+    var isCoordinator = Model.CoordinatorMetrics != null && !isPrincipalOrSupervisor;
+
+    var greetingTime = DateTime.UtcNow.Hour < 12 ? "Good morning" : (DateTime.UtcNow.Hour < 17 ? "Good afternoon" : "Good evening");
+    var displayName = string.IsNullOrEmpty(Model.UserName) || Model.UserName.Contains("@")
+        ? (User.Identity?.Name ?? "Educator")
+        : Model.UserName;
+}
+
+<!-- Module 01: Overview / Operational Dashboard -->
+<div id="view-overview" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Academic Quality Hub · @Model.SchoolName</div>
+            <h1>@greetingTime, @displayName 👋</h1>
+            <p class="lead">Here is your live assessment and monitoring snapshot for @Model.BranchName.</p>
+        </div>
+        <div class="actions">
+            @if (isPrincipalOrSupervisor)
+            {
+                <a href="/assignments" class="btn primary">+ Assign Assessment</a>
+                @if (Model.PrincipalMetrics?.PendingReviewsCount > 0)
+                {
+                    <a href="/reviews" class="btn" style="background:#fef3c7; color:#92400e; border-color:#fcd34d;">
+                        Pending Reviews (@Model.PrincipalMetrics.PendingReviewsCount)
+                    </a>
+                }
+                <a href="/reports" class="btn">View Reports</a>
+            }
+            else
+            {
+                <a href="/tasks" class="btn primary">Open My Tasks</a>
+                <a href="/calendar" class="btn">View Schedule</a>
+            }
+        </div>
+    </div>
+
+    @if (isPrincipalOrSupervisor && Model.PrincipalMetrics != null)
+    {
+        <!-- 4 KPI Metrics: Principal & Supervisory Leadership -->
+        <div class="grid cols4">
+            <a href="/reviews" class="card metric clickable" title="View all pending reviews">
+                <div class="mi">⏱️</div>
+                <div class="k">Pending Reviews</div>
+                <div class="v" id="metric-pending-reviews-count">@Model.PrincipalMetrics.PendingReviewsCount</div>
+                <div class="sub">Submitted & awaiting approval →</div>
+            </a>
+            <a href="/tasks?tab=overdue" class="card metric clickable" title="View overdue evaluations">
+                <div class="mi">⚑</div>
+                <div class="k">Overdue Assessments</div>
+                <div class="v" id="metric-overdue-count">@Model.PrincipalMetrics.OverdueTasksCount</div>
+                <div class="sub">Past scheduled due date →</div>
+            </a>
+            <a href="/reviews" class="card metric clickable" title="View submitted evaluations awaiting sign-off">
+                <div class="mi">📥</div>
+                <div class="k">Submitted for Review</div>
+                <div class="v" id="metric-submitted-count">@Model.PrincipalMetrics.SubmittedTasksCount</div>
+                <div class="sub">Awaiting supervisory sign-off →</div>
+            </a>
+            <a href="/assessments?status=Approved" class="card metric clickable" title="View approved evaluations">
+                <div class="mi">✅</div>
+                <div class="k">Approved Assessments</div>
+                <div class="v" id="metric-approved-count">@Model.PrincipalMetrics.ApprovedAssessmentsCount</div>
+                <div class="sub">Officially completed & signed off →</div>
+            </a>
+        </div>
+    }
+    else if (Model.CoordinatorMetrics != null)
+    {
+        <!-- 4 KPI Metrics: Coordinator & Evaluator Operations -->
+        <div class="grid cols4">
+            <a href="/tasks" class="card metric clickable" title="View tasks requiring action">
+                <div class="mi">📝</div>
+                <div class="k">Requires Action</div>
+                <div class="v" id="metric-action-required-count">@Model.CoordinatorMetrics.ActionRequiredCount</div>
+                <div class="sub">Scheduled, draft or returned →</div>
+            </a>
+            <a href="/tasks?tab=today" class="card metric clickable" title="View evaluations due today">
+                <div class="mi">⏱️</div>
+                <div class="k">Due Today</div>
+                <div class="v" id="metric-due-today-count">@Model.CoordinatorMetrics.DueTodayCount</div>
+                <div class="sub">Targeted for completion today →</div>
+            </a>
+            <a href="/tasks?tab=returned" class="card metric clickable" title="View evaluations returned for revision">
+                <div class="mi">⚑</div>
+                <div class="k">Returned for Revision</div>
+                <div class="v" id="metric-returned-count">@Model.CoordinatorMetrics.ReturnedCount</div>
+                <div class="sub">Needs corrective update →</div>
+            </a>
+            <a href="/assessments" class="card metric clickable" title="View completed evaluations">
+                <div class="mi">✅</div>
+                <div class="k">Completed / Submitted</div>
+                <div class="v" id="metric-completed-count">@Model.CoordinatorMetrics.CompletedCount</div>
+                <div class="sub">Submitted or approved →</div>
+            </a>
+        </div>
+    }
+    else
+    {
+        <!-- Fallback Default Metrics -->
+        <div class="grid cols4">
+            <a href="/tasks" class="card metric clickable">
+                <div class="mi">🗂️</div>
+                <div class="k">Assigned Tasks</div>
+                <div class="v" id="metric-assigned-count">0</div>
+                <div class="sub">Across visible assignments →</div>
+            </a>
+            <a href="/assessments" class="card metric clickable">
+                <div class="mi">✅</div>
+                <div class="k">Completed</div>
+                <div class="v" id="metric-completed-count">0</div>
+                <div class="sub">Submitted or reviewed →</div>
+            </a>
+            <a href="/tasks" class="card metric clickable">
+                <div class="mi">⏱️</div>
+                <div class="k">Awaiting Action</div>
+                <div class="v" id="metric-pending-count">0</div>
+                <div class="sub">Scheduled or in-progress →</div>
+            </a>
+            <a href="/tasks?tab=overdue" class="card metric clickable">
+                <div class="mi">⚑</div>
+                <div class="k">Overdue Items</div>
+                <div class="v" id="metric-overdue-count">0</div>
+                <div class="sub">Requires immediate review →</div>
+            </a>
+        </div>
+    }
+
+    <div style="height: 20px;"></div>
+
+    <div class="layout2">
+        <div class="grid">
+            <!-- Active Tasks Card -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Upcoming & Active Work</h3>
+                    <a href="/tasks" class="btn sm">View all →</a>
+                </div>
+                <div class="card-pad">
+                    @if (Model.ActiveTasks != null && Model.ActiveTasks.Count > 0)
+                    {
+                        @foreach (var task in Model.ActiveTasks)
+                        {
+                            var icon = task.TargetType.Equals("Teacher", StringComparison.OrdinalIgnoreCase) ? "👩‍🏫" :
+                                       task.TargetType.Equals("Student", StringComparison.OrdinalIgnoreCase) ? "🎓" : "📝";
+
+                            var statusTag = task.Status.Equals("Submitted", StringComparison.OrdinalIgnoreCase) ? "blue" :
+                                            task.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase) ? "green" :
+                                            task.Status.Equals("Returned", StringComparison.OrdinalIgnoreCase) ? "amber" : "blue";
+
+                            var dueLabel = task.IsDueToday ? "Due Today" :
+                                           task.IsOverdue ? "Overdue" : $"Due {task.DueDate:MMM dd}";
+
+                            <div class="task-row">
+                                <div class="task-icon">@icon</div>
+                                <div class="task-mid">
+                                    <a href="/tasks/@task.Code" class="name" style="text-decoration:none; color:inherit; font-weight:600;">@task.Title</a>
+                                    <div class="line2">@task.TargetName · @task.GradeName · @task.SubjectName · @dueLabel</div>
+                                </div>
+                                <span class="tag @statusTag">@task.Status</span>
+                                <a href="/tasks/@task.Code" class="btn sm">Open →</a>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="empty-state" style="padding: 32px 16px; text-align: center; color: #64748b;">
+                            <div style="font-size: 28px; margin-bottom: 8px;">🎉</div>
+                            <strong style="color: #334155;">No pending tasks</strong>
+                            <p style="font-size: 13px; margin: 4px 0 0; color: #94a3b8;">All assigned evaluations are currently up to date.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Quick Actions (Role-tailored) -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Quick Actions</h3>
+                </div>
+                <div class="card-pad grid cols2">
+                    @if (isPrincipalOrSupervisor)
+                    {
+                        <a href="/assignments" class="quick-action-card">
+                            <div class="qa-icon">⇄</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Assign Assessment</strong>
+                                <span class="qa-desc">Create or schedule an evaluation</span>
+                            </div>
+                        </a>
+                        <a href="/reviews" class="quick-action-card">
+                            <div class="qa-icon">✓</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Review Submissions</strong>
+                                <span class="qa-desc">Approve or return evaluations</span>
+                            </div>
+                        </a>
+                        <a href="/reports" class="quick-action-card">
+                            <div class="qa-icon">▧</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Evaluation Reports</strong>
+                                <span class="qa-desc">View analytics and export docs</span>
+                            </div>
+                        </a>
+                        <a href="/templates" class="quick-action-card">
+                            <div class="qa-icon">◫</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Assessment Templates</strong>
+                                <span class="qa-desc">Manage rubrics and criteria</span>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <a href="/tasks" class="quick-action-card">
+                            <div class="qa-icon">☑</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Continue Assessment</strong>
+                                <span class="qa-desc">Work on drafts or scheduled tasks</span>
+                            </div>
+                        </a>
+                        <a href="/tasks?tab=returned" class="quick-action-card">
+                            <div class="qa-icon">⚑</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Returned for Revision</strong>
+                                <span class="qa-desc">Review remarks and resubmit</span>
+                            </div>
+                        </a>
+                        <a href="/calendar" class="quick-action-card">
+                            <div class="qa-icon">▤</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">Evaluation Schedule</strong>
+                                <span class="qa-desc">View monthly calendar plan</span>
+                            </div>
+                        </a>
+                        <a href="/reports" class="quick-action-card">
+                            <div class="qa-icon">▧</div>
+                            <div class="qa-content">
+                                <strong class="qa-title">My Reports</strong>
+                                <span class="qa-desc">Print and view completed forms</span>
+                            </div>
+                        </a>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <!-- Institutional Monitoring Status -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Operational Context</h3>
+                    <span class="small subtle">@Model.BranchName</span>
+                </div>
+                <div class="card-pad">
+                    <div style="display: flex; flex-direction: column; gap: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9;">
+                            <span style="font-size: 13px; color: #64748b;">Institution</span>
+                            <strong style="font-size: 13px; color: #1e293b;">@Model.SchoolName</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9;">
+                            <span style="font-size: 13px; color: #64748b;">Active Campus</span>
+                            <strong style="font-size: 13px; color: #1e293b;">@Model.BranchName</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9;">
+                            <span style="font-size: 13px; color: #64748b;">Current Role</span>
+                            <span class="tag blue" style="font-size: 11px;">@Model.Role</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 13px; color: #64748b;">Evaluation Status</span>
+                            <span style="font-size: 12px; font-weight: 600; color: #10b981;">● Active & Monitoring</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Activity -->
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="section-title">Recent Activity</h3>
+                </div>
+                <div class="card-pad">
+                    @if (Model.RecentActivity != null && Model.RecentActivity.Count > 0)
+                    {
+                        @foreach (var act in Model.RecentActivity)
+                        {
+                            <div class="activity" style="margin-bottom: 14px;">
+                                <div class="dot @act.StatusBadge"></div>
+                                <div>
+                                    <strong style="font-size: 13px; color: #1e293b;">@act.ActorName — @act.ActionType</strong>
+                                    <p style="font-size: 12px; color: #64748b; margin: 2px 0 0;">
+                                        @act.Title · @act.TargetName · @act.RelativeTime
+                                        @if (act.ScorePercentage.HasValue)
+                                        {
+                                            <span style="margin-left: 6px; font-weight: 600; color: #3b82f6;">(@act.ScorePercentage.Value.ToString("0.#")%)</span>
+                                        }
+                                    </p>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="empty-state" style="padding: 32px 16px; text-align: center; color: #64748b;">
+                            <div style="font-size: 24px; margin-bottom: 6px;">📋</div>
+                            <p style="font-size: 13px; margin: 0; color: #94a3b8;">No recent assessment submissions or reviews recorded.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

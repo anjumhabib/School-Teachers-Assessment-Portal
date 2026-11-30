@@ -1,0 +1,140 @@
+@model EduScope.Contracts.Templates.TemplateCriterionDto
+@{
+    int indentPx = Model.Level * 20;
+    bool isGroup = Model.ScoringMode == EduScope.Domain.Enums.CriterionScoringMode.NoneGroup;
+}
+
+<div class="preview-criterion-block" data-criterion-id="@Model.Id" style="margin-left: @(indentPx)px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 6px; background: @(Model.Level == 0 ? "#ffffff" : "#fbfcfe");">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+        <div>
+            <span style="font-weight: 700; font-family: monospace; font-size: 13px; color: var(--primary);">@Model.Code</span>
+            <span style="font-weight: 600; font-size: 14px; margin-left: 6px;">@Model.Title</span>
+            @if (Model.IsRequired)
+            {
+                <span style="color: #ef4444; font-weight: 700;">*</span>
+            }
+        </div>
+        <div style="display: flex; gap: 6px;">
+            <span class="tag" style="font-size: 10px;">@Model.ResponseType</span>
+            @if (Model.ScoringMode != EduScope.Domain.Enums.CriterionScoringMode.NoneGroup)
+            {
+                <span class="tag blue" style="font-size: 10px;">Max @Model.MaxScore pts</span>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Description))
+    {
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">
+            @Model.Description
+        </div>
+    }
+
+    <!-- Dynamic Response Control based on ResponseType -->
+    @if (!isGroup && Model.ResponseType != EduScope.Domain.Enums.CriterionResponseType.Informational)
+    {
+        <div style="margin-bottom: 10px;">
+            @switch (Model.ResponseType)
+            {
+                case EduScope.Domain.Enums.CriterionResponseType.Rating1To5:
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        @for (int i = 1; i <= 5; i++)
+                        {
+                            <label style="display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff;">
+                                <input type="radio" name="preview_rating_@Model.Id" value="@i" class="preview-score-input" @(i == 4 ? "checked" : "") />
+                                <span style="font-weight: 700;">@i ★</span>
+                            </label>
+                        }
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.YesNo:
+                    <div style="display: flex; gap: 12px; align-items: center;">
+                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                            <input type="radio" name="preview_yesno_@Model.Id" value="1" class="preview-score-input" checked />
+                            <span class="tag green" style="padding: 4px 10px; font-weight: 700;">Yes</span>
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                            <input type="radio" name="preview_yesno_@Model.Id" value="0" class="preview-score-input" />
+                            <span class="tag red" style="padding: 4px 10px; font-weight: 700;">No</span>
+                        </label>
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.NumericMarks:
+                    <div style="display: flex; align-items: center; gap: 8px; max-width: 200px;">
+                        <input type="number" step="0.5" min="0" max="@Model.MaxScore" value="@Model.MaxScore" class="form-control preview-score-input" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 100px;" />
+                        <span style="font-size: 13px; color: var(--text-muted);">/ @Model.MaxScore pts</span>
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Percentage:
+                    <div style="display: flex; align-items: center; gap: 8px; max-width: 220px;">
+                        <input type="number" min="0" max="100" value="85" class="form-control preview-score-input" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 100px;" />
+                        <span style="font-size: 14px; font-weight: 700;">%</span>
+                    </div>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Choice:
+                    <select class="form-control preview-text-input" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; max-width: 300px;">
+                        <option value="Satisfactory">Satisfactory</option>
+                        <option value="Needs Improvement">Needs Improvement</option>
+                        <option value="Excellent">Excellent</option>
+                    </select>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.ShortText:
+                    <input type="text" class="form-control preview-text-input" placeholder="Enter brief response..." style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;" />
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.LongText:
+                case EduScope.Domain.Enums.CriterionResponseType.RemarksOnly:
+                    <textarea class="form-control preview-text-input" rows="2" placeholder="Enter qualitative observation or feedback..." style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.Date:
+                    <input type="date" class="form-control preview-text-input" value="@DateTime.UtcNow.ToString("yyyy-MM-dd")" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; width: 200px;" />
+                    break;
+
+                case EduScope.Domain.Enums.CriterionResponseType.EvidenceUpload:
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <input type="file" disabled style="font-size: 12px;" />
+                        <span style="font-size: 12px; color: var(--text-muted);">(Upload enabled in live execution)</span>
+                    </div>
+                    break;
+
+                default:
+                    <input type="text" class="form-control preview-text-input" placeholder="Enter response..." style="width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;" />
+                    break;
+            }
+        </div>
+    }
+
+    <!-- N/A Switch -->
+    @if (Model.AllowNotApplicable)
+    {
+        <div style="margin-top: 6px; padding: 6px 10px; background: #fefce8; border: 1px solid #fef08a; border-radius: 4px; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+            <label style="display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                <input type="checkbox" class="preview-na-toggle" />
+                <span style="font-weight: 600;">Mark as N/A (Not Applicable)</span>
+            </label>
+            <input type="text" class="preview-na-reason" id="na-reason-@Model.Id" placeholder="Reason for N/A (Required if N/A)..." style="display: none; padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 4px; flex: 1;" />
+        </div>
+    }
+
+    <!-- Remarks Field -->
+    @if (Model.AllowRemarks && Model.ResponseType != EduScope.Domain.Enums.CriterionResponseType.RemarksOnly)
+    {
+        <div style="margin-top: 8px;">
+            <input type="text" class="preview-remarks-input" placeholder="Add specific evaluator notes or remarks @(Model.RequireRemarks ? "(Required)" : "(Optional)")..." style="width: 100%; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #fdfdfd;" />
+        </div>
+    }
+</div>
+
+@if (Model.Children.Count > 0)
+{
+    @foreach (var child in Model.Children)
+    {
+        @await Html.PartialAsync("_PreviewCriterionItem", child)
+    }
+}

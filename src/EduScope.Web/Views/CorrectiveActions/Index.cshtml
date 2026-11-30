@@ -1,0 +1,94 @@
+@{
+    ViewData["Title"] = "Corrective Actions & Follow-ups — EduScope";
+}
+
+<!-- Module 13: Corrective Actions -->
+<div id="view-actions" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Continuous Quality Improvement</div>
+            <h1>Corrective Actions</h1>
+            <p class="lead">Track observation findings, assigned improvements, responsible teachers, deadlines and resolution audits.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="EduScope.openModal('New Corrective Action', '<div class=\'callout\'><b>Scheduled for Phase 6</b><br>Corrective action tracking, remedial plans, and resolution auditing will be activated in Phase 6 (Review &amp; Remediation).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
+                + New Corrective Action <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:10px; margin-left:4px;">Phase 6</span>
+            </button>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom:18px">
+        <div class="card metric">
+            <div class="mi">⚑</div>
+            <div class="k">Open Actions</div>
+            <div class="v">1</div>
+            <div class="sub">Requires remedial plan</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">↗</div>
+            <div class="k">In Progress</div>
+            <div class="v">1</div>
+            <div class="sub">Under active implementation</div>
+        </div>
+        <div class="card metric">
+            <div class="mi">✓</div>
+            <div class="k">Resolved</div>
+            <div class="v">1</div>
+            <div class="sub">Verified and closed</div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Action Required</th>
+                        <th>Responsible Teacher</th>
+                        <th>Action Owner</th>
+                        <th>Due Date</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="name">Improve notebook checking consistency</div>
+                            <div class="line2">CA-01 · Linked to Notebook Inspection</div>
+                        </td>
+                        <td>Hina Tariq</td>
+                        <td>Sana Fatima</td>
+                        <td>In 5 days</td>
+                        <td><span class="tag red">High</span></td>
+                        <td><span class="tag red">Open</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('CA-01: Progress note updated.')">Update</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Update lesson plan learning activities</div>
+                            <div class="line2">CA-02 · Linked to Lesson Plan Review</div>
+                        </td>
+                        <td>Bilal Ahmed</td>
+                        <td>Farah Iqbal</td>
+                        <td>In 7 days</td>
+                        <td><span class="tag amber">Medium</span></td>
+                        <td><span class="tag blue">In Progress</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('CA-02: Progress note updated.')">Update</button></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div class="name">Share best practices for student engagement</div>
+                            <div class="line2">CA-03 · Linked to Classroom Observation</div>
+                        </td>
+                        <td>Ayesha Malik</td>
+                        <td>Sana Fatima</td>
+                        <td>Yesterday</td>
+                        <td><span class="tag">Low</span></td>
+                        <td><span class="tag green">Resolved</span></td>
+                        <td><button class="btn sm" onclick="EduScope.showToast('CA-03: Resolution audit verified.')">View</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

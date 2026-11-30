@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EduScope.Api/EduScope.Api.csproj" />
+    <Project Path="src/EduScope.Application/EduScope.Application.csproj" />
+    <Project Path="src/EduScope.Contracts/EduScope.Contracts.csproj" />
+    <Project Path="src/EduScope.Domain/EduScope.Domain.csproj" />
+    <Project Path="src/EduScope.Infrastructure/EduScope.Infrastructure.csproj" />
+    <Project Path="src/EduScope.Web/EduScope.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EduScope.IntegrationTests/EduScope.IntegrationTests.csproj" />
+    <Project Path="tests/EduScope.UnitTests/EduScope.UnitTests.csproj" />
+  </Folder>
+</Solution>

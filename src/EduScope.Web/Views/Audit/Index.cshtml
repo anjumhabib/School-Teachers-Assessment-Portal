@@ -1,0 +1,59 @@
+@{
+    ViewData["Title"] = "Audit Trail & Compliance Log — EduScope";
+}
+
+<!-- Module 18: Audit Trail -->
+<div id="view-audit" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Compliance &amp; Traceability</div>
+            <h1>Audit Trail</h1>
+            <p class="lead">Immutable history of academic observations, rubric edits, approval decisions and configuration changes.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Performed By</th>
+                        <th>Action Performed</th>
+                        <th>Entity Reference</th>
+                        <th>IP / Channel</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Today, 10:25 AM</td>
+                        <td><strong>Sana Fatima</strong></td>
+                        <td>Saved classroom observation draft</td>
+                        <td><a href="/tasks/T-1001" style="font-weight:600;">T-1001 (Ayesha Malik)</a></td>
+                        <td>Web Portal · 192.168.1.45</td>
+                    </tr>
+                    <tr>
+                        <td>Yesterday, 04:12 PM</td>
+                        <td><strong>Farah Iqbal</strong></td>
+                        <td>Approved lesson plan review (Score: 82%)</td>
+                        <td><a href="/reviews" style="font-weight:600;">T-1007 (Bilal Ahmed)</a></td>
+                        <td>Web Portal · 192.168.1.18</td>
+                    </tr>
+                    <tr>
+                        <td>Nov 15, 09:30 AM</td>
+                        <td><strong>Nadia Siddiqui</strong></td>
+                        <td>Published template version 1</td>
+                        <td><a href="/templates" style="font-weight:600;">TMP-102 (Notebook Inspection)</a></td>
+                        <td>Web Portal · 192.168.1.10</td>
+                    </tr>
+                    <tr>
+                        <td>Nov 14, 02:15 PM</td>
+                        <td><strong>Zoya Aslam</strong></td>
+                        <td>Created student enrollment record</td>
+                        <td><a href="/students" style="font-weight:600;">ST-001 (Ali Raza · Grade 7-A)</a></td>
+                        <td>Web Portal · 192.168.1.22</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

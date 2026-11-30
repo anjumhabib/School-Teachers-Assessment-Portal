@@ -1,0 +1,443 @@
+@model EduScope.Web.Models.AcademicIndexViewModel
+@{
+    ViewData["Title"] = "Academic Hierarchy & Configuration — EduScope";
+}
+
+<div id="view-academic" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Institutional Configuration</div>
+            <h1>Academic Structure &amp; Hierarchy</h1>
+            <p class="lead">Manage academic sessions, grades, classes, sections, subjects and teacher allocations across campus branches.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="document.getElementById('modal-add-section').showModal()">+ Add Section</button>
+            <button class="btn" onclick="document.getElementById('modal-add-grade').showModal()">+ Add Grade</button>
+            <button class="btn" onclick="document.getElementById('modal-add-subject').showModal()">+ Add Subject</button>
+            <button class="btn" onclick="document.getElementById('modal-add-session').showModal()">+ New Session</button>
+            <button class="btn soft" onclick="document.getElementById('modal-add-mapping').showModal()">+ Assign Offering</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--green); margin-bottom:18px; background:#eef9f5; color:#0e5845;">
+            <strong>Success:</strong> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="callout" style="border-left:4px solid var(--red); margin-bottom:18px; background:#fdf2f2; color:#842029;">
+            <strong>Error:</strong> @Model.ErrorMessage
+        </div>
+    }
+
+    <!-- Structure Summary Metrics -->
+    <div class="grid cols4" style="margin-bottom:20px;">
+        <div class="card metric">
+            <div class="k">Current Academic Session</div>
+            <div class="v" style="font-size:20px;">@Model.Summary.CurrentSessionName</div>
+            <div class="subtle small">@Model.Summary.TotalSessions Total Sessions</div>
+        </div>
+        <div class="card metric">
+            <div class="k">Total Grades / Levels</div>
+            <div class="v">@Model.Summary.TotalGrades</div>
+            <div class="subtle small">Active academic stages</div>
+        </div>
+        <div class="card metric">
+            <div class="k">Active Class Sections</div>
+            <div class="v">@Model.Summary.TotalSections</div>
+            <div class="subtle small">Classrooms &amp; cohorts</div>
+        </div>
+        <div class="card metric">
+            <div class="k">Subjects &amp; Offerings</div>
+            <div class="v">@Model.Summary.TotalOfferings</div>
+            <div class="subtle small">@Model.Summary.TotalSubjects Subject Masters</div>
+        </div>
+    </div>
+
+    <!-- Academic Setup Tabs -->
+    <div class="tabs" style="margin-bottom:18px;">
+        <a href="/academic?tab=sections" class="tab @(Model.ActiveTab == "sections" || Model.ActiveTab == "classes" ? "active" : "")">Classes &amp; Sections (@Model.Sections.Count)</a>
+        <a href="/academic?tab=subjects" class="tab @(Model.ActiveTab == "subjects" ? "active" : "")">Subjects (@Model.Subjects.Count)</a>
+        <a href="/academic?tab=sessions" class="tab @(Model.ActiveTab == "sessions" ? "active" : "")">Academic Sessions (@Model.Sessions.Count)</a>
+        <a href="/academic?tab=mappings" class="tab @(Model.ActiveTab == "mappings" ? "active" : "")">Teacher Offerings (@Model.Mappings.Count)</a>
+    </div>
+
+    @if (Model.ActiveTab == "sections" || Model.ActiveTab == "classes")
+    {
+        <!-- Tab 1: Classes & Sections -->
+        <div class="grid cols3">
+            @if (!Model.Sections.Any())
+            {
+                <div class="card card-pad" style="grid-column: 1 / -1; text-align:center; padding:35px;">
+                    <div style="font-size:32px; margin-bottom:8px;">🏫</div>
+                    <h3>No class sections configured</h3>
+                    <p class="subtle">Add a Grade and Section using the buttons above to begin configuring your school.</p>
+                </div>
+            }
+            @foreach (var sec in Model.Sections)
+            {
+                var pct = sec.Capacity > 0 ? (int)Math.Round((double)sec.EnrolledStudentsCount / sec.Capacity * 100) : 0;
+                var colorClass = pct > 90 ? "var(--red)" : (pct > 70 ? "var(--amber)" : "var(--green)");
+
+                <div class="card card-pad">
+                    <div class="item-head">
+                        <b>@sec.FullName</b>
+                        <span class="tag green">Active</span>
+                    </div>
+                    <p class="subtle small" style="margin:6px 0;">Class Teacher: @(string.IsNullOrEmpty(sec.ClassTeacherName) ? "Unassigned" : sec.ClassTeacherName)</p>
+                    @if (!string.IsNullOrEmpty(sec.RoomNumber))
+                    {
+                        <p class="subtle small" style="margin:2px 0;">Room: @sec.RoomNumber</p>
+                    }
+                    <div style="margin-top:12px;">
+                        <div class="stat-line">
+                            <span>Enrollment: <strong>@sec.EnrolledStudentsCount</strong> / @sec.Capacity</span>
+                            <span style="font-weight:700; color:@colorClass">@pct%</span>
+                        </div>
+                        <div style="background:#e9edf4; border-radius:6px; height:8px; width:100%; overflow:hidden; margin-top:5px;">
+                            <div style="background:@colorClass; width:@Math.Min(100, pct)%; height:100%;"></div>
+                        </div>
+                    </div>
+                    <div style="margin-top:14px; display:flex; gap:8px;">
+                        <a href="/students?sectionId=@sec.Id" class="btn sm soft" style="flex:1;">View Students</a>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else if (Model.ActiveTab == "subjects")
+    {
+        <!-- Tab 2: Subjects -->
+        <div class="grid cols3">
+            @if (!Model.Subjects.Any())
+            {
+                <div class="card card-pad" style="grid-column: 1 / -1; text-align:center; padding:35px;">
+                    <div style="font-size:32px; margin-bottom:8px;">📚</div>
+                    <h3>No subjects added yet</h3>
+                    <p class="subtle">Click "+ Add Subject" to register subjects into your curriculum.</p>
+                </div>
+            }
+            @foreach (var sub in Model.Subjects)
+            {
+                <div class="card card-pad">
+                    <div class="item-head">
+                        <b>📖 @sub.Name</b>
+                        <span class="tag blue">@sub.Code</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(sub.Department))
+                    {
+                        <p class="subtle small" style="margin-top:6px;">Department: @sub.Department</p>
+                    }
+                    <p class="subtle small" style="margin-top:4px;">@(string.IsNullOrEmpty(sub.Description) ? "Core academic course" : sub.Description)</p>
+                </div>
+            }
+        </div>
+    }
+    else if (Model.ActiveTab == "sessions")
+    {
+        <!-- Tab 3: Academic Sessions -->
+        <div class="card">
+            <div class="table-wrap">
+                <table class="tbl">
+                    <thead>
+                        <tr>
+                            <th>Session Name &amp; Code</th>
+                            <th>Duration</th>
+                            <th>Terms</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in Model.Sessions)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@s.Name</strong>
+                                    @if (!string.IsNullOrEmpty(s.Code))
+                                    {
+                                        <span class="tag" style="margin-left:6px;">@s.Code</span>
+                                    }
+                                </td>
+                                <td>@s.StartDate.ToString("MMM yyyy") — @s.EndDate.ToString("MMM yyyy")</td>
+                                <td>@(s.TermsCount > 0 ? $"{s.TermsCount} Terms" : "Standard")</td>
+                                <td>
+                                    @if (s.IsCurrent)
+                                    {
+                                        <span class="tag green">Current Session</span>
+                                    }
+                                    else if (s.IsClosed)
+                                    {
+                                        <span class="tag">Closed</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag blue">Upcoming / Inactive</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!s.IsCurrent)
+                                    {
+                                        <form method="post" action="/academic/sessions/set-current" style="display:inline;">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@s.Id" />
+                                            <button type="submit" class="btn sm">Make Current</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="subtle small">Active Default</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else if (Model.ActiveTab == "mappings")
+    {
+        <!-- Tab 4: Teacher Mappings -->
+        <div class="card">
+            <div class="table-wrap">
+                <table class="tbl">
+                    <thead>
+                        <tr>
+                            <th>Teacher</th>
+                            <th>Academic Session</th>
+                            <th>Class &amp; Section</th>
+                            <th>Subject Offering</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!Model.Mappings.Any())
+                        {
+                            <tr>
+                                <td colspan="5" style="text-align:center; padding:24px;" class="subtle">
+                                    No teacher-subject offerings allocated yet. Click "+ Assign Offering" to link teachers to subjects.
+                                </td>
+                            </tr>
+                        }
+                        @foreach (var m in Model.Mappings)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@m.TeacherName</strong>
+                                    <div class="line2">@m.TeacherEmail</div>
+                                </td>
+                                <td>@m.SessionName</td>
+                                <td><span class="tag blue">@m.SectionFullName</span></td>
+                                <td><strong>@m.SubjectName</strong> (@m.SubjectCode)</td>
+                                <td>
+                                    <form method="post" action="/academic/offerings/delete" style="display:inline;" onsubmit="return confirm('Remove this offering assignment?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@m.Id" />
+                                        <button type="submit" class="btn sm danger">Remove</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Modal 1: Add Academic Session -->
+<dialog id="modal-add-session" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:480px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/academic/sessions">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Create Academic Session</h3>
+        <p class="subtle small">Define academic year (e.g., 2026–2027) with start and end dates.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Session Name *</label>
+                <input class="input" name="Name" placeholder="e.g. 2026–2027" required style="width:100%;" />
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Session Code</label>
+                <input class="input" name="Code" placeholder="e.g. SESS-2627" style="width:100%;" />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Start Date *</label>
+                    <input class="input" type="date" name="StartDate" value="@DateTime.UtcNow.ToString("yyyy-08-01")" required style="width:100%;" />
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">End Date *</label>
+                    <input class="input" type="date" name="EndDate" value="@DateTime.UtcNow.AddYears(1).ToString("yyyy-06-30")" required style="width:100%;" />
+                </div>
+            </div>
+            <div>
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                    <input type="checkbox" name="IsCurrent" value="true" id="chk-is-current" />
+                    <span>Set as Current Active Session</span>
+                </label>
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-session').close()">Cancel</button>
+            <button type="submit" class="btn primary">Create Session</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 2: Add Grade Class -->
+<dialog id="modal-add-grade" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:440px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/academic/grades">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Add Grade / Level</h3>
+        <p class="subtle small">Define grade level (e.g. Grade 7, Grade 8, Grade 9).</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Grade Name *</label>
+                <input class="input" name="Name" placeholder="e.g. Grade 9" required style="width:100%;" />
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Academic Stage</label>
+                <select class="select" name="Stage" style="width:100%;">
+                    <option value="Primary">Primary</option>
+                    <option value="Middle" selected>Middle</option>
+                    <option value="Secondary">Secondary</option>
+                    <option value="Higher Secondary">Higher Secondary</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Display Order</label>
+                <input class="input" type="number" name="DisplayOrder" value="4" style="width:100%;" />
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-grade').close()">Cancel</button>
+            <button type="submit" class="btn primary">Add Grade</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 3: Add Section -->
+<dialog id="modal-add-section" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:460px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/academic/sections">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Add Class Section</h3>
+        <p class="subtle small">Create a new section under a grade level.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Grade Level *</label>
+                <select class="select" name="GradeClassId" required style="width:100%;">
+                    @foreach (var g in Model.Grades)
+                    {
+                        <option value="@g.Id">@g.Name (@g.Stage)</option>
+                    }
+                </select>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Section Name *</label>
+                    <input class="input" name="SectionName" placeholder="e.g. C" required style="width:100%;" />
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Student Capacity</label>
+                    <input class="input" type="number" name="Capacity" value="40" style="width:100%;" />
+                </div>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Room Number</label>
+                <input class="input" name="RoomNumber" placeholder="e.g. Room 204" style="width:100%;" />
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-section').close()">Cancel</button>
+            <button type="submit" class="btn primary">Create Section</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 4: Add Subject Master -->
+<dialog id="modal-add-subject" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:460px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/academic/subjects">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Add Subject Master</h3>
+        <p class="subtle small">Register a curriculum subject.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div style="display:grid; grid-template-columns:1fr 2fr; gap:10px;">
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Code *</label>
+                    <input class="input" name="Code" placeholder="e.g. PHY" required style="width:100%;" />
+                </div>
+                <div>
+                    <label style="font-weight:600; display:block; margin-bottom:4px;">Subject Name *</label>
+                    <input class="input" name="Name" placeholder="e.g. Physics" required style="width:100%;" />
+                </div>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Department</label>
+                <input class="input" name="Department" placeholder="e.g. Sciences" style="width:100%;" />
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Description</label>
+                <input class="input" name="Description" placeholder="e.g. Physics syllabus for Secondary" style="width:100%;" />
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-subject').close()">Cancel</button>
+            <button type="submit" class="btn primary">Save Subject</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 5: Assign Teacher Offering -->
+<dialog id="modal-add-mapping" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:480px; width:100%; box-shadow:var(--shadow);">
+    <form method="post" action="/academic/offerings">
+        @Html.AntiForgeryToken()
+        <h3 style="margin-top:0;">Assign Teacher Subject Offering</h3>
+        <p class="subtle small">Map a teacher to a class section and subject.</p>
+        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Academic Session *</label>
+                <select class="select" name="AcademicSessionId" required style="width:100%;">
+                    @foreach (var s in Model.Sessions)
+                    {
+                        <option value="@s.Id" selected="@(s.IsCurrent ? "selected" : null)">@s.Name @(s.IsCurrent ? "(Current)" : "")</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Class &amp; Section *</label>
+                <select class="select" name="ClassSectionId" required style="width:100%;">
+                    @foreach (var sec in Model.Sections)
+                    {
+                        <option value="@sec.Id">@sec.FullName</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Subject *</label>
+                <select class="select" name="SubjectId" required style="width:100%;">
+                    @foreach (var sub in Model.Subjects)
+                    {
+                        <option value="@sub.Id">@sub.Name (@sub.Code)</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label style="font-weight:600; display:block; margin-bottom:4px;">Teacher (User Account) *</label>
+                <select class="select" name="TeacherUserId" required style="width:100%;">
+                    @* If mappings have known teachers, or seed teacher IDs *@
+                    @foreach (var m in Model.Mappings.GroupBy(x => x.TeacherUserId).Select(g => g.First()))
+                    {
+                        <option value="@m.TeacherUserId">@m.TeacherName (@m.TeacherEmail)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn" onclick="document.getElementById('modal-add-mapping').close()">Cancel</button>
+            <button type="submit" class="btn primary">Assign Offering</button>
+        </div>
+    </form>
+</dialog>

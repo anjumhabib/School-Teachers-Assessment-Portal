@@ -1,0 +1,51 @@
+@{
+    ViewData["Title"] = "Notifications & Alerts — EduScope";
+}
+
+<!-- Module 16: Notifications -->
+<div id="view-notifications" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Communication Center</div>
+            <h1>Notifications &amp; Alerts</h1>
+            <p class="lead">System alerts, submission approvals, scheduled observation reminders and corrective action deadlines.</p>
+        </div>
+        <div class="actions">
+            <button class="btn" onclick="EduScope.showToast('All notifications marked as read.')">Mark All Read</button>
+        </div>
+    </div>
+    <div class="card card-pad">
+        <div class="task-row">
+            <div class="task-icon">✓</div>
+            <div class="task-mid">
+                <div class="name">Assessment Awaiting Supervisory Review <span class="tag blue">New</span></div>
+                <div class="line2">Bilal Ahmed — Lesson Plan Review submitted by Sana Fatima · Today, 10:20 AM</div>
+            </div>
+            <a href="/reviews" class="btn sm primary">Review →</a>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">⏱</div>
+            <div class="task-mid">
+                <div class="name">Notebook Inspection Due Tomorrow <span class="tag blue">New</span></div>
+                <div class="line2">Grade 7-A English — Student: Ali Raza · Assigned to Sana Fatima</div>
+            </div>
+            <a href="/tasks/T-1002" class="btn sm">Open Task →</a>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">⚑</div>
+            <div class="task-mid">
+                <div class="name">Corrective Action Assigned</div>
+                <div class="line2">Improve notebook checking consistency assigned to Hina Tariq · Yesterday</div>
+            </div>
+            <a href="/corrective-actions" class="btn sm">View Action →</a>
+        </div>
+        <div class="task-row">
+            <div class="task-icon">♧</div>
+            <div class="task-mid">
+                <div class="name">Classroom Observation Approved</div>
+                <div class="line2">Ayesha Malik — Classroom Observation authorized by Nadia Siddiqui · 2 days ago</div>
+            </div>
+            <a href="/observations" class="btn sm">View Feedback →</a>
+        </div>
+    </div>
+</div>

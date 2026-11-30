@@ -1,0 +1,64 @@
+## Visual Studio / IDE
+.vs/
+*.user
+*.userosscache
+*.sln.docstates
+*.suo
+*.userprefs
+*.slnLaunch.user
+.vscode/
+*.code-workspace
+
+## Build Results & Compilations
+[Bb]in/
+[Oo]bj/
+/dist/
+[Ll]og/
+[Ll]ogs/
+*.log
+
+## Node.js & Frontend Tooling
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+
+## Test & Automation Artifacts
+screenshots/
+**/screenshots/
+test-results/
+coverage/
+TestResults/
+
+## Large Archives & Legacy Prototype Zips
+*.zip
+*.tar.gz
+*.7z
+*.rar
+
+## Database & Local Storage Files
+*.bak
+*.mdf
+*.ldf
+*.sdf
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+## OS & Scratch
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+scratch/
+.gemini/
+* (1).*
+*(1).*
+
+## User Secrets & Local Environment Overrides
+*.local.json
+appsettings.*.local.json

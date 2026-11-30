@@ -1,0 +1,348 @@
+@model IReadOnlyList<EduScope.Contracts.Templates.AssessmentTemplateDto>
+@{
+    ViewData["Title"] = "Assessment Template Builder & Rubrics — EduScope";
+    var selectedType = ViewBag.SelectedType as string;
+    var totalTemplates = Model.Count;
+    var assessmentCount = Model.Count(t => t.TemplateType == EduScope.Domain.Enums.TemplateType.Assessment);
+    var formCount = Model.Count(t => t.TemplateType == EduScope.Domain.Enums.TemplateType.TeacherForm);
+    var publishedCount = Model.Count(t => t.CurrentPublishedVersionId.HasValue);
+}
+
+<div id="view-templates" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Rubric Design & Dynamic Forms</div>
+            <h1>Assessment Template Builder</h1>
+            <p class="lead">Design unlimited hierarchical criteria trees, configure hybrid scoring rules, and publish immutable versioned rubrics.</p>
+        </div>
+        <div class="actions">
+            <button class="btn primary" onclick="document.getElementById('modal-new-template').style.display = 'flex';">
+                + New Template
+            </button>
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="callout green" style="margin-bottom: 16px;">
+            <b>Success:</b> @TempData["SuccessMessage"]
+        </div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="callout red" style="margin-bottom: 16px;">
+            <b>Error:</b> @TempData["ErrorMessage"]
+        </div>
+    }
+
+    <!-- Metric Stat Badges -->
+    <div class="metrics-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px;">
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Total Templates</div>
+            <div style="font-size: 28px; font-weight: 800; color: var(--text); margin-top: 4px;">@totalTemplates</div>
+        </div>
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Assessment Rubrics</div>
+            <div style="font-size: 28px; font-weight: 800; color: var(--primary); margin-top: 4px;">@assessmentCount</div>
+        </div>
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Teacher Data Forms</div>
+            <div style="font-size: 28px; font-weight: 800; color: #10b981; margin-top: 4px;">@formCount</div>
+        </div>
+        <div class="card" style="padding: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Published Versions</div>
+            <div style="font-size: 28px; font-weight: 800; color: #6366f1; margin-top: 4px;">@publishedCount</div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div style="display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+        <a href="/templates" class="btn sm @(string.IsNullOrEmpty(selectedType) ? "primary" : "secondary")">All Templates (@totalTemplates)</a>
+        <a href="/templates?type=Assessment" class="btn sm @(selectedType == "Assessment" ? "primary" : "secondary")">Evaluations & Observations (@assessmentCount)</a>
+        <a href="/templates?type=TeacherForm" class="btn sm @(selectedType == "TeacherForm" ? "primary" : "secondary")">Teacher Data Forms (@formCount)</a>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Template Name</th>
+                        <th>Category</th>
+                        <th>Target</th>
+                        <th>Type</th>
+                        <th>Version</th>
+                        <th>Status</th>
+                        <th>Criteria</th>
+                        <th style="text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" style="text-align: center; padding: 32px; color: var(--text-muted);">
+                                No templates found in this scope. Click <strong>+ New Template</strong> to design your first rubric.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var t in Model)
+                        {
+                            <tr>
+                                <td><strong>@t.Code</strong></td>
+                                <td>
+                                    <div style="font-weight: 600;">@t.Name</div>
+                                    @if (!string.IsNullOrWhiteSpace(t.Description))
+                                    {
+                                        <div style="font-size: 12px; color: var(--text-muted);">@t.Description</div>
+                                    }
+                                </td>
+                                <td><span class="tag">@t.Category</span></td>
+                                <td>@t.TargetType</td>
+                                <td>
+                                    @if (t.TemplateType == EduScope.Domain.Enums.TemplateType.TeacherForm)
+                                    {
+                                        <span class="tag green">Teacher Form</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag blue">Assessment</span>
+                                    }
+                                </td>
+                                <td><strong>v@t.LatestVersionNumber</strong></td>
+                                <td>
+                                    @if (!t.IsActive)
+                                    {
+                                        <span class="tag" style="background:#fee2e2; color:#991b1b; font-weight:700;">Archived</span>
+                                    }
+                                    else if (t.CurrentPublishedVersionId.HasValue)
+                                    {
+                                        <span class="tag green">Published</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag" style="background:#fef3c7; color:#92400e;">Draft</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span style="font-weight: 700;">@t.CriteriaCount</span> criteria
+                                </td>
+                                <td style="text-align: right; white-space: nowrap;">
+                                    <button type="button" class="btn sm secondary"
+                                            data-id="@t.Id"
+                                            data-name="@t.Name"
+                                            data-code="@t.Code"
+                                            data-category="@t.Category"
+                                            data-target="@t.TargetType"
+                                            data-type="@t.TemplateType"
+                                            data-desc="@t.Description"
+                                            data-active="@t.IsActive.ToString().ToLowerInvariant()"
+                                            onclick="openEditTemplateModal(this)"
+                                            style="margin-right: 4px;">
+                                        Edit
+                                    </button>
+                                    <a href="/templates/@t.Id/builder" class="btn sm primary" style="text-decoration: none;">
+                                        Builder & Criteria
+                                    </a>
+                                    <a href="/templates/@t.Id/preview" class="btn sm secondary" style="text-decoration: none; margin-left: 4px;">
+                                        Preview
+                                    </a>
+                                    @if (t.IsActive)
+                                    {
+                                        <button type="button" class="btn sm"
+                                                data-id="@t.Id"
+                                                data-name="@t.Name"
+                                                onclick="openArchiveTemplateModal(this)"
+                                                style="margin-left: 4px; background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5;">
+                                            Archive
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag sm" style="background:#f3f4f6; color:#9ca3af; margin-left: 4px;">Archived</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: New Template -->
+<div id="modal-new-template" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 540px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin: 0; font-size: 18px;">Create New Template</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-new-template').style.display = 'none';">✕</button>
+        </div>
+        <form method="post" action="/templates/create">
+            @Html.AntiForgeryToken()
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Template Name *</label>
+                <input type="text" name="Name" class="form-control" placeholder="e.g. Teacher Classroom Observation" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Code *</label>
+                    <input type="text" name="Code" class="form-control" placeholder="e.g. TMP-OBS-01" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Category *</label>
+                    <input type="text" name="Category" class="form-control" value="Teaching & Learning" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Evaluation Target *</label>
+                    <select name="TargetType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Teacher">Teacher</option>
+                        <option value="Student">Student</option>
+                        <option value="Class">Class</option>
+                        <option value="ClassSubject">Class Subject</option>
+                        <option value="Activity">Activity</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Template Purpose *</label>
+                    <select name="TemplateType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Assessment">Assessment (Performance Evaluation)</option>
+                        <option value="TeacherForm">Teacher Form (Data Collection / Progress)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Description / Instructions</label>
+                <textarea name="Description" class="form-control" rows="3" placeholder="Purpose of this rubric or guidelines for evaluators..." style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-new-template').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Create & Open Builder</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Edit Template -->
+<div id="modal-edit-template" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 540px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin: 0; font-size: 18px;">Edit Assessment Template</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-edit-template').style.display = 'none';">✕</button>
+        </div>
+        <form id="form-edit-template" method="post" action="">
+            @Html.AntiForgeryToken()
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Template Name *</label>
+                <input type="text" id="edit-template-name" name="Name" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Code</label>
+                    <input type="text" id="edit-template-code" class="form-control" disabled style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: #f3f4f6;" />
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Category *</label>
+                    <input type="text" id="edit-template-category" name="Category" class="form-control" required style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Evaluation Target *</label>
+                    <select id="edit-template-target" name="TargetType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Teacher">Teacher</option>
+                        <option value="Student">Student</option>
+                        <option value="Class">Class</option>
+                        <option value="ClassSubject">Class Subject</option>
+                        <option value="Activity">Activity</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Template Purpose *</label>
+                    <select id="edit-template-type" name="TemplateType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="Assessment">Assessment (Performance Evaluation)</option>
+                        <option value="TeacherForm">Teacher Form (Data Collection / Progress)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Description / Instructions</label>
+                <textarea id="edit-template-desc" name="Description" class="form-control" rows="3" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;"></textarea>
+            </div>
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                    <input type="hidden" name="IsActive" value="false" />
+                    <input type="checkbox" id="edit-template-active" name="IsActive" value="true" />
+                    <span style="font-weight: 600;">Active</span>
+                </label>
+                <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; margin-left: 24px;">
+                    Uncheck to deactivate template and prevent new assignments while preserving historical records.
+                </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-edit-template').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Archive Template -->
+<div id="modal-archive-template" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="modal-card" style="background: var(--surface, #fff); border-radius: 8px; width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="margin: 0; font-size: 18px; color: #b91c1c;">Archive Assessment Template</h2>
+            <button type="button" class="btn sm" onclick="document.getElementById('modal-archive-template').style.display = 'none';">✕</button>
+        </div>
+        <p style="font-size: 14px; margin-bottom: 16px;">
+            Are you sure you want to archive template <strong id="archive-template-name"></strong>?
+        </p>
+        <div class="callout" style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px; margin-bottom: 20px; font-size: 12px; color: #991b1b;">
+            <strong>Non-Destructive Archival:</strong> This template will be deactivated and hidden from new evaluation and teacher form assignments. All historical versions, criteria, and submitted forms will remain safely preserved and viewable.
+        </div>
+        <form id="form-archive-template" method="post" action="">
+            @Html.AntiForgeryToken()
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn secondary" onclick="document.getElementById('modal-archive-template').style.display = 'none';">Cancel</button>
+                <button type="submit" class="btn" style="background: #dc2626; color: #fff; border: 0; padding: 6px 16px; border-radius: 4px; font-weight: 600;">Confirm Archive</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function openEditTemplateModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const name = btn.getAttribute('data-name');
+        const code = btn.getAttribute('data-code');
+        const category = btn.getAttribute('data-category');
+        const target = btn.getAttribute('data-target');
+        const type = btn.getAttribute('data-type');
+        const desc = btn.getAttribute('data-desc');
+        const active = btn.getAttribute('data-active') === 'true';
+
+        document.getElementById('form-edit-template').action = `/templates/${id}/update`;
+        document.getElementById('edit-template-name').value = name || '';
+        document.getElementById('edit-template-code').value = code || '';
+        document.getElementById('edit-template-category').value = category || '';
+        document.getElementById('edit-template-target').value = target || 'Teacher';
+        document.getElementById('edit-template-type').value = type || 'Assessment';
+        document.getElementById('edit-template-desc').value = desc || '';
+        document.getElementById('edit-template-active').checked = active;
+
+        document.getElementById('modal-edit-template').style.display = 'flex';
+    }
+
+    function openArchiveTemplateModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const name = btn.getAttribute('data-name');
+        document.getElementById('form-archive-template').action = `/templates/${id}/archive`;
+        document.getElementById('archive-template-name').textContent = name || 'this template';
+        document.getElementById('modal-archive-template').style.display = 'flex';
+    }
+</script>

@@ -1,0 +1,40 @@
+@{
+    ViewData["Title"] = "Reports & Official Documents — EduScope";
+}
+
+<!-- Module 14: Reports & Documents -->
+<div id="view-reports" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Institutional Reporting</div>
+            <h1>Reports &amp; Documents</h1>
+            <p class="lead">Official monitoring reports, teacher appraisals, and exportable data archives.</p>
+        </div>
+    </div>
+    <div class="grid cols3" style="margin-bottom: 20px;">
+        <div class="card card-pad">
+            <h3>Weekly Coordinator Report</h3>
+            <p class="subtle small">Summary of inspections and compliance metrics for the current week.</p>
+            <button class="btn sm primary" onclick="EduScope.openModal('DOCX Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>Server-side OpenXML DOCX template generation is scheduled for Phase 7 (Reporting &amp; Export Engine).<br><br><i>Tip: Use Export PDF / Print for current document view.</i></div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
+                Export DOCX <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:9px;">Phase 7</span>
+            </button>
+            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+        </div>
+        <div class="card card-pad">
+            <h3>Teacher Quality Appraisal</h3>
+            <p class="subtle small">Classroom observation scores across teaching methods and student engagement.</p>
+            <button class="btn sm primary" onclick="EduScope.openModal('DOCX Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>Teacher Appraisal OpenXML report generation is scheduled for Phase 7 (Reporting &amp; Export Engine).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
+                Export DOCX <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:9px;">Phase 7</span>
+            </button>
+            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+        </div>
+        <div class="card card-pad">
+            <h3>Student Notebook Audit</h3>
+            <p class="subtle small">Class-wide student notebook completion and teacher checking audit.</p>
+            <button class="btn sm" onclick="EduScope.openModal('CSV Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>CSV / Excel batch export will be activated in Phase 7 (Reporting &amp; Export Engine).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
+                Export CSV <span class="tag" style="background:#e2ebf8; color:#355487; font-size:9px;">Phase 7</span>
+            </button>
+            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+        </div>
+    </div>
+</div>

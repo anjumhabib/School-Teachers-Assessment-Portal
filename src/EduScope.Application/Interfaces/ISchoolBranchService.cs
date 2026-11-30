@@ -1,0 +1,18 @@
+using EduScope.Contracts.Tenancy;
+
+namespace EduScope.Application.Interfaces;
+
+public interface ISchoolBranchService
+{
+    Task<IReadOnlyList<SchoolDto>> GetSchoolsAsync(Guid? tenantId = null, CancellationToken cancellationToken = default);
+    Task<SchoolDto?> GetSchoolByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<SchoolDto> CreateSchoolAsync(CreateSchoolRequest request, CancellationToken cancellationToken = default);
+    Task<SchoolDto?> UpdateSchoolAsync(Guid id, UpdateSchoolRequest request, CancellationToken cancellationToken = default);
+    Task<bool> DeleteSchoolAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default);
+    Task<BranchDto?> GetBranchByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<BranchDto> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default);
+    Task<BranchDto?> UpdateBranchAsync(Guid id, UpdateBranchRequest request, CancellationToken cancellationToken = default);
+    Task<bool> DeleteBranchAsync(Guid id, CancellationToken cancellationToken = default);
+}

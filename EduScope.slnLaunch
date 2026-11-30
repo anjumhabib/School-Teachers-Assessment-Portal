@@ -1,0 +1,17 @@
+[
+  {
+    "Name": "EduScope - API + Web",
+    "Projects": [
+      {
+        "Path": "src\\EduScope.Api\\EduScope.Api.csproj",
+        "Action": "Start",
+        "DebugTarget": "https"
+      },
+      {
+        "Path": "src\\EduScope.Web\\EduScope.Web.csproj",
+        "Action": "Start",
+        "DebugTarget": "https"
+      }
+    ]
+  }
+]
