@@ -256,6 +256,23 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<ApiResponse<SchoolDto>?> UpdateSchoolApprovalPolicyAsync(Guid schoolId, string approvalMode, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync(
+                $"/api/v1/schools/{schoolId}/approval-policy",
+                new UpdateSchoolApprovalPolicyRequest(approvalMode),
+                cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update approval policy for school '{SchoolId}'", schoolId);
+            return ApiResponse<SchoolDto>.Fail(ex.Message);
+        }
+    }
+
     public async Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default)
     {
         try

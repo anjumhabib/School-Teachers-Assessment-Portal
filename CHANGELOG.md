@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 6.1 - TSK-601] - 2026-12-04 (Implemented — Awaiting Migration Authorization & Manual Acceptance)
+
+### Review & Multi-Tier Approval Workflow
+- **Domain & Schema (`DomainEnums.cs`, `TenancyEntities.cs`, `AssessmentEntities.cs`, `EduScopeDbContext.cs`, `20261203190722_Phase6MultiTierApproval`)**:
+  - Added `ApprovalMode` (`SingleTier` default, `TwoTier` optional) on `School`.
+  - Added `ApprovalPolicySnapshot`, `RequiredApprovalTiers`, and `CurrentApprovalTier` on `AssessmentInstance`.
+  - Added append-only `AssessmentApprovalHistory` entity and `AssessmentApprovalHistories` table.
+- **Services & API (`SchoolBranchService.cs`, `AssessmentExecutionService.cs`, `AssessmentReviewService.cs`, `DashboardService.cs`, `SchoolsController.cs`)**:
+  - Added `PUT /api/v1/schools/{id}/approval-policy` and wired `/settings` UI.
+  - Captured approval policy snapshot on initial submission; preserved snapshot across returns while restarting Two-Tier sequence at Tier 1 on resubmission.
+  - Enforced Two-Tier workflow (Tier 1: `SeniorCoordinator`/`HOD` advances to `UnderReview` Tier 2; Tier 2: `Principal`/`AcademicHead` finalizes to `Approved`), tier-skipping denial (`403`), concurrency protection, and independent per-student batch progression.
+- **Review Queue & Drawer (`Reviews/Index.cshtml`, `ReviewsController.cs`)**:
+  - Added `Awaiting Tier 1 Review` / `Awaiting Principal Approval` status labels, `Tier X of 2` badges, dynamic `Approve Tier 1 →` action label, and chronological **Approval History** panel in the Review Drawer.
+- **Verification**:
+  - Added `tests/EduScope.IntegrationTests/Phase61MultiTierApprovalIntegrationTests.cs` (9/9 passing).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), `51/51` Unit tests, Puppeteer browser verification across `320px–1280px` on disposable DB, and `EduScopeDb` / `EduScopeDb_New` untouched.
+
 ## [Phase 5.5.5 - TSK-521] - 2026-12-03 (Conditionally Accepted — Deferred Print Refinement)
 
 ### Print Stylesheet & Clean Observation Sheets

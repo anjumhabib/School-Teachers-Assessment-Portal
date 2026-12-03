@@ -36,13 +36,17 @@ public class AssessmentReviewService : IAssessmentReviewService
             .AsQueryable();
 
         // Enforce role-based supervisory scoping
+        bool isPrincipalOrAcademicHead = _tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead);
+        bool isTier1Role = _tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD);
+        bool isSchoolAdmin = _tenantContext.HasRole(SystemRole.SchoolAdmin);
+
         if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
         {
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue)
+            if (isPrincipalOrAcademicHead && _tenantContext.SchoolId.HasValue)
             {
                 query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
             }
-            else if (_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin))
+            else if (isTier1Role || isSchoolAdmin)
             {
                 if (_tenantContext.ActiveBranchId.HasValue)
                 {
@@ -53,6 +57,23 @@ public class AssessmentReviewService : IAssessmentReviewService
             {
                 // Regular teachers or coordinators without supervisory rights see nothing in the review queue
                 return new List<PendingReviewDto>();
+            }
+
+            // Actionable tier filtering: only show items the current user is eligible to act on
+            if (isPrincipalOrAcademicHead && !isTier1Role)
+            {
+                // Principal / AcademicHead: Single-Tier items OR Two-Tier items at Tier 2
+                query = query.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2);
+            }
+            else if (isTier1Role && !isPrincipalOrAcademicHead)
+            {
+                // SeniorCoordinator / HOD: Single-Tier items OR Two-Tier items at Tier 1
+                query = query.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1);
+            }
+            else if (isSchoolAdmin && !isPrincipalOrAcademicHead && !isTier1Role)
+            {
+                // SchoolAdmin: Single-Tier items only
+                query = query.Where(a => a.RequiredApprovalTiers <= 1);
             }
         }
 
@@ -131,7 +152,11 @@ public class AssessmentReviewService : IAssessmentReviewService
                 EvaluatorRemarks = inst.EvaluatorRemarks,
                 Status = inst.Status.ToString(),
                 SchoolName = sName ?? "School",
-                BranchName = bName ?? "Branch"
+                BranchName = bName ?? "Branch",
+                ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
+                RequiredApprovalTiers = inst.RequiredApprovalTiers,
+                CurrentApprovalTier = inst.CurrentApprovalTier,
+                ApprovalStatusLabel = GetApprovalStatusLabel(inst)
             });
         }
 
@@ -143,6 +168,7 @@ public class AssessmentReviewService : IAssessmentReviewService
         var inst = await _context.AssessmentInstances
             .Include(a => a.TaskOccurrence)
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(a => a.TemplateVersion)
@@ -202,7 +228,8 @@ public class AssessmentReviewService : IAssessmentReviewService
         var currentUserId = _tenantContext.UserId ?? Guid.Empty;
         bool isSelfEvaluation = currentUserId != Guid.Empty && inst.EvaluatorUserId == currentUserId && !_tenantContext.IsPlatformAdmin;
         bool isPendingStatus = inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.UnderReview;
-        bool canApproveOrReturn = isPendingStatus && !isSelfEvaluation;
+        bool canActOnTier = CanActOnCurrentTier(inst, out var tierDeniedReason);
+        bool canApproveOrReturn = isPendingStatus && !isSelfEvaluation && canActOnTier;
 
         string? cannotReviewReason = null;
         if (isSelfEvaluation)
@@ -213,6 +240,15 @@ public class AssessmentReviewService : IAssessmentReviewService
         {
             cannotReviewReason = $"This assessment has status '{inst.Status}' and is not currently awaiting supervisory review.";
         }
+        else if (!canActOnTier)
+        {
+            cannotReviewReason = tierDeniedReason;
+        }
+
+        var historyDtos = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+            .OrderBy(h => h.DecidedAtUtc)
+            .Select(MapHistoryToDto)
+            .ToList();
 
         return new ReviewDetailDto
         {
@@ -249,7 +285,12 @@ public class AssessmentReviewService : IAssessmentReviewService
             IsSelfEvaluation = isSelfEvaluation,
             CanApproveOrReturn = canApproveOrReturn,
             CannotReviewReason = cannotReviewReason,
-            CriteriaTree = criteriaTree
+            ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
+            RequiredApprovalTiers = inst.RequiredApprovalTiers,
+            CurrentApprovalTier = inst.CurrentApprovalTier,
+            ApprovalStatusLabel = GetApprovalStatusLabel(inst),
+            CriteriaTree = criteriaTree,
+            ApprovalHistory = historyDtos
         };
     }
 
@@ -262,6 +303,7 @@ public class AssessmentReviewService : IAssessmentReviewService
         var inst = await _context.AssessmentInstances
             .Include(a => a.TaskOccurrence)
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
@@ -274,6 +316,9 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (inst.Status != AssessmentStatus.Submitted && inst.Status != AssessmentStatus.UnderReview)
             throw new InvalidOperationException($"Only assessments with status 'Submitted' or 'UnderReview' can be approved. Current status: '{inst.Status}'.");
 
+        if (!CanActOnCurrentTier(inst, out var tierDeniedReason))
+            throw new UnauthorizedAccessException(tierDeniedReason ?? "You are not authorized to approve this assessment at its current approval tier.");
+
         var reviewer = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Email == userEmail, ct);
         Guid reviewerId = reviewer?.Id ?? _tenantContext.UserId ?? Guid.Empty;
 
@@ -283,12 +328,50 @@ public class AssessmentReviewService : IAssessmentReviewService
             throw new InvalidOperationException("Self-approval is prohibited. An evaluator cannot review and approve their own assessment.");
         }
 
-        inst.Status = AssessmentStatus.Approved;
-        inst.ApprovedAtUtc = DateTime.UtcNow;
-        inst.ApprovedByUserId = reviewerId;
-        inst.ReviewRemarks = request.Remarks;
-        inst.ReviewedByUserId = reviewerId;
-        inst.ReviewedAtUtc = DateTime.UtcNow;
+        var prevStatus = inst.Status;
+        var prevTier = inst.CurrentApprovalTier <= 0 ? 1 : inst.CurrentApprovalTier;
+        var now = DateTime.UtcNow;
+        var reviewerName = reviewer?.FullName ?? userEmail;
+        var reviewerRole = ResolveReviewerRoleName(inst);
+
+        bool isTwoTierStep1 = inst.RequiredApprovalTiers == 2 && prevTier == 1;
+        if (isTwoTierStep1)
+        {
+            // Tier 1 approval advances to Tier 2 (Principal) without finalizing
+            inst.Status = AssessmentStatus.UnderReview;
+            inst.CurrentApprovalTier = 2;
+            inst.ReviewRemarks = request.Remarks;
+            inst.ReviewedByUserId = reviewerId;
+            inst.ReviewedAtUtc = now;
+        }
+        else
+        {
+            // Single-Tier OR Tier 2 final approval
+            inst.Status = AssessmentStatus.Approved;
+            inst.ApprovedAtUtc = now;
+            inst.ApprovedByUserId = reviewerId;
+            inst.ReviewRemarks = request.Remarks;
+            inst.ReviewedByUserId = reviewerId;
+            inst.ReviewedAtUtc = now;
+        }
+
+        var historyEntry = new AssessmentApprovalHistory
+        {
+            TenantId = inst.TenantId,
+            AssessmentInstanceId = inst.Id,
+            ApprovalTier = prevTier,
+            ReviewerUserId = reviewerId,
+            ReviewerName = reviewerName,
+            ReviewerRole = reviewerRole,
+            Decision = ApprovalDecision.Approved,
+            Remarks = request.Remarks,
+            PreviousStatus = prevStatus,
+            NextStatus = inst.Status,
+            PreviousTier = prevTier,
+            NextTier = inst.CurrentApprovalTier,
+            DecidedAtUtc = now
+        };
+        _context.AssessmentApprovalHistories.Add(historyEntry);
 
         // Check parent TaskOccurrence
         if (inst.TaskOccurrence != null)
@@ -297,18 +380,22 @@ public class AssessmentReviewService : IAssessmentReviewService
                 .Where(a => a.TaskOccurrenceId == inst.TaskOccurrenceId)
                 .ToListAsync(ct);
 
-            bool allApproved = siblings.All(s => s.Id == inst.Id || s.Status == AssessmentStatus.Approved);
+            bool allApproved = siblings.All(s => s.Id == inst.Id ? inst.Status == AssessmentStatus.Approved : s.Status == AssessmentStatus.Approved);
             if (allApproved)
             {
                 inst.TaskOccurrence.Status = TaskOccurrenceStatus.Approved;
-                inst.TaskOccurrence.ApprovedAtUtc = DateTime.UtcNow;
+                inst.TaskOccurrence.ApprovedAtUtc = now;
                 inst.TaskOccurrence.ApprovedByUserId = reviewerId;
             }
             else if (siblings.Any(s => s.Id != inst.Id && s.Status == AssessmentStatus.Returned))
             {
                 inst.TaskOccurrence.Status = TaskOccurrenceStatus.Returned;
             }
-            else if (siblings.All(s => s.Id == inst.Id || s.Status == AssessmentStatus.Submitted || s.Status == AssessmentStatus.Approved))
+            else if (siblings.Any(s => s.Id == inst.Id ? inst.Status == AssessmentStatus.UnderReview : s.Status == AssessmentStatus.UnderReview))
+            {
+                inst.TaskOccurrence.Status = TaskOccurrenceStatus.UnderReview;
+            }
+            else if (siblings.All(s => s.Id == inst.Id ? (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved) : (s.Status == AssessmentStatus.Submitted || s.Status == AssessmentStatus.Approved)))
             {
                 inst.TaskOccurrence.Status = TaskOccurrenceStatus.Submitted;
             }
@@ -318,7 +405,15 @@ public class AssessmentReviewService : IAssessmentReviewService
             }
         }
 
-        await _context.SaveChangesAsync(ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("This assessment was already reviewed or modified by another user. Please refresh and try again.");
+        }
+
         return await MapToInstanceDtoAsync(inst, reviewer?.FullName, ct);
     }
 
@@ -336,6 +431,7 @@ public class AssessmentReviewService : IAssessmentReviewService
         var inst = await _context.AssessmentInstances
             .Include(a => a.TaskOccurrence)
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
@@ -348,6 +444,9 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (inst.Status != AssessmentStatus.Submitted && inst.Status != AssessmentStatus.UnderReview)
             throw new InvalidOperationException($"Only assessments with status 'Submitted' or 'UnderReview' can be returned. Current status: '{inst.Status}'.");
 
+        if (!CanActOnCurrentTier(inst, out var tierDeniedReason))
+            throw new UnauthorizedAccessException(tierDeniedReason ?? "You are not authorized to return this assessment at its current approval tier.");
+
         var reviewer = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Email == userEmail, ct);
         Guid reviewerId = reviewer?.Id ?? _tenantContext.UserId ?? Guid.Empty;
 
@@ -357,18 +456,50 @@ public class AssessmentReviewService : IAssessmentReviewService
             throw new InvalidOperationException("Self-review is prohibited. An evaluator cannot return their own assessment.");
         }
 
+        var prevStatus = inst.Status;
+        var prevTier = inst.CurrentApprovalTier <= 0 ? 1 : inst.CurrentApprovalTier;
+        var now = DateTime.UtcNow;
+        var trimmedReason = request.ReturnReason.Trim();
+
         inst.Status = AssessmentStatus.Returned;
-        inst.ReturnReason = request.ReturnReason.Trim();
+        inst.ReturnReason = trimmedReason;
         inst.ReviewedByUserId = reviewerId;
-        inst.ReviewedAtUtc = DateTime.UtcNow;
+        inst.ReviewedAtUtc = now;
+        inst.CurrentApprovalTier = 1; // Restart sequence at Tier 1 on resubmission
+
+        var historyEntry = new AssessmentApprovalHistory
+        {
+            TenantId = inst.TenantId,
+            AssessmentInstanceId = inst.Id,
+            ApprovalTier = prevTier,
+            ReviewerUserId = reviewerId,
+            ReviewerName = reviewer?.FullName ?? userEmail,
+            ReviewerRole = ResolveReviewerRoleName(inst),
+            Decision = ApprovalDecision.Returned,
+            Remarks = trimmedReason,
+            PreviousStatus = prevStatus,
+            NextStatus = AssessmentStatus.Returned,
+            PreviousTier = prevTier,
+            NextTier = 1,
+            DecidedAtUtc = now
+        };
+        _context.AssessmentApprovalHistories.Add(historyEntry);
 
         if (inst.TaskOccurrence != null)
         {
             inst.TaskOccurrence.Status = TaskOccurrenceStatus.Returned;
-            inst.TaskOccurrence.ReturnReason = request.ReturnReason.Trim();
+            inst.TaskOccurrence.ReturnReason = trimmedReason;
         }
 
-        await _context.SaveChangesAsync(ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("This assessment was already reviewed or modified by another user. Please refresh and try again.");
+        }
+
         return await MapToInstanceDtoAsync(inst, reviewer?.FullName, ct);
     }
 
@@ -379,7 +510,7 @@ public class AssessmentReviewService : IAssessmentReviewService
 
         bool hasSupervisoryRole = _tenantContext.IsPlatformAdmin ||
             _tenantContext.HasRole(SystemRole.Owner) ||
-            (_tenantContext.HasRole(SystemRole.Principal) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
+            ((_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
             ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
              (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId));
 
@@ -388,6 +519,89 @@ public class AssessmentReviewService : IAssessmentReviewService
             throw new UnauthorizedAccessException($"Unauthorized: You do not have supervisory authority to {actionVerb} assessments.");
         }
     }
+
+    private bool CanActOnCurrentTier(AssessmentInstance inst, out string? deniedReason)
+    {
+        deniedReason = null;
+        if (inst.RequiredApprovalTiers <= 1)
+            return true; // Single-tier: any supervisory role passes EnsureSupervisoryAuthority
+
+        if (_tenantContext.IsPlatformAdmin || _tenantContext.HasRole(SystemRole.Owner))
+            return true;
+
+        int tier = inst.CurrentApprovalTier <= 0 ? 1 : inst.CurrentApprovalTier;
+        if (tier == 1)
+        {
+            bool canTier1 = (_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD)) &&
+                            (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId);
+            if (!canTier1)
+            {
+                deniedReason = "This assessment is awaiting Tier 1 review by a Senior Coordinator or HOD.";
+                return false;
+            }
+            return true;
+        }
+
+        if (tier == 2)
+        {
+            bool canTier2 = (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                            (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId);
+            if (!canTier2)
+            {
+                deniedReason = "This assessment is awaiting Tier 2 final approval by the Principal.";
+                return false;
+            }
+            return true;
+        }
+
+        deniedReason = "Invalid approval tier state.";
+        return false;
+    }
+
+    private string ResolveReviewerRoleName(AssessmentInstance inst)
+    {
+        if (inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 1)
+        {
+            if (_tenantContext.HasRole(SystemRole.SeniorCoordinator)) return nameof(SystemRole.SeniorCoordinator);
+            if (_tenantContext.HasRole(SystemRole.HOD)) return nameof(SystemRole.HOD);
+        }
+        if (_tenantContext.HasRole(SystemRole.Principal)) return nameof(SystemRole.Principal);
+        if (_tenantContext.HasRole(SystemRole.AcademicHead)) return nameof(SystemRole.AcademicHead);
+        if (_tenantContext.HasRole(SystemRole.SeniorCoordinator)) return nameof(SystemRole.SeniorCoordinator);
+        if (_tenantContext.HasRole(SystemRole.HOD)) return nameof(SystemRole.HOD);
+        if (_tenantContext.HasRole(SystemRole.SchoolAdmin)) return nameof(SystemRole.SchoolAdmin);
+        if (_tenantContext.HasRole(SystemRole.Owner)) return nameof(SystemRole.Owner);
+        if (_tenantContext.IsPlatformAdmin) return nameof(SystemRole.PlatformAdmin);
+        return "Supervisor";
+    }
+
+    private static string GetApprovalStatusLabel(AssessmentInstance inst) => inst.Status switch
+    {
+        AssessmentStatus.Approved => "Approved",
+        AssessmentStatus.Returned => "Returned for Correction",
+        AssessmentStatus.Draft => "Draft",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 1 => "Awaiting Tier 1 Review",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 2 => "Awaiting Principal Approval",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview => "Awaiting Review",
+        _ => inst.Status.ToString()
+    };
+
+    private static AssessmentApprovalHistoryDto MapHistoryToDto(AssessmentApprovalHistory h) => new()
+    {
+        Id = h.Id,
+        AssessmentInstanceId = h.AssessmentInstanceId,
+        ApprovalTier = h.ApprovalTier,
+        ReviewerUserId = h.ReviewerUserId,
+        ReviewerName = h.ReviewerName,
+        ReviewerRole = h.ReviewerRole,
+        Decision = h.Decision.ToString(),
+        Remarks = h.Remarks,
+        PreviousStatus = h.PreviousStatus.ToString(),
+        NextStatus = h.NextStatus.ToString(),
+        PreviousTier = h.PreviousTier,
+        NextTier = h.NextTier,
+        DecidedAtUtc = h.DecidedAtUtc
+    };
 
     private async Task<AssessmentInstanceDto> MapToInstanceDtoAsync(AssessmentInstance inst, string? reviewerName, CancellationToken ct)
     {
@@ -448,7 +662,15 @@ public class AssessmentReviewService : IAssessmentReviewService
             ReviewedByUserId = inst.ReviewedByUserId,
             ReviewedByName = reviewerName,
             ReviewedAtUtc = inst.ReviewedAtUtc,
-            Responses = respDtos
+            ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
+            RequiredApprovalTiers = inst.RequiredApprovalTiers,
+            CurrentApprovalTier = inst.CurrentApprovalTier,
+            ApprovalStatusLabel = GetApprovalStatusLabel(inst),
+            Responses = respDtos,
+            ApprovalHistory = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+                .OrderBy(h => h.DecidedAtUtc)
+                .Select(MapHistoryToDto)
+                .ToList()
         };
     }
 }

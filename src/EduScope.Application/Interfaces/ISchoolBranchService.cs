@@ -8,6 +8,7 @@ public interface ISchoolBranchService
     Task<SchoolDto?> GetSchoolByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<SchoolDto> CreateSchoolAsync(CreateSchoolRequest request, CancellationToken cancellationToken = default);
     Task<SchoolDto?> UpdateSchoolAsync(Guid id, UpdateSchoolRequest request, CancellationToken cancellationToken = default);
+    Task<SchoolDto?> UpdateSchoolApprovalPolicyAsync(Guid id, UpdateSchoolApprovalPolicyRequest request, CancellationToken cancellationToken = default);
     Task<bool> DeleteSchoolAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default);

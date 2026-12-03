@@ -1,5 +1,10 @@
 @{
     ViewData["Title"] = "System & School Settings — EduScope";
+    var schoolId = ViewBag.SchoolId as Guid?;
+    var schoolName = ViewBag.SchoolName as string ?? "School";
+    var approvalMode = ViewBag.ApprovalMode as string ?? "SingleTier";
+    var successMessage = ViewBag.SuccessMessage as string;
+    var errorMessage = ViewBag.ErrorMessage as string;
 }
 
 <!-- Module 17: Settings -->
@@ -10,49 +15,53 @@
             <h1>School Settings</h1>
             <p class="lead">Institution identity, supervisory approval policies, submission rules and teacher visibility controls.</p>
         </div>
-        <div class="actions">
-            <button class="btn primary" onclick="EduScope.showToast('Settings saved successfully.')">Save Settings</button>
-        </div>
     </div>
-    <div class="card card-pad" style="max-width:850px">
-        <div class="form-grid">
-            <div class="field">
-                <label>Institution Name</label>
-                <input class="input" value="Greenfield Public School">
-            </div>
-            <div class="field">
-                <label>Active Campus</label>
-                <input class="input" value="Main Campus">
-            </div>
-            <div class="field">
-                <label>Assessment Approval Policy</label>
-                <select class="select">
-                    <option selected>Senior Coordinator Review &amp; Sign-off</option>
-                    <option>Principal Final Approval Required</option>
-                    <option>Auto-finalize on Submission</option>
-                    <option>Two-Level Hierarchical Approval</option>
-                </select>
-            </div>
-            <div class="field">
-                <label>Late Submission Policy</label>
-                <select class="select">
-                    <option selected>Allowed with Overdue Flag</option>
-                    <option>Require Written Supervisor Justification</option>
-                    <option>Locked Immediately After Deadline</option>
-                </select>
-            </div>
-            <div class="field full">
-                <label>Teacher Observation Visibility</label>
-                <select class="select">
-                    <option selected>Visible After Supervisory Approval</option>
-                    <option>Visible Immediately on Submission</option>
-                    <option>Never Visible Without Explicit Coordinator Release</option>
-                </select>
-            </div>
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @successMessage
         </div>
+    }
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @errorMessage
+        </div>
+    }
+
+    <div class="card card-pad" style="max-width:850px">
+        <form method="post" action="/settings/approval-policy">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
+            <div class="form-grid">
+                <div class="field">
+                    <label>Institution Name</label>
+                    <input class="input" value="@schoolName" readonly />
+                </div>
+                <div class="field">
+                    <label for="approvalModeSelect">Assessment Approval Policy</label>
+                    <select id="approvalModeSelect" name="approvalMode" class="select">
+                        @if (approvalMode == "TwoTier")
+                        {
+                            <option value="SingleTier">Single-Tier Approval (Default — One Supervisory Sign-off)</option>
+                            <option value="TwoTier" selected>Two-Tier Approval (Tier 1: Senior Coordinator / HOD → Tier 2: Principal)</option>
+                        }
+                        else
+                        {
+                            <option value="SingleTier" selected>Single-Tier Approval (Default — One Supervisory Sign-off)</option>
+                            <option value="TwoTier">Two-Tier Approval (Tier 1: Senior Coordinator / HOD → Tier 2: Principal)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                <button type="submit" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Approval Policy</button>
+            </div>
+        </form>
         <div class="divider"></div>
         <p class="subtle small">
-            <b>Production Policy Notice:</b> Settings are enforced at both the API and database levels. Changes to approval workflows create versioned audit records in compliance with school board policy.
+            <b>Policy Snapshot Rule:</b> Changing the school approval policy applies to newly submitted assessments only. In-progress assessments retain the policy active when they entered the review workflow.
         </p>
     </div>
 </div>

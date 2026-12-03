@@ -782,6 +782,19 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             }
         }
 
+        // Capture approval policy snapshot on first entry into review workflow; preserve on resubmission
+        if (!inst.SubmittedAtUtc.HasValue)
+        {
+            var schoolMode = await _context.Schools.IgnoreQueryFilters()
+                .Where(s => s.Id == inst.SchoolId)
+                .Select(s => s.ApprovalMode)
+                .FirstOrDefaultAsync(ct);
+            if (!Enum.IsDefined(schoolMode)) schoolMode = ApprovalMode.SingleTier;
+            inst.ApprovalPolicySnapshot = schoolMode;
+            inst.RequiredApprovalTiers = schoolMode == ApprovalMode.TwoTier ? 2 : 1;
+        }
+        inst.CurrentApprovalTier = 1;
+
         // Authoritative server-side score calculation
         var calc = _scoreCalculator.Calculate(criteria, inst.Responses.GroupBy(r => r.CriterionId).Select(g => g.Last()).ToList());
         inst.RawScoreEarned = calc.RawScoreEarned;
@@ -801,10 +814,11 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 .Where(a => a.TaskOccurrenceId == inst.TaskOccurrenceId)
                 .ToListAsync(ct);
 
-            bool allSubmittedOrApproved = allInstances.All(a => a.Id == inst.Id || a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.Approved);
+            bool allSubmittedOrApproved = allInstances.All(a => a.Id == inst.Id || a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview || a.Status == AssessmentStatus.Approved);
             if (allSubmittedOrApproved)
             {
-                inst.TaskOccurrence.Status = TaskOccurrenceStatus.Submitted;
+                bool anyUnderReview = allInstances.Any(a => a.Id != inst.Id && a.Status == AssessmentStatus.UnderReview);
+                inst.TaskOccurrence.Status = anyUnderReview ? TaskOccurrenceStatus.UnderReview : TaskOccurrenceStatus.Submitted;
                 inst.TaskOccurrence.SubmittedAtUtc = DateTime.UtcNow;
                 inst.TaskOccurrence.ReturnReason = null;
 
@@ -1065,7 +1079,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         }
 
         var query = _context.AssessmentInstances
-            .Where(a => a.TaskOccurrenceId == request.TaskOccurrenceId && a.Status != AssessmentStatus.Submitted && a.Status != AssessmentStatus.Approved);
+            .Where(a => a.TaskOccurrenceId == request.TaskOccurrenceId &&
+                        a.Status != AssessmentStatus.Submitted &&
+                        a.Status != AssessmentStatus.UnderReview &&
+                        a.Status != AssessmentStatus.Approved);
 
         if (request.AssessmentInstanceIds != null && request.AssessmentInstanceIds.Count > 0)
         {
@@ -1503,7 +1520,22 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             ReviewedByUserId = inst.ReviewedByUserId,
             ReviewedByName = reviewerName,
             ReviewedAtUtc = inst.ReviewedAtUtc,
+            ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
+            RequiredApprovalTiers = inst.RequiredApprovalTiers,
+            CurrentApprovalTier = inst.CurrentApprovalTier,
+            ApprovalStatusLabel = GetApprovalStatusLabel(inst),
             Responses = respDtos
         };
     }
+
+    private static string GetApprovalStatusLabel(AssessmentInstance inst) => inst.Status switch
+    {
+        AssessmentStatus.Approved => "Approved",
+        AssessmentStatus.Returned => "Returned for Correction",
+        AssessmentStatus.Draft => "Draft",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 1 => "Awaiting Tier 1 Review",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 2 => "Awaiting Principal Approval",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview => "Awaiting Review",
+        _ => inst.Status.ToString()
+    };
 }

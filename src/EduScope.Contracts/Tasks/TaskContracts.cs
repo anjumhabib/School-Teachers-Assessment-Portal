@@ -294,7 +294,30 @@ public class AssessmentInstanceDto
     public decimal? ScorePercentage => NormalizedPercentage;
     public DateTime CreatedAtUtc { get; set; }
 
+    public string ApprovalPolicySnapshot { get; set; } = "SingleTier";
+    public int RequiredApprovalTiers { get; set; } = 1;
+    public int CurrentApprovalTier { get; set; } = 1;
+    public string ApprovalStatusLabel { get; set; } = string.Empty;
+
     public List<AssessmentResponseDto> Responses { get; set; } = new();
+    public List<AssessmentApprovalHistoryDto> ApprovalHistory { get; set; } = new();
+}
+
+public class AssessmentApprovalHistoryDto
+{
+    public Guid Id { get; set; }
+    public Guid AssessmentInstanceId { get; set; }
+    public int ApprovalTier { get; set; }
+    public Guid ReviewerUserId { get; set; }
+    public string ReviewerName { get; set; } = string.Empty;
+    public string ReviewerRole { get; set; } = string.Empty;
+    public string Decision { get; set; } = string.Empty;
+    public string? Remarks { get; set; }
+    public string PreviousStatus { get; set; } = string.Empty;
+    public string NextStatus { get; set; } = string.Empty;
+    public int PreviousTier { get; set; }
+    public int NextTier { get; set; }
+    public DateTime DecidedAtUtc { get; set; }
 }
 
 public class AssessmentResponseDto
@@ -444,6 +467,10 @@ public class PendingReviewDto
     public string Status { get; set; } = "Submitted";
     public string SchoolName { get; set; } = string.Empty;
     public string BranchName { get; set; } = string.Empty;
+    public string ApprovalPolicySnapshot { get; set; } = "SingleTier";
+    public int RequiredApprovalTiers { get; set; } = 1;
+    public int CurrentApprovalTier { get; set; } = 1;
+    public string ApprovalStatusLabel { get; set; } = "Awaiting Review";
 }
 
 public class ApproveAssessmentRequest
@@ -506,5 +533,11 @@ public class ReviewDetailDto
     public bool CanApproveOrReturn { get; set; }
     public string? CannotReviewReason { get; set; }
 
+    public string ApprovalPolicySnapshot { get; set; } = "SingleTier";
+    public int RequiredApprovalTiers { get; set; } = 1;
+    public int CurrentApprovalTier { get; set; } = 1;
+    public string ApprovalStatusLabel { get; set; } = "Awaiting Review";
+
     public List<TaskCriterionDto> CriteriaTree { get; set; } = new();
+    public List<AssessmentApprovalHistoryDto> ApprovalHistory { get; set; } = new();
 }

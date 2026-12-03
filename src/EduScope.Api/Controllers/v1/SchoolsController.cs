@@ -83,6 +83,30 @@ public class SchoolsController : ControllerBase
         return Ok(ApiResponse<SchoolDto>.Ok(updated, "School updated successfully."));
     }
 
+    [HttpPut("{id:guid}/approval-policy")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal")]
+    public async Task<IActionResult> UpdateSchoolApprovalPolicy(Guid id, [FromBody] UpdateSchoolApprovalPolicyRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var updated = await _schoolBranchService.UpdateSchoolApprovalPolicyAsync(id, request, cancellationToken);
+            if (updated == null)
+            {
+                return NotFound(ApiResponse<object>.Fail($"School with ID '{id}' was not found."));
+            }
+
+            return Ok(ApiResponse<SchoolDto>.Ok(updated, $"School approval policy updated to '{updated.ApprovalMode}'."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
     [HttpDelete("{id}")]
     [Authorize(Roles = "PlatformAdmin,Owner")]
     public async Task<IActionResult> DeleteSchool(Guid id, CancellationToken cancellationToken)

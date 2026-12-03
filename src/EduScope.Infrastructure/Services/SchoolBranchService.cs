@@ -125,6 +125,35 @@ public class SchoolBranchService : ISchoolBranchService
         return true;
     }
 
+    public async Task<SchoolDto?> UpdateSchoolApprovalPolicyAsync(Guid id, UpdateSchoolApprovalPolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        var school = await _context.Schools.IgnoreQueryFilters()
+            .Include(s => s.Branches.Where(b => !b.IsDeleted))
+            .FirstOrDefaultAsync(s => s.Id == id && !s.IsDeleted, cancellationToken);
+
+        if (school == null) return null;
+
+        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != school.TenantId)
+        {
+            return null;
+        }
+
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner) &&
+            _tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && _tenantContext.SchoolId.Value != school.Id)
+        {
+            throw new UnauthorizedAccessException("You are not authorized to update approval policy for another school.");
+        }
+
+        if (!Enum.TryParse<ApprovalMode>(request.ApprovalMode, true, out var mode) || !Enum.IsDefined(mode))
+        {
+            throw new InvalidOperationException($"Invalid approval mode '{request.ApprovalMode}'. Allowed values: SingleTier, TwoTier.");
+        }
+
+        school.ApprovalMode = mode;
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSchoolToDto(school);
+    }
+
     public async Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default)
     {
         var targetTenantId = ResolveAuthorizedTenantId(tenantId);
@@ -264,7 +293,8 @@ public class SchoolBranchService : ISchoolBranchService
         LogoUrl: s.LogoUrl,
         IsActive: s.IsActive,
         BranchCount: s.Branches?.Count(b => !b.IsDeleted) ?? 0,
-        Branches: s.Branches?.Where(b => !b.IsDeleted).Select(MapBranchToDto).ToList() ?? new List<BranchDto>()
+        Branches: s.Branches?.Where(b => !b.IsDeleted).Select(MapBranchToDto).ToList() ?? new List<BranchDto>(),
+        ApprovalMode: s.ApprovalMode.ToString()
     );
 
     private static BranchDto MapBranchToDto(Branch b) => new(

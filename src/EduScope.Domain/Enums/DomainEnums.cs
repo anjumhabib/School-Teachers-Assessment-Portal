@@ -174,3 +174,15 @@ public enum EnrollmentStatus
     Transferred = 3,
     Withdrawn = 4
 }
+
+public enum ApprovalMode
+{
+    SingleTier = 1,
+    TwoTier = 2
+}
+
+public enum ApprovalDecision
+{
+    Approved = 1,
+    Returned = 2
+}

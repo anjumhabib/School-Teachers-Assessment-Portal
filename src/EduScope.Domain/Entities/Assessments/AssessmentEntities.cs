@@ -41,9 +41,36 @@ public class AssessmentInstance : AuditableEntity, IBranchScopedEntity
     public Guid? ReviewedByUserId { get; set; }
     public DateTime? ReviewedAtUtc { get; set; }
 
+    public ApprovalMode ApprovalPolicySnapshot { get; set; } = ApprovalMode.SingleTier;
+    public int RequiredApprovalTiers { get; set; } = 1;
+    public int CurrentApprovalTier { get; set; } = 1;
+
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 
     public ICollection<AssessmentResponse> Responses { get; set; } = new List<AssessmentResponse>();
+    public ICollection<AssessmentApprovalHistory> ApprovalHistory { get; set; } = new List<AssessmentApprovalHistory>();
+}
+
+public class AssessmentApprovalHistory : BaseEntity, ITenantScopedEntity
+{
+    public Guid TenantId { get; set; }
+    public Guid AssessmentInstanceId { get; set; }
+    public AssessmentInstance? AssessmentInstance { get; set; }
+
+    public int ApprovalTier { get; set; } = 1;
+    public Guid ReviewerUserId { get; set; }
+    public string ReviewerName { get; set; } = string.Empty;
+    public string ReviewerRole { get; set; } = string.Empty;
+
+    public ApprovalDecision Decision { get; set; }
+    public string? Remarks { get; set; }
+
+    public AssessmentStatus PreviousStatus { get; set; }
+    public AssessmentStatus NextStatus { get; set; }
+    public int PreviousTier { get; set; } = 1;
+    public int NextTier { get; set; } = 1;
+
+    public DateTime DecidedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class AssessmentResponse : BaseEntity, ITenantScopedEntity

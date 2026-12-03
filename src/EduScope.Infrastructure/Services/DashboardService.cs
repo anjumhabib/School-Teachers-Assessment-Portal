@@ -179,8 +179,22 @@ public class DashboardService : IDashboardService
                 }
             }
 
-            var pendingReviewsCount = await instanceScopeQuery.CountAsync(
-                a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview, ct);
+            var pendingQuery = instanceScopeQuery.Where(
+                a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview);
+
+            // In Two-Tier mode, Principal-only / AcademicHead-only users see Tier 2 items (and Single-Tier items) as actionable pending reviews
+            if (!isPlatformAdmin && !isOwner && (isPrincipal || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                !isSeniorCoordinator && !isHod)
+            {
+                pendingQuery = pendingQuery.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2);
+            }
+            else if (!isPlatformAdmin && !isOwner && !isPrincipal && !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                     (isSeniorCoordinator || isHod))
+            {
+                pendingQuery = pendingQuery.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1);
+            }
+
+            var pendingReviewsCount = await pendingQuery.CountAsync(ct);
 
             var overdueTasksCount = await taskScopeQuery.CountAsync(
                 t => t.DueDate.Date < today &&

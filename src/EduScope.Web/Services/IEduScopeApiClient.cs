@@ -39,6 +39,8 @@ public interface IEduScopeApiClient
     Task<IReadOnlyList<SchoolDto>> GetSchoolsAsync(Guid? tenantId = null, CancellationToken cancellationToken = default);
     Task<SchoolDto?> GetSchoolByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ApiResponse<SchoolDto>?> CreateSchoolAsync(CreateSchoolRequest request, CancellationToken cancellationToken = default);
+    Task<ApiResponse<SchoolDto>?> UpdateSchoolApprovalPolicyAsync(Guid schoolId, string approvalMode, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolDto>?>(null);
     Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default);
     Task<ApiResponse<BranchDto>?> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default);
 

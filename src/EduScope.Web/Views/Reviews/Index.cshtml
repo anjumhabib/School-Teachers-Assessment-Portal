@@ -94,7 +94,9 @@
                             .ToArray();
                         var scopeText = string.Join(" · ", scopeParts);
                         var searchData = $"{rev.TaskTitle} {rev.TaskCode} {rev.TargetName} {rev.TemplateName} {rev.EvaluatorName} {rev.GradeName} {rev.SectionName} {rev.SubjectName}".ToLowerInvariant();
-                        var statusLabel = rev.Status == "Submitted" ? "Awaiting Review" : rev.Status;
+                        var statusLabel = !string.IsNullOrWhiteSpace(rev.ApprovalStatusLabel)
+                            ? rev.ApprovalStatusLabel
+                            : (rev.Status == "Submitted" ? "Awaiting Review" : rev.Status);
 
                         <tr class="review-row"
                             id="review-row-@rev.AssessmentInstanceId"
@@ -133,6 +135,10 @@
                             </td>
                             <td data-label="Status">
                                 <span class="tag purple">@statusLabel</span>
+                                @if (rev.RequiredApprovalTiers == 2)
+                                {
+                                    <div class="small subtle" style="margin-top:4px;">Tier @rev.CurrentApprovalTier of @rev.RequiredApprovalTiers</div>
+                                }
                             </td>
                             <td data-label="Action" class="review-action-cell">
                                 <button type="button"
@@ -170,6 +176,7 @@
             <div class="review-drawer-badges" id="review-drawer-badges">
                 <span class="tag sm" id="drawer-target-type-badge">Assessment</span>
                 <span class="tag purple" id="drawer-status-badge">Submitted</span>
+                <span class="tag blue sm" id="drawer-tier-badge" hidden>Tier 1 of 2</span>
             </div>
             <h2 id="review-drawer-title" class="review-drawer-title">Review Assessment</h2>
             <p id="review-drawer-subtitle" class="small subtle" style="margin:2px 0 0 0;"></p>
@@ -238,6 +245,11 @@
             <div class="review-overall-remarks-card card" id="drawer-overall-remarks-card">
                 <div class="review-section-heading">Overall Coordinator Remarks</div>
                 <div id="drawer-evaluator-remarks" class="review-remarks-body">—</div>
+            </div>
+
+            <div class="review-overall-remarks-card card" id="drawer-approval-history-card" hidden>
+                <div class="review-section-heading">Approval History</div>
+                <div id="drawer-approval-history-list" class="review-history-list"></div>
             </div>
 
             <div class="review-rubric-section">
@@ -484,8 +496,18 @@
 
         document.getElementById('drawer-target-type-badge').textContent = d.targetType || 'Assessment';
         var statusBadge = document.getElementById('drawer-status-badge');
-        statusBadge.textContent = d.status === 'Submitted' ? 'Submitted — Awaiting Review' : (d.status || 'Submitted');
+        statusBadge.textContent = d.approvalStatusLabel || (d.status === 'Submitted' ? 'Submitted — Awaiting Review' : (d.status || 'Submitted'));
         statusBadge.className = 'tag ' + (d.status === 'Approved' ? 'green' : d.status === 'Returned' ? 'red' : 'purple');
+
+        var tierBadge = document.getElementById('drawer-tier-badge');
+        if (tierBadge) {
+            if (Number(d.requiredApprovalTiers || 1) === 2) {
+                tierBadge.textContent = 'Tier ' + (d.currentApprovalTier || 1) + ' of 2';
+                tierBadge.hidden = false;
+            } else {
+                tierBadge.hidden = true;
+            }
+        }
 
         document.getElementById('review-drawer-title').textContent = (d.taskTitle || 'Assessment') + ' — ' + (d.targetDisplayName || '');
         var scopeParts = [d.gradeName, d.sectionName, d.subjectName].filter(function (s) { return s && s.trim().length > 0; });
@@ -531,16 +553,49 @@
             remarksEl.classList.add('subtle');
         }
 
+        var historyCard = document.getElementById('drawer-approval-history-card');
+        var historyList = document.getElementById('drawer-approval-history-list');
+        if (historyCard && historyList) {
+            var hist = d.approvalHistory || [];
+            if (hist.length > 0) {
+                historyList.innerHTML = hist.map(function (h) {
+                    var badgeCls = h.decision === 'Approved' ? 'green' : 'red';
+                    var tierLabel = 'Tier ' + (h.approvalTier || 1);
+                    var roleLabel = h.reviewerRole ? ' (' + escapeHtml(h.reviewerRole) + ')' : '';
+                    var remarksHtml = h.remarks && h.remarks.trim().length > 0
+                        ? '<div class="small" style="margin-top:4px;">' + escapeHtml(h.remarks) + '</div>'
+                        : '';
+                    return '<div class="review-history-item" style="padding:8px 0; border-bottom:1px solid #e5e7eb;">' +
+                        '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">' +
+                        '<span><span class="tag sm ' + badgeCls + '">' + escapeHtml(h.decision) + '</span> <strong>' + escapeHtml(tierLabel) + '</strong> · ' + escapeHtml(h.reviewerName || 'Reviewer') + roleLabel + '</span>' +
+                        '<span class="small subtle">' + formatDisplayDate(h.decidedAtUtc) + '</span>' +
+                        '</div>' +
+                        remarksHtml +
+                        '</div>';
+                }).join('');
+                historyCard.hidden = false;
+            } else {
+                historyList.innerHTML = '';
+                historyCard.hidden = true;
+            }
+        }
+
         document.getElementById('drawer-rubric-container').innerHTML = renderCriteriaTreeHtml(d.criteriaTree || []);
         document.getElementById('drawer-full-assessment-link').href =
             '/tasks/' + encodeURIComponent(d.taskOccurrenceId) + '?instanceId=' + encodeURIComponent(d.assessmentInstanceId);
 
-        document.getElementById('drawer-approve-confirm-text').textContent =
-            'Approve "' + (d.taskTitle || 'Assessment') + '" for ' + (d.targetDisplayName || 'target') + '?';
+        var isTier1Step = Number(d.requiredApprovalTiers || 1) === 2 && Number(d.currentApprovalTier || 1) === 1;
+        document.getElementById('drawer-approve-confirm-text').textContent = isTier1Step
+            ? 'Approve Tier 1 review for "' + (d.taskTitle || 'Assessment') + '" and forward to Principal?'
+            : 'Approve "' + (d.taskTitle || 'Assessment') + '" for ' + (d.targetDisplayName || 'target') + '?';
 
         var approveBtn = document.getElementById('btn-drawer-approve');
         var returnBtn = document.getElementById('btn-drawer-return');
         var cannotNote = document.getElementById('drawer-cannot-review-note');
+
+        if (approveBtn) {
+            approveBtn.textContent = isTier1Step ? 'Approve Tier 1 →' : 'Approve Assessment';
+        }
 
         if (d.canApproveOrReturn) {
             approveBtn.disabled = false;

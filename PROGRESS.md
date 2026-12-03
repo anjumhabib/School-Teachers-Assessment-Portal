@@ -32,11 +32,12 @@
   - **Pre-Phase 5.5.3 Safe SQL Server Integration Testing Infrastructure (`docs/EDUSCOPE_SAFE_INTEGRATION_TEST_INFRASTRUCTURE_REPORT.md`) — Completed & Verified on branch `chore/isolated-integration-test-infrastructure`**
   - **Phase 5.5.3 (TSK-519) — Coordinator Task Queue & Pedagogical Rubric Simplification (`docs/EDUSCOPE_PHASE_5_5_3_COORDINATOR_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026 (`main` commit `ca65ebd`)**
   - **Phase 5.5.4 (TSK-520) — Principal Review Drawer & One-Click Approval Workflow (`docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
-- **Next Active Milestone**: Phase 5.5.5 — Print Stylesheet & Clean Observation Sheets (`TSK-521`, authorized next milestone; not yet started)
-- **Paused Milestones**: Phase 6 remains strictly paused
-- **Overall Completion**: ~98.5%
-- **Last Updated**: 2026-12-03
-- **Test Suite Status**: Verified on `feature/phase-5-5-4-principal-review-ux` (after MT-554-08 hotfix): **51/51 Unit Tests (100% Green)** + **184/184 Integration Tests (100% Green, 64s, including 6 Phase 5.5.4 regression tests and 31 `DatabaseSafetyGuardTests`)**; **235/235 Combined Passing**; clean Debug & Release builds (`0 warnings, 0 errors`); styled Puppeteer headless browser check + real-wheel scroll verification passed across `320px`, `360px`, `375px`, `390px`, `430px`, `768px`, and `1280px`. Isolated via per-run disposable `EduScope_IT_<runId>` databases; `EduScopeDb` and `EduScopeDb_New` verified strictly untouched.
+  - **Phase 5.5.5 (TSK-521) — Print Stylesheet & Clean Observation Sheets — Conditionally Accepted & Merged (`0456e171140122603585131fbaf2d796bce7b95d`); print refinements deferred under `PRINT-DEBT-01`..`PRINT-DEBT-04`**
+- **Active Milestone**: **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow** (**Implemented & Automatically Verified on `feature/phase-6-1-multi-tier-approval` — Awaiting Migration Authorization & Product Owner Manual Acceptance**)
+- **Queued Phase 6 Milestones**: `TSK-602` (Observation Release & Teacher Feedback) and `TSK-603` (Corrective Actions Tracker) — Product Owner decisions documented; implementation not yet started
+- **Overall Completion**: ~98.8%
+- **Last Updated**: 2026-12-04
+- **Test Suite Status**: Verified on `feature/phase-6-1-multi-tier-approval`: clean Debug & Release builds (`0 warnings, 0 errors`); **51/51 Unit Tests (100% Green)**; **9/9 Phase 6.1 Integration Tests (100% Green)**; full Integration run `182/193` (11 pre-existing `Phase5AssignmentAndExecutionIntegrationTests` failed solely due to `DateTime.UtcNow.Date` vs PKT `00:00–05:00` past-date guard); Puppeteer browser verification passed across `320px`, `375px`, `390px`, `768px`, and `1280px` against disposable `EduScope_IT_P61_Browser`. `EduScopeDb` and `EduScopeDb_New` strictly untouched.
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects). Phase 5.5.4 (TSK-520) formally accepted by Product Owner on 3 December 2026 (`MT-554-01`–`MT-554-07`, `MT-554-08` after hotfix, and `MT-554-09`: ALL PASS; `HT-554-01`–`HT-554-05` covered by final hotfix confirmation; physical-device keyboard testing noted as unverified nonblocking follow-up).**
 
 ---
@@ -46,10 +47,22 @@
 | Item ID | Source Phase | Description | Proposed Solution | Target Milestone | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **UX-DEBT-01** | Phase 5.5.2 | Mobile native `<select>` dropdown menu popup expands wider than the screen viewport on narrow devices (320px–375px) when template titles are long. Input box itself is constrained (`max-width: 100%`), but the operating system / browser popup extends horizontally. | Replace native `<select>` with a searchable modal selector or Select2 dropdown with input filtering and auto-truncation. | Future UX Polish / Select2 Enhancement | **Deferred (Explicit Product Owner Acceptance)** |
+| **PRINT-DEBT-01..04** | Phase 5.5.5 | Student print identity/status accuracy, pagination fragmentation, professional PDF/print design, and full print validation matrix. | Address in dedicated post-Phase 6 print refinement pass. | Future Print Refinement | **Deferred (Conditional Phase 5.5.5 Acceptance)** |
 
 ---
 
 ## Phase Execution Summary
+
+### Phase 6.1: Review & Multi-Tier Approval Workflow (TSK-601)
+- **Status**: **Implemented & Automatically Verified — Awaiting Migration Authorization & Product Owner Manual Acceptance**
+- **Branch**: `feature/phase-6-1-multi-tier-approval` (branched from `main` `0456e171140122603585131fbaf2d796bce7b95d`)
+- **Deliverable**: `docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`
+- **Implemented Changes**:
+  1. **School-Level Approval Policy**: Added `ApprovalMode` (`SingleTier` default, `TwoTier` optional) on `School`, `PUT /api/v1/schools/{id}/approval-policy`, and `/settings` policy selector.
+  2. **Policy Snapshot & Tier Tracking**: Added `ApprovalPolicySnapshot`, `RequiredApprovalTiers`, and `CurrentApprovalTier` on `AssessmentInstance`, captured on initial submission and preserved across return/resubmission cycles (restarting at Tier 1 on resubmission).
+  3. **Append-Only Approval History**: Added `AssessmentApprovalHistory` entity (`AssessmentApprovalHistories` table) and surfaced chronological history in `ReviewDetailDto` and the `/reviews` Review Drawer.
+  4. **Tier-Aware Queue & Security**: `SeniorCoordinator`/`HOD` act on Tier 1 (advances to `UnderReview` Tier 2 without finalizing); `Principal`/`AcademicHead` act on Tier 2 (`Approved`). Enforced tier-skipping prevention, duplicate-decision/concurrency protection, No Self-Approval/No Self-Return, and independent per-student batch progression.
+- **Database Safety**: Migration `20261203190722_Phase6MultiTierApproval` generated and verified on disposable `EduScope_IT_*` databases; `EduScopeDb` and `EduScopeDb_New` remain untouched awaiting Product Owner migration authorization.
 
 ### Phase 5.5.4: Principal Review Drawer & One-Click Approval Workflow (TSK-520)
 - **Status**: **Done — Formally Accepted by Product Owner on December 3, 2026 & Merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`)**
