@@ -52,7 +52,7 @@
 ## Phase Execution Summary
 
 ### Phase 5.5.4: Principal Review Drawer & One-Click Approval Workflow (TSK-520)
-- **Status**: **Implemented, Automated & Browser Verified — Awaiting Product Owner Manual Acceptance**
+- **Status**: **Done — Formally Accepted by Product Owner on December 3, 2026 & Merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`)**
 - **Branch**: `feature/phase-5-5-4-principal-review-ux` (branched from `main` commit `ca65ebd`)
 - **Deliverable**: `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`
 - **Implemented Changes**:
@@ -61,7 +61,7 @@
   3. **One-Click Approval & Mandatory-Reason Return**: Inline confirmation approve flow with optional remarks, inline mandatory return reason flow with client + server validation, duplicate-submit locking, independent single-student batch state preservation, and dynamic row/count updates.
   4. **Full-Page & Security Compatibility**: Preserved `/tasks/{id}?instanceId={instanceId}` link & actions, consolidated supervisory guards (`EnsureSupervisoryAuthority`), and enforced Coordinator/Teacher `403`, cross-tenant/cross-branch isolation, and No Self-Approval / No Self-Return rules.
 - **Verification Evidence**:
-  - **Builds & Automated Tests**: Release build clean (`0 warnings, 0 errors`); **51/51 Unit + 183/183 Integration = 234/234 Passed**.
+  - **Builds & Automated Tests**: Release build clean (`0 warnings, 0 errors`); **51/51 Unit + 184/184 Integration = 235/235 Passed**.
   - **Styled Browser Verification**: Puppeteer Chrome checks passed across `320px`, `375px`, `390px`, `768px`, and `1280px` with zero horizontal overflow, zero table clipping, zero button overlap, rapid switch stale guard verified, and live approve/return verified.
   - **Databases Preserved**: `EduScopeDb` and `EduScopeDb_New` strictly untouched.
 
@@ -759,6 +759,6 @@
 ---
 
 ## Next Exact Actions (Pending Manual Acceptance & Paused Backlog)
-- [ ] **Phase 5.5.4 Manual Acceptance (`TSK-520`)**: Execute Visual Studio 2026 manual acceptance scenarios `MT-554-01` through `MT-554-09` per `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md` before formal closure and merge to `main`.
-- [ ] **Phase 5.5.5 (`TSK-521` — Paused)**: Print Stylesheet & Clean Observation Sheets (awaits Phase 5.5.4 acceptance).
+- [x] **Phase 5.5.4 Manual Acceptance (`TSK-520`)**: Formally accepted by Product Owner on December 3, 2026 (`MT-554-01`–`MT-554-09`: ALL PASS) and merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`).
+- [~] **Phase 5.5.5 (`TSK-521` — Conditionally Accepted)**: Print Stylesheet & Clean Observation Sheets conditionally accepted for development progress on Dec 3, 2026 (blank rubric hiding & mobile nav exclusion confirmed; `PRINT-DEBT-01`..`PRINT-DEBT-04` deferred; merged to `main`).
 - [ ] **Phase 6 (`TSK-601`..`TSK-603` — Strictly Paused)**: Multi-tier approvals, observation release policies & teacher acknowledgement, and Corrective Actions Tracker (do not begin until authorized).

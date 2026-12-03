@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 5.5.5 - TSK-521] - 2026-12-03 (Conditionally Accepted — Deferred Print Refinement)
+
+### Print Stylesheet & Clean Observation Sheets
+- **Print Stylesheet (`site.css`)**: Added `@media print` A4 rules, chrome/navigation/modal/drawer hiding (including `.bottom-nav`), full-width single-column layout resets, `.print-textarea-mirror` for multi-page remarks, and `body.print-blank` blank rubric mode.
+- **Observation Sheet Print UI (`Details.cshtml`, `_TaskCriterionItem.cshtml`)**: Added `.print-only` official observation sheet header, 3-column signature block, **Print Observation Sheet** & **Print Blank Rubric** buttons, and `switchStudent` print metadata synchronization.
+- **Conditional Acceptance & Deferred Backlog**: Blank response hiding and mobile navigation exclusion manually confirmed. Unresolved items deferred to `PRINT-DEBT-01` (Student Print Identity and Status Accuracy), `PRINT-DEBT-02` (Pagination and Content Fragmentation), `PRINT-DEBT-03` (Professional Print/PDF Design), and `PRINT-DEBT-04` (Full Print Validation Matrix). Printed sheets are provisional until `PRINT-DEBT-01` is resolved.
+
 ## [Phase 5.5.4 - TSK-520] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
 
 ### Principal Review Drawer & One-Click Approval Workflow (+ MT-554-08 Hotfix)
