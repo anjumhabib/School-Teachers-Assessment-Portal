@@ -95,6 +95,23 @@ else
             }
         </div>
 
+        <!-- Blank Rubric Print Area (Print Blank Mode Only) -->
+        <div class="print-blank-only">
+            @if (Model.ResponseType == "Rating1To5" || Model.ResponseType == "Rating")
+            {
+                <div class="print-blank-scale">[ ] 1 &nbsp;&nbsp; [ ] 2 &nbsp;&nbsp; [ ] 3 &nbsp;&nbsp; [ ] 4 &nbsp;&nbsp; [ ] 5 &nbsp;&nbsp; [ ] N/A</div>
+            }
+            else if (Model.ResponseType == "YesNo")
+            {
+                <div class="print-blank-scale">[ ] Yes &nbsp;&nbsp;&nbsp; [ ] No &nbsp;&nbsp;&nbsp; [ ] N/A</div>
+            }
+            else
+            {
+                <div class="print-blank-lines"></div>
+                <div class="print-blank-lines"></div>
+            }
+        </div>
+
         <!-- Dynamic Response Control based on ResponseType -->
         <div class="criterion-input-container" id="container-@Model.CriterionId">
             @if (Model.ResponseType == "Rating1To5" || Model.ResponseType == "Rating")

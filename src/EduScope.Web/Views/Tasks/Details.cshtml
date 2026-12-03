@@ -301,6 +301,12 @@
                 </div>
                 <div class="card-pad">
                     <textarea id="overall-remarks" class="input" rows="3" placeholder="Summarize strengths, coaching notes, or follow-up steps..." style="width:100%;" @(isReadOnly ? "disabled" : "")>@primaryInstance?.EvaluatorRemarks</textarea>
+                    <div class="print-only print-textarea-mirror" id="print-overall-remarks-mirror">@(string.IsNullOrWhiteSpace(primaryInstance?.EvaluatorRemarks) ? "—" : primaryInstance.EvaluatorRemarks)</div>
+                    <div class="print-blank-only">
+                        <div class="print-blank-lines"></div>
+                        <div class="print-blank-lines"></div>
+                        <div class="print-blank-lines"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -402,10 +408,32 @@
 </div>
 
 <script>
+    function syncPrintTextareaMirrors() {
+        document.querySelectorAll('textarea').forEach(function (ta) {
+            if (ta.id === 'overall-remarks') {
+                var ovMirror = document.getElementById('print-overall-remarks-mirror');
+                if (ovMirror) {
+                    ovMirror.textContent = ta.value && ta.value.trim().length > 0 ? ta.value : '—';
+                }
+                return;
+            }
+            var mirror = ta.nextElementSibling;
+            if (!mirror || !mirror.classList.contains('print-textarea-mirror')) {
+                mirror = document.createElement('div');
+                mirror.className = 'print-only print-textarea-mirror';
+                ta.parentNode.insertBefore(mirror, ta.nextSibling);
+            }
+            mirror.textContent = ta.value && ta.value.trim().length > 0 ? ta.value : '—';
+        });
+    }
     function printObservationSheet(isBlank) {
+        syncPrintTextareaMirrors();
         document.body.classList.toggle('print-blank', !!isBlank);
         window.print();
     }
+    window.addEventListener('beforeprint', function () {
+        syncPrintTextareaMirrors();
+    });
     window.addEventListener('afterprint', function () {
         document.body.classList.remove('print-blank');
     });

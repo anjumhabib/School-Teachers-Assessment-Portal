@@ -1564,7 +1564,9 @@ body.review-drawer-open {
   /* Hide all navigation, action bars, modals, drawers, and interactive chrome */
   .sidebar,
   .topbar,
+  .bottom-nav,
   .mobile-nav,
+  .nav-footer,
   .breadcrumbs,
   .page-head .actions,
   .sticky-action-bar,
@@ -1580,7 +1582,7 @@ body.review-drawer-open {
     display: none !important;
   }
 
-  /* Reset layout containers to full-width single-column flow */
+  /* Reset layout containers to full-width single-column flow without clipping */
   .app,
   .main,
   .content,
@@ -1590,8 +1592,11 @@ body.review-drawer-open {
   .grid-2,
   .two-col {
     display: block !important;
+    position: static !important;
     width: 100% !important;
     max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
@@ -1603,8 +1608,35 @@ body.review-drawer-open {
     border-radius: 6px !important;
     margin-bottom: 12px !important;
     background: #ffffff !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  .rubric-row-head {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  /* Expandable print mirror for textareas so long remarks never clip */
+  textarea.input,
+  textarea {
+    display: none !important;
+  }
+
+  .print-textarea-mirror {
+    display: block !important;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 8px 10px;
+    min-height: 32px;
+    font-size: 10pt;
+    line-height: 1.45;
+    color: #0f172a;
+    background: #ffffff;
   }
 
   .card-head {
@@ -1732,7 +1764,15 @@ body.review-drawer-open {
   }
 
   /* Blank rubric mode for offline walkthroughs */
-  body.print-blank .print-hide-when-blank {
+  body.print-blank .print-hide-when-blank,
+  body.print-blank #live-score-badge,
+  body.print-blank .criterion-input-container,
+  body.print-blank .rubric-na-label,
+  body.print-blank .rating-selected-row,
+  body.print-blank .print-textarea-mirror,
+  body.print-blank .evidence-list,
+  body.print-blank .na-reason-wrap,
+  body.print-blank .criterion-notes-wrap {
     display: none !important;
   }
 

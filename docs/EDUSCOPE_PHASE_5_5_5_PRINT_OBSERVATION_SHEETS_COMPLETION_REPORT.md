@@ -1,7 +1,7 @@
 # EduScope — Phase 5.5.5 (TSK-521): Print Stylesheet & Clean Observation Sheets Completion Report
 
 - **Milestone**: Phase 5.5.5 (`TSK-521`)
-- **Status**: **InReview — Implemented & Automated Verified; Awaiting Product Owner Manual Acceptance**
+- **Status**: **InReview — Functional Print Hotfix Implemented, Awaiting Product Owner Final Retest**
 - **Git Branch**: `feature/phase-5-5-5-print-observation-sheets` (created from `main` commit `9b4348f6a18241daf3f38da33f0748086668e313`)
 - **Database Safety**: Zero schema migrations. Protected databases `EduScopeDb` and `EduScopeDb_New` verified strictly untouched. All automated integration tests ran against isolated disposable `EduScope_IT_*` databases.
 
@@ -43,3 +43,26 @@ Phase 5.5.5 delivers clean, professional printable teacher and student observati
 - **Release Build**: `dotnet build EduScope.slnx --configuration Release` → **0 Warnings, 0 Errors**.
 - **Automated Test Suite**: `dotnet test EduScope.slnx --configuration Debug --no-build` → **51/51 Unit Tests + 184/184 Integration Tests = 235/235 Passing (100% Green)**.
 - **Phase 6 Status**: Strictly paused.
+
+---
+
+## 4. Functional Print Hotfix (Post-Initial PO Testing)
+
+Three functional printing defects identified in `01.pdf`–`04.pdf` were fixed without redesigning the print layout (professional print/PDF design remains deferred technical debt):
+
+1. **Fix 1 — Blank Rubric Hides All Saved Answers & Scores**:
+   - *Root Cause*: `body.print-blank` only hid `.print-hide-when-blank`, leaving `.criterion-input-container`, `#live-score-badge`, `.rating-selected-row`, `.print-textarea-mirror`, and remarks visible.
+   - *Fix*: Added `.print-blank-only` blank response areas in `_TaskCriterionItem.cshtml` and `Details.cshtml`, and hid all filled response containers/badges/mirrors under `body.print-blank` in `site.css` while preserving criterion questions and restoring live state on `afterprint`.
+2. **Fix 2 — Mobile Bottom Navigation Hidden in Print**:
+   - *Root Cause*: `_Layout.cshtml` uses `.bottom-nav` (and `.nav-footer`), which was missing from `@media print { ... display: none !important; }`.
+   - *Fix*: Added `.bottom-nav` and `.nav-footer` to `@media print` hide rules in `site.css`.
+3. **Fix 3 — Clipped Remarks & Pagination**:
+   - *Root Cause*: `<textarea>` elements clip to their on-screen `rows` height in print, and `break-inside: avoid` on `.card` forced oversized cards to clip.
+   - *Fix*: Added `.print-textarea-mirror` synced on `beforeprint`, removed `break-inside: avoid` from `.card`, and reset `overflow: visible !important; height: auto !important; position: static !important;` on layout containers.
+
+### Product Owner Visual Studio 2026 F5 Retest Checklist
+- **HT-555-01**: Open a completed observation on `/tasks/{id}`, click **Print Observation Sheet** → verify saved answers, remarks, and score appear.
+- **HT-555-02**: Click **Print Blank Rubric** → verify questions/instructions appear with blank response areas and zero saved answers, remarks, or score.
+- **HT-555-03**: Print from both desktop and mobile (`320px`/`375px`/`390px`) viewports → verify no sidebar, topbar, or `.bottom-nav` appears.
+- **HT-555-04**: Print an observation with long multiline remarks → verify remarks wrap completely across page breaks without clipping.
+- **HT-555-05**: Run Completed → Blank → Completed print sequence and switch students in a batch → verify live on-screen responses and student isolation remain intact.
