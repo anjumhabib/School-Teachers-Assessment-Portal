@@ -256,7 +256,7 @@
             <div class="review-decision-title" id="drawer-approve-confirm-text">Confirm approval for this assessment?</div>
             <textarea id="drawer-approve-remarks" class="input" rows="2" placeholder="Optional supervisory commendation or endorsement notes..."></textarea>
             <div class="review-decision-actions">
-                <button type="button" class="btn sm" onclick="hideDecisionPanels()">Cancel</button>
+                <button type="button" class="btn sm" onclick="hideDecisionPanels(true)">Cancel</button>
                 <button type="button" id="btn-drawer-confirm-approve" class="btn sm primary green" onclick="submitDrawerApprove()">Confirm Approval</button>
             </div>
         </div>
@@ -268,7 +268,7 @@
             <textarea id="drawer-return-reason" class="input" rows="3" required placeholder="Explain what evidence, scoring, or observations need revision..."></textarea>
             <div id="drawer-return-validation" class="small" style="color:#dc2626; font-weight:600; margin-top:4px; display:none;"></div>
             <div class="review-decision-actions">
-                <button type="button" class="btn sm" onclick="hideDecisionPanels()">Cancel</button>
+                <button type="button" class="btn sm" onclick="hideDecisionPanels(true)">Cancel</button>
                 <button type="button" id="btn-drawer-confirm-return" class="btn sm primary red" onclick="submitDrawerReturn()">Submit Return</button>
             </div>
         </div>
@@ -389,6 +389,7 @@
 
         backdrop.hidden = false;
         drawer.hidden = false;
+        document.documentElement.classList.add('review-drawer-open');
         document.body.classList.add('review-drawer-open');
 
         setTimeout(function () {
@@ -689,10 +690,24 @@
         document.getElementById('drawer-return-reason').focus();
     }
 
-    function hideDecisionPanels() {
+    function hideDecisionPanels(restoreFocus) {
+        var wasApproveOpen = !document.getElementById('drawer-approve-panel').hidden;
+        var wasReturnOpen = !document.getElementById('drawer-return-panel').hidden;
         document.getElementById('drawer-approve-panel').hidden = true;
         document.getElementById('drawer-return-panel').hidden = true;
         document.getElementById('drawer-return-validation').style.display = 'none';
+
+        if (restoreFocus) {
+            var targetBtn = wasReturnOpen
+                ? document.getElementById('btn-drawer-return')
+                : (wasApproveOpen ? document.getElementById('btn-drawer-approve') : null);
+            if (targetBtn && !targetBtn.disabled) {
+                targetBtn.focus();
+            } else {
+                var closeBtn = document.getElementById('review-drawer-close');
+                if (closeBtn) closeBtn.focus();
+            }
+        }
     }
 
     function clearMutationBanner() {
@@ -866,6 +881,7 @@
 
         drawer.hidden = true;
         backdrop.hidden = true;
+        document.documentElement.classList.remove('review-drawer-open');
         document.body.classList.remove('review-drawer-open');
 
         if (appShell) {

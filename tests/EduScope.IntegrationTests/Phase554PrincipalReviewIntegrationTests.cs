@@ -712,6 +712,30 @@ public class Phase554MvcReviewDrawerTests : IClassFixture<EduScopeWebTestFactory
         Assert.Equal(HttpStatusCode.Forbidden, (await teacherClient.GetAsync("/reviews")).StatusCode);
     }
 
+    [Fact]
+    public async Task MvcReviewsIndex_Hotfix_IncludesMobileTableWidthReset_AndScrollRestorationGuards()
+    {
+        using var client = CreateAuthenticatedClient("Principal");
+
+        var indexResp = await client.GetAsync("/reviews");
+        Assert.Equal(HttpStatusCode.OK, indexResp.StatusCode);
+        var html = WebUtility.HtmlDecode(await indexResp.Content.ReadAsStringAsync());
+
+        // Cancel buttons restore focus inside the drawer without closing/unlocking parent drawer
+        Assert.Contains("hideDecisionPanels(true)", html);
+        Assert.Contains("document.documentElement.classList.add('review-drawer-open')", html);
+        Assert.Contains("document.documentElement.classList.remove('review-drawer-open')", html);
+
+        var cssResp = await client.GetAsync("/css/site.css");
+        Assert.Equal(HttpStatusCode.OK, cssResp.StatusCode);
+        var css = await cssResp.Content.ReadAsStringAsync();
+
+        // Mobile queue table removes inherited .tbl min-width: 630px; drawer body isolates scroll
+        Assert.Contains("min-width: 0 !important;", css);
+        Assert.Contains("html.review-drawer-open,", css);
+        Assert.Contains("overscroll-behavior: contain;", css);
+    }
+
     private static class Phase554StubData
     {
         public static readonly Guid Task1Id = Guid.Parse("55400000-0000-0000-0000-000000000001");

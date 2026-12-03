@@ -1052,8 +1052,11 @@ details.nav-section-details summary:hover { color: #cbd5e1; }
 /* ==========================================================================
    Phase 5.5.4: Principal Review Queue & Slide-Over Review Drawer
    ========================================================================== */
+html.review-drawer-open,
 body.review-drawer-open {
-  overflow: hidden;
+  overflow: hidden !important;
+  height: 100% !important;
+  overscroll-behavior: none;
 }
 
 .review-kpi-card {
@@ -1192,8 +1195,12 @@ body.review-drawer-open {
 
 .review-drawer-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
@@ -1471,6 +1478,16 @@ body.review-drawer-open {
     grid-template-columns: 1fr;
     gap: 10px;
   }
+  .review-type-tabs {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .reviews-queue-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
   .reviews-queue-table thead {
     display: none;
   }
@@ -1479,6 +1496,8 @@ body.review-drawer-open {
   .reviews-queue-table td {
     display: block;
     width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
   }
   .reviews-queue-table tr.review-row {
     border: 1px solid #e2e8f0;

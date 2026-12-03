@@ -86,7 +86,34 @@ Phase 5.5.4 completes the final operational link of **Principal Assigns → Coor
 
 ---
 
-## 6. Next Steps
+## 6. MT-554-08 Hotfix (December 3, 2026)
 
-- **Current State**: Phase 5.5.4 (**TSK-520**) is implemented and verified automatically (`234/234` tests passing + styled responsive browser verification) on branch **`feature/phase-5-5-4-principal-review-ux`**. **Awaiting Product Owner manual execution of `MT-554-01` through `MT-554-09` before formal acceptance and merge to `main`.**
+### Root Causes & Fixes
+1. **Defect 1 — Mobile Review Queue Horizontal Overflow**:
+   - **Root Cause**: `.reviews-queue-table` inherited `min-width: 630px` from `.tbl` in `site.css`, stretching mobile card rows to `630px` across `320px–430px` viewports.
+   - **Fix**: Added `min-width: 0 !important; width: 100%; max-width: 100%; display: block;` on `.reviews-queue-table` (and `min-width: 0; box-sizing: border-box;` on mobile cells + `flex-wrap: wrap;` on `.review-type-tabs`) inside `@media(max-width: 768px)` in `src/EduScope.Web/wwwroot/css/site.css`.
+2. **Defect 2 — Drawer Scroll Breaks After Cancelling Approve/Return**:
+   - **Root Cause**: `hideDecisionPanels()` hid the focused `<textarea>` inside `#drawer-approve-panel`/`#drawer-return-panel`, dropping focus to `document.body`; additionally `body.review-drawer-open` did not lock `html` (`document.documentElement`) and `.review-drawer-body` lacked `overscroll-behavior: contain; min-height: 0; touch-action: pan-y;`.
+   - **Fix**: Added `html.review-drawer-open, body.review-drawer-open { overflow: hidden !important; height: 100% !important; overscroll-behavior: none; }` and `overscroll-behavior: contain; touch-action: pan-y; min-height: 0;` on `.review-drawer-body`, toggled `document.documentElement.classList` alongside `document.body.classList`, and updated `hideDecisionPanels(true)` in `src/EduScope.Web/Views/Reviews/Index.cshtml` to restore focus to `#btn-drawer-approve` / `#btn-drawer-return` without touching drawer scroll lock.
+- **Hotfix Verification**:
+  - `Release` build: **0 Warnings, 0 Errors**; **51/51 Unit + 184/184 Integration = 235/235 Passed**.
+  - Real-wheel Puppeteer scroll + 7-viewport (`320px, 360px, 375px, 390px, 430px, 768px, 1280px`) checks passed with `twOverflow=false`, `scrollWidth == innerWidth`, `rootScrollY == 0` while drawer scrolled across Sequences A–F on both Desktop & Mobile.
+
+### Visual Studio 2026 Manual Retest Checklist (`HT-554-01` to `HT-554-05`)
+
+| Check ID | Scenario | Steps | Expected Result | PASS / FAIL |
+| :--- | :--- | :--- | :--- | :--- |
+| **HT-554-01** | **Mobile Queue Width** | Open `/reviews` at `320px`, `375px`, and `390px` | Cards, badges, search/filters, and **Review Assessment →** buttons fit inside the viewport with zero horizontal scroll. | ☐ PASS / ☐ FAIL |
+| **HT-554-02** | **Approve Cancel Scroll** | Open drawer → Scroll → Click **Approve Assessment** → Click **Cancel** → Scroll drawer | Drawer stays open, remains scrollable, and root page stays locked. | ☐ PASS / ☐ FAIL |
+| **HT-554-03** | **Return Cancel Scroll** | Open drawer → Scroll → Click **Return for Correction** → Click **Cancel** → Scroll drawer | Drawer stays open, remains scrollable, and root page stays locked. | ☐ PASS / ☐ FAIL |
+| **HT-554-04** | **Repeated Cancel & Focus** | Repeat Approve→Cancel→Return→Cancel, then press `Escape` | Focus stays inside drawer during cancellations; `Escape` closes drawer and restores root scrolling. | ☐ PASS / ☐ FAIL |
+| **HT-554-05** | **Approve/Return Regression** | Complete one Approve and one Return via drawer | Queue removes row dynamically and updates counts cleanly. | ☐ PASS / ☐ FAIL |
+
+*(Note: Physical-device mobile keyboard testing remains unverified device-specific.)*
+
+---
+
+## 7. Next Steps
+
+- **Current State**: Phase 5.5.4 (**TSK-520**) hotfix is implemented and automatically verified (`235/235` tests passing + real-scroll & 7-viewport browser verification) on branch **`feature/phase-5-5-4-principal-review-ux`**. **Awaiting Product Owner retest (`HT-554-01..05`) and manual acceptance before merging to `main`.**
 - **Paused Milestones**: Phase 5.5.5 (`TSK-521`) and Phase 6 (`TSK-601..603`) remain strictly paused.

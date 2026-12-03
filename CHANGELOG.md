@@ -3,9 +3,9 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 5.5.4 - TSK-520] - 2026-12-03 (InReview — Awaiting Product Owner Manual Acceptance)
+## [Phase 5.5.4 - TSK-520] - 2026-12-03 (Hotfix Implemented — Awaiting Product Owner Retest)
 
-### Principal Review Drawer & One-Click Approval Workflow
+### Principal Review Drawer & One-Click Approval Workflow (+ MT-554-08 Hotfix)
 - **Principal Review Queue & Lazy Detail Endpoint (`AssessmentReviewService.cs`, `AssessmentReviewsController.cs`, `ReviewsController.cs`)**:
   - Added single-instance `ReviewDetailDto` (`GET /api/v1/assessment-reviews/{id}` and MVC proxy `GET /reviews/{id}/details`) loading full hierarchical rubric criteria via shared `TaskCriterionTreeMapper.BuildCriteriaTree` only when the drawer opens (zero N+1 queries, lightweight summary `/reviews` page).
   - Consolidated supervisory role, tenant, school, branch, and self-evaluation validation into `EnsureSupervisoryAuthority` and `IsSelfEvaluation` / `CanApproveOrReturn` flags.
