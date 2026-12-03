@@ -84,42 +84,6 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
         var today = SchoolDateTimeHelper.GetLocalToday();
 
-        if (!string.IsNullOrWhiteSpace(statusTab))
-        {
-            switch (statusTab.ToLowerInvariant())
-            {
-                case "today":
-                    query = query.Where(t => (t.ScheduledDate.Date == today || t.DueDate.Date == today) &&
-                                             t.Status != TaskOccurrenceStatus.Approved &&
-                                             t.Status != TaskOccurrenceStatus.Cancelled);
-                    break;
-                case "upcoming":
-                    query = query.Where(t => t.ScheduledDate.Date > today && t.Status != TaskOccurrenceStatus.Submitted && t.Status != TaskOccurrenceStatus.Approved);
-                    break;
-                case "pending":
-                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Scheduled);
-                    break;
-                case "inprogress":
-                    query = query.Where(t => t.Status == TaskOccurrenceStatus.InProgress);
-                    break;
-                case "submitted":
-                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Submitted || t.Status == TaskOccurrenceStatus.UnderReview);
-                    break;
-                case "returned":
-                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Returned);
-                    break;
-                case "approved":
-                    query = query.Where(t => t.Status == TaskOccurrenceStatus.Approved);
-                    break;
-                case "overdue":
-                    query = query.Where(t => t.DueDate.Date < today && t.Status != TaskOccurrenceStatus.Submitted && t.Status != TaskOccurrenceStatus.Approved);
-                    break;
-                case "all":
-                default:
-                    break;
-            }
-        }
-
         var occurrences = await query
             .OrderBy(t => t.IdempotencyKey.StartsWith("INIT_TASK_") ? 0 : 1)
             .ThenBy(t => t.IdempotencyKey)
@@ -128,6 +92,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
         var schoolIds = occurrences.Select(o => o.SchoolId).Distinct().ToList();
         var branchIds = occurrences.Select(o => o.BranchId).Distinct().ToList();
+        var sectionIds = occurrences.Where(o => o.ClassSectionId.HasValue).Select(o => o.ClassSectionId!.Value).Distinct().ToList();
+        var occIds = occurrences.Select(o => o.Id).ToList();
 
         var schools = await _context.Schools.IgnoreQueryFilters()
             .Where(s => schoolIds.Contains(s.Id))
@@ -137,11 +103,45 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             .Where(b => branchIds.Contains(b.Id))
             .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
+        var sections = sectionIds.Count > 0
+            ? await _context.ClassSections.IgnoreQueryFilters()
+                .Where(s => sectionIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
+            : new Dictionary<Guid, string>();
+
+        var instanceSummaries = occIds.Count > 0
+            ? await _context.AssessmentInstances
+                .AsNoTracking()
+                .Where(a => occIds.Contains(a.TaskOccurrenceId))
+                .Select(a => new InstanceBucketSummary(
+                    a.Id,
+                    a.TaskOccurrenceId,
+                    a.TargetId,
+                    a.TargetType,
+                    a.TargetDisplayName,
+                    a.Status,
+                    a.ReturnReason,
+                    a.EvaluatorRemarks,
+                    a.Responses.Any()))
+                .ToListAsync(ct)
+            : new List<InstanceBucketSummary>();
+
+        var instancesByOcc = instanceSummaries
+            .GroupBy(i => i.TaskOccurrenceId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         var dtoList = new List<TaskDto>();
         for (int i = 0; i < occurrences.Count; i++)
         {
             var code = $"T-100{i + 1}";
-            dtoList.Add(MapToTaskDto(occurrences[i], code, schools, branches));
+            var occ = occurrences[i];
+            instancesByOcc.TryGetValue(occ.Id, out var occInstances);
+            dtoList.Add(MapToTaskDto(occ, code, schools, branches, sections, occInstances, today));
+        }
+
+        if (!string.IsNullOrWhiteSpace(statusTab))
+        {
+            dtoList = FilterTasksByTab(dtoList, statusTab, today);
         }
 
         return dtoList;
@@ -191,8 +191,27 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
         var schools = school != null ? new Dictionary<Guid, string> { [school.Id] = school.Name } : new Dictionary<Guid, string>();
         var branches = branch != null ? new Dictionary<Guid, string> { [branch.Id] = branch.Name } : new Dictionary<Guid, string>();
+        var sections = occ.ClassSectionId.HasValue
+            ? await _context.ClassSections.IgnoreQueryFilters()
+                .Where(s => s.Id == occ.ClassSectionId.Value)
+                .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
+            : new Dictionary<Guid, string>();
+        var occInstances = await _context.AssessmentInstances
+            .AsNoTracking()
+            .Where(a => a.TaskOccurrenceId == occ.Id)
+            .Select(a => new InstanceBucketSummary(
+                a.Id,
+                a.TaskOccurrenceId,
+                a.TargetId,
+                a.TargetType,
+                a.TargetDisplayName,
+                a.Status,
+                a.ReturnReason,
+                a.EvaluatorRemarks,
+                a.Responses.Any()))
+            .ToListAsync(ct);
 
-        return MapToTaskDto(occ, code, schools, branches);
+        return MapToTaskDto(occ, code, schools, branches, sections, occInstances, SchoolDateTimeHelper.GetLocalToday());
     }
 
     public async Task<TaskDetailDto?> GetTaskDetailsAsync(string idOrCode, Guid? instanceId = null, CancellationToken ct = default)
@@ -409,7 +428,24 @@ public class AssessmentExecutionService : IAssessmentExecutionService
              occ.Status == TaskOccurrenceStatus.Returned ||
              instances.Any(i => i.Status == AssessmentStatus.Draft || i.Status == AssessmentStatus.Returned));
 
-        var taskDto = MapToTaskDto(occ, code, schools, branches);
+        var instanceSummaries = instances.Select(a => new InstanceBucketSummary(
+            a.Id,
+            a.TaskOccurrenceId,
+            a.TargetId,
+            a.TargetType,
+            a.TargetDisplayName,
+            a.Status,
+            a.ReturnReason,
+            a.EvaluatorRemarks,
+            a.Responses != null && a.Responses.Count > 0)).ToList();
+
+        var sections = occ.ClassSectionId.HasValue
+            ? await _context.ClassSections.IgnoreQueryFilters()
+                .Where(s => s.Id == occ.ClassSectionId.Value)
+                .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
+            : new Dictionary<Guid, string>();
+
+        var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday());
         return new TaskDetailDto(taskDto, instanceDtos, criteriaTree, canExecute, isEvaluator);
     }
 
@@ -450,7 +486,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             RequireEvidence: c.RequireEvidence,
             Description: c.Description,
             ChoiceOptionsJson: c.ChoiceOptionsJson,
-            Children: childrenDtos
+            Children: childrenDtos,
+            AttachmentFileId: existingResp?.AttachmentFileId,
+            AttachmentFileName: existingResp?.AttachmentFileName
         );
 
         foreach (var child in childLookup[c.Id].OrderBy(ch => ch.DisplayOrder))
@@ -1212,14 +1250,178 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         return (null, idOrCode);
     }
 
+    private sealed record InstanceBucketSummary(
+        Guid Id,
+        Guid TaskOccurrenceId,
+        Guid TargetId,
+        AssessmentTargetType TargetType,
+        string TargetDisplayName,
+        AssessmentStatus Status,
+        string? ReturnReason,
+        string? EvaluatorRemarks,
+        bool HasResponses);
+
+    private static List<TaskDto> FilterTasksByTab(List<TaskDto> tasks, string statusTab, DateTime today)
+    {
+        return statusTab.Trim().ToLowerInvariant() switch
+        {
+            "todo" or "to-do" or "pending" => tasks.Where(t => t.TaskBucket == "todo").ToList(),
+            "in-progress" or "inprogress" => tasks.Where(t => t.TaskBucket == "in-progress").ToList(),
+            "action-needed" or "actionneeded" => tasks.Where(t => t.TaskBucket == "action-needed").ToList(),
+            "returned" => tasks.Where(t => t.TaskBucket == "action-needed" || t.Status == "Returned").ToList(),
+            "completed" => tasks.Where(t => t.TaskBucket == "completed").ToList(),
+            "submitted" => tasks.Where(t => t.Status == "Submitted" || t.Status == "UnderReview").ToList(),
+            "approved" => tasks.Where(t => t.Status == "Approved").ToList(),
+            "today" => tasks.Where(t => (t.ScheduledDate.Date == today || t.DueDate.Date == today) &&
+                                        t.Status != "Approved" && t.Status != "Cancelled").ToList(),
+            "upcoming" => tasks.Where(t => t.ScheduledDate.Date > today &&
+                                           t.Status != "Submitted" && t.Status != "UnderReview" && t.Status != "Approved").ToList(),
+            "overdue" => tasks.Where(t => t.DueDate.Date < today &&
+                                          t.Status != "Submitted" && t.Status != "UnderReview" && t.Status != "Approved").ToList(),
+            _ => tasks
+        };
+    }
+
     private TaskDto MapToTaskDto(
         TaskOccurrence occ,
         string code,
         Dictionary<Guid, string> schools,
-        Dictionary<Guid, string> branches)
+        Dictionary<Guid, string> branches,
+        Dictionary<Guid, string>? sections = null,
+        List<InstanceBucketSummary>? instances = null,
+        DateTime? localToday = null)
     {
         schools.TryGetValue(occ.SchoolId, out var schoolName);
         branches.TryGetValue(occ.BranchId, out var branchName);
+        string? sectionName = null;
+        if (occ.ClassSectionId.HasValue && sections != null)
+        {
+            sections.TryGetValue(occ.ClassSectionId.Value, out sectionName);
+        }
+
+        var today = localToday ?? SchoolDateTimeHelper.GetLocalToday();
+        var rawInstances = instances ?? new List<InstanceBucketSummary>();
+
+        bool hasStudentRosterInstances = rawInstances.Any(i => i.TargetType == AssessmentTargetType.Student &&
+            !string.IsNullOrEmpty(i.TargetDisplayName) && i.TargetDisplayName.Contains("Roll:"));
+
+        var effectiveInstances = hasStudentRosterInstances
+            ? rawInstances.Where(i => i.HasResponses ||
+                (i.TargetDisplayName != occ.TargetName &&
+                 !(i.TargetDisplayName != null && (i.TargetDisplayName.EndsWith("- Roster") || i.TargetDisplayName.Contains(" Roster")))))
+                .ToList()
+            : rawInstances;
+
+        bool isBatch = string.Equals(occ.ExecutionMode, "PerStudent", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(occ.ExecutionMode, "Batch", StringComparison.OrdinalIgnoreCase) ||
+                       effectiveInstances.Count > 1;
+
+        int totalInst = effectiveInstances.Count;
+        int draftInst = effectiveInstances.Count(i => i.Status == AssessmentStatus.Draft);
+        int submittedInst = effectiveInstances.Count(i => i.Status == AssessmentStatus.Submitted || i.Status == AssessmentStatus.UnderReview);
+        int returnedInst = effectiveInstances.Count(i => i.Status == AssessmentStatus.Returned);
+        int approvedInst = effectiveInstances.Count(i => i.Status == AssessmentStatus.Approved);
+
+        bool hasSavedWork = occ.Status == TaskOccurrenceStatus.InProgress ||
+            effectiveInstances.Any(i => i.HasResponses || !string.IsNullOrWhiteSpace(i.EvaluatorRemarks));
+
+        bool isCompletedOcc = occ.Status == TaskOccurrenceStatus.Submitted ||
+                              occ.Status == TaskOccurrenceStatus.UnderReview ||
+                              occ.Status == TaskOccurrenceStatus.Approved ||
+                              occ.Status == TaskOccurrenceStatus.Cancelled;
+
+        bool isUpcoming = occ.ScheduledDate.Date > today && !isCompletedOcc;
+        bool isOverdue = occ.DueDate.Date < today && !isCompletedOcc;
+
+        string taskBucket;
+        if (isBatch)
+        {
+            if (returnedInst > 0 || occ.Status == TaskOccurrenceStatus.Returned)
+            {
+                taskBucket = "action-needed";
+            }
+            else if ((totalInst > 0 && approvedInst == totalInst) || occ.Status == TaskOccurrenceStatus.Approved)
+            {
+                taskBucket = "completed";
+            }
+            else if ((totalInst > 0 && (submittedInst + approvedInst) == totalInst) ||
+                     occ.Status == TaskOccurrenceStatus.Submitted ||
+                     occ.Status == TaskOccurrenceStatus.UnderReview)
+            {
+                taskBucket = "completed";
+            }
+            else if (occ.Status == TaskOccurrenceStatus.InProgress || hasSavedWork || submittedInst > 0 || approvedInst > 0)
+            {
+                taskBucket = "in-progress";
+            }
+            else
+            {
+                taskBucket = "todo";
+            }
+        }
+        else
+        {
+            if (occ.Status == TaskOccurrenceStatus.Returned || returnedInst > 0)
+            {
+                taskBucket = "action-needed";
+            }
+            else if (occ.Status == TaskOccurrenceStatus.Approved || approvedInst > 0)
+            {
+                taskBucket = "completed";
+            }
+            else if (occ.Status == TaskOccurrenceStatus.Submitted ||
+                     occ.Status == TaskOccurrenceStatus.UnderReview ||
+                     submittedInst > 0)
+            {
+                taskBucket = "completed";
+            }
+            else if (occ.Status == TaskOccurrenceStatus.InProgress || hasSavedWork)
+            {
+                taskBucket = "in-progress";
+            }
+            else
+            {
+                taskBucket = "todo";
+            }
+        }
+
+        string effectiveStatus = occ.Status.ToString();
+        if (isBatch && totalInst > 0)
+        {
+            if (returnedInst > 0)
+            {
+                effectiveStatus = nameof(TaskOccurrenceStatus.Returned);
+            }
+            else if (approvedInst == totalInst)
+            {
+                effectiveStatus = nameof(TaskOccurrenceStatus.Approved);
+            }
+            else if (submittedInst + approvedInst == totalInst)
+            {
+                effectiveStatus = nameof(TaskOccurrenceStatus.Submitted);
+            }
+            else if (hasSavedWork || submittedInst > 0 || approvedInst > 0)
+            {
+                effectiveStatus = nameof(TaskOccurrenceStatus.InProgress);
+            }
+        }
+        else if (!isBatch && totalInst == 1)
+        {
+            var only = effectiveInstances[0];
+            if (only.Status == AssessmentStatus.Returned) effectiveStatus = nameof(TaskOccurrenceStatus.Returned);
+            else if (only.Status == AssessmentStatus.Approved) effectiveStatus = nameof(TaskOccurrenceStatus.Approved);
+            else if (only.Status == AssessmentStatus.Submitted || only.Status == AssessmentStatus.UnderReview) effectiveStatus = nameof(TaskOccurrenceStatus.Submitted);
+            else if (occ.Status == TaskOccurrenceStatus.Scheduled && hasSavedWork) effectiveStatus = nameof(TaskOccurrenceStatus.InProgress);
+        }
+
+        var effectiveReturnReason = !string.IsNullOrWhiteSpace(occ.ReturnReason)
+            ? occ.ReturnReason
+            : effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Returned && !string.IsNullOrWhiteSpace(i.ReturnReason))?.ReturnReason;
+
+        Guid? activeInstanceId = effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Returned)?.Id
+            ?? effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Draft && (i.HasResponses || !string.IsNullOrWhiteSpace(i.EvaluatorRemarks)))?.Id
+            ?? effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Draft)?.Id
+            ?? effectiveInstances.FirstOrDefault()?.Id;
 
         var criteria = occ.TemplateVersion?.Criteria ?? new List<TemplateCriterion>();
         var criteriaDtos = criteria
@@ -1256,7 +1458,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             SubjectName: occ.SubjectName,
             ScheduledDate: occ.ScheduledDate,
             DueDate: occ.DueDate,
-            Status: occ.Status.ToString(),
+            Status: effectiveStatus,
             ScorePercentage: occ.ScorePercentage,
             Remarks: occ.Remarks,
             SchoolName: schoolName ?? "Greenfield Public School",
@@ -1268,7 +1470,19 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             AssigneeUserId: occ.AssigneeUserId,
             ExecutionMode: occ.ExecutionMode,
             Priority: occ.Priority,
-            ReturnReason: occ.ReturnReason
+            ReturnReason: effectiveReturnReason,
+            TaskBucket: taskBucket,
+            IsBatch: isBatch,
+            TotalInstancesCount: totalInst,
+            DraftInstancesCount: draftInst,
+            SubmittedInstancesCount: submittedInst,
+            ReturnedInstancesCount: returnedInst,
+            ApprovedInstancesCount: approvedInst,
+            HasSavedWork: hasSavedWork,
+            IsUpcoming: isUpcoming,
+            IsOverdue: isOverdue,
+            ActiveInstanceId: activeInstanceId,
+            SectionName: sectionName
         );
     }
 

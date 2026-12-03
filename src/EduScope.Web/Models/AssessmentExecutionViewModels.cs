@@ -31,10 +31,17 @@ public class TasksIndexViewModel
     public IReadOnlyList<TaskDto> Tasks { get; set; } = new List<TaskDto>();
     public string ActiveTab { get; set; } = "all";
     public string? Search { get; set; }
+    public int ToDoCount { get; set; }
+    public int InProgressCount { get; set; }
+    public int ActionNeededCount { get; set; }
+    public int CompletedBucketCount { get; set; }
+    public int SubmittedAwaitingReviewCount { get; set; }
+    public int ApprovedBucketCount { get; set; }
+    public int TotalTasksCount { get; set; }
     public int AssignedCount => Tasks.Count;
-    public int CompletedCount => Tasks.Count(t => t.Status == "Approved" || t.Status == "Submitted");
+    public int CompletedCount => Tasks.Count(t => t.Status == "Approved" || t.Status == "Submitted" || t.Status == "UnderReview");
     public int PendingCount => Tasks.Count(t => t.Status == "InProgress" || t.Status == "Scheduled" || t.Status == "Returned");
-    public int OverdueCount => Tasks.Count(t => t.DueDate < DateTime.UtcNow.Date && t.Status != "Approved" && t.Status != "Submitted");
+    public int OverdueCount => Tasks.Count(t => t.IsOverdue || (t.DueDate.Date < DateTime.UtcNow.Date && t.Status != "Approved" && t.Status != "Submitted" && t.Status != "UnderReview"));
     public string? SuccessMessage { get; set; }
     public string? ErrorMessage { get; set; }
 }

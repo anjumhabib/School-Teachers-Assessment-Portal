@@ -9,7 +9,7 @@
         "InProgress" => "blue",
         "Scheduled" => "amber",
         "Approved" => "green",
-        "Submitted" => "purple",
+        "Submitted" or "UnderReview" => "purple",
         "Returned" => "red",
         _ => "blue"
     };
@@ -19,7 +19,7 @@
         "InProgress" => "In Progress",
         "Scheduled" => "Scheduled",
         "Approved" => "Approved",
-        "Submitted" => "Submitted",
+        "Submitted" or "UnderReview" => "Submitted — Awaiting Review",
         "Returned" => "Returned for Revision",
         _ => task.Status
     };
@@ -43,7 +43,8 @@
     var canExecute = Model.CanExecute;
     var isReadOnly = !canExecute;
     var primaryInstance = (reqInstanceId.HasValue ? Model.AssessmentInstances.FirstOrDefault(i => i.Id == reqInstanceId.Value) : null)
-        ?? Model.AssessmentInstances.FirstOrDefault(i => i.Status == "Draft" || i.Status == "Returned")
+        ?? Model.AssessmentInstances.FirstOrDefault(i => i.Status == "Returned")
+        ?? Model.AssessmentInstances.FirstOrDefault(i => i.Status == "Draft")
         ?? Model.AssessmentInstances.FirstOrDefault();
     var primaryInstanceId = primaryInstance?.Id ?? Guid.Empty;
     var primaryStatus = primaryInstance?.Status ?? task.Status;
@@ -53,6 +54,10 @@
                              Model.AssessmentInstances.Count > 1;
 
     var flatCriteriaList = FlattenTree(Model.CriteriaTree);
+    var answerableCriteriaCount = flatCriteriaList.Count(c => c.ScoringMode != "NoneGroup" && c.ResponseType != "Informational");
+    var batchCompletedCount = Model.AssessmentInstances.Count(i => i.Status == "Submitted" || i.Status == "UnderReview" || i.Status == "Approved");
+    var batchTotalCount = Model.AssessmentInstances.Count;
+    var isInitialStudentEditable = isEvaluator && (primaryStatus == "Draft" || primaryStatus == "Returned" || primaryStatus == "Scheduled" || primaryStatus == "InProgress");
 }
 
 @functions {
@@ -83,15 +88,19 @@
             </div>
             <h1>@task.Title</h1>
             <p class="lead">
-                Template: <strong>@task.TemplateName</strong> (<code>@task.TemplateCode</code>, v@(task.TemplateVersion))
-                &nbsp;·&nbsp; Target: <strong>@task.TargetName</strong> (@task.GradeName · @task.SubjectName)
+                Form: <strong>@task.TemplateName</strong>
+                &nbsp;·&nbsp; Target: <strong>@task.TargetName</strong>
+                @if (!string.IsNullOrWhiteSpace(task.GradeName) || !string.IsNullOrWhiteSpace(task.SubjectName))
+                {
+                    <span> (@task.GradeName@(string.IsNullOrWhiteSpace(task.SubjectName) ? "" : $" · {task.SubjectName}"))</span>
+                }
             </p>
         </div>
         <div class="actions">
             <a href="/tasks" class="btn">← Back to My Tasks</a>
             @if (isSupervisor)
             {
-                <div id="supervisor-actions-bar" style="display:@(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "inline-flex" : "none"); gap:8px;">
+                <div id="supervisor-actions-bar" style="display:@(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "inline-flex" : "none"); gap:8px; flex-wrap:wrap;">
                     <button type="button" id="btn-supervisor-return" class="btn" style="border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
                         ⚑ Return for Revision
                     </button>
@@ -99,15 +108,6 @@
                         ✓ Approve Assessment
                     </button>
                 </div>
-            }
-            @if (isEvaluator)
-            {
-                <button type="button" id="btn-save-draft" class="btn" onclick="saveActiveDraft()" style="display:@(primaryStatus == "Draft" || primaryStatus == "Returned" ? "inline-flex" : "none");">
-                    💾 Save @(isBatchStudentMode ? "Student Draft" : "Draft")
-                </button>
-                <button type="button" id="btn-submit-assessment" class="btn primary" onclick="submitActiveAssessment()" style="display:@(primaryStatus == "Draft" || primaryStatus == "Returned" ? "inline-flex" : "none");">
-                    ✓ Submit @(isBatchStudentMode ? "Student Assessment" : "Assessment")
-                </button>
             }
         </div>
     </div>
@@ -135,7 +135,7 @@
             <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Ready for Supervisory Review &amp; Approval</div>
             <div>Evaluation for <strong id="callout-student-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong> has been submitted by <strong>@task.AssigneeName</strong> and is ready for your quality review.</div>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn sm" style="border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
                 ⚑ Return for Revision
             </button>
@@ -146,27 +146,27 @@
     </div>
 
     <!-- Supervisor Monitoring Mode Callout (when draft/in-progress) -->
-    <div id="callout-monitoring" class="callout" style="display:@(isSupervisor && primaryStatus != "Submitted" && primaryStatus != "UnderReview" && primaryStatus != "Approved" && primaryStatus != "Returned" ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
+    <div id="callout-monitoring" class="callout" style="display:@(isSupervisor && !isEvaluator && primaryStatus != "Submitted" && primaryStatus != "UnderReview" && primaryStatus != "Approved" && primaryStatus != "Returned" ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
         <div style="font-weight:700; font-size:15px; margin-bottom:4px;">👁 Supervisory Monitoring Mode</div>
         <div>You are viewing this assessment in monitoring mode as an authorized supervisor. Direct response scoring and submission are reserved for the assigned evaluator: <strong>@task.AssigneeName</strong>.</div>
     </div>
 
     <!-- Returned for Revision Callout -->
     <div id="callout-returned" class="callout" style="display:@(primaryStatus == "Returned" ? "block" : "none"); background:#fff4f4; border-left:4px solid var(--red); color:#bf4351; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⚑ Returned for Revision by Supervisor</div>
-        <div>Reason: <strong id="callout-return-reason">@(primaryInstance?.ReturnReason ?? task.Remarks ?? "Please review and revise the marked criteria.")</strong></div>
+        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⚑ Returned for Correction by Principal</div>
+        <div>Return Reason: <strong id="callout-return-reason">@(primaryInstance?.ReturnReason ?? task.ReturnReason ?? task.Remarks ?? "Please review and revise the assessment before resubmitting.")</strong></div>
     </div>
 
     <!-- Evaluator Submitted Waiting Callout -->
     <div id="callout-submitted" class="callout" style="display:@(!isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Submitted for Supervisory Review</div>
-        <div>This assessment is currently locked awaiting approval by the school principal or senior coordinator.</div>
+        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Submitted — Awaiting Review</div>
+        <div>This assessment has been submitted and is awaiting Principal review and approval.</div>
     </div>
 
     <!-- Approved Finalized Callout -->
     <div id="callout-approved" class="callout" style="display:@(primaryStatus == "Approved" ? "block" : "none"); background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">✓ Assessment Approved &amp; Finalized</div>
-        <div>This evaluation is approved. Scores are reflected in school analytics and student/teacher reporting.</div>
+        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">✓ Approved &amp; Finalized</div>
+        <div>This evaluation has been approved by the Principal. Scores are locked and included in reports.</div>
     </div>
 
     @if (isBatchStudentMode)
@@ -175,40 +175,42 @@
         <div class="card card-pad" style="margin-bottom:20px; border-left:4px solid var(--primary);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
                 <div>
-                    <h3 class="section-title" style="margin-bottom:2px;">Student Assessments (@Model.AssessmentInstances.Count)</h3>
+                    <h3 class="section-title" style="margin-bottom:2px;">
+                        Student Assessments (<span id="batch-progress-text">@batchCompletedCount of @batchTotalCount completed</span>)
+                    </h3>
                     <span class="small subtle">
                         Selected Student: <strong id="selected-student-label" style="color:var(--text); font-size:14px;">@(primaryInstance?.TargetDisplayName ?? "None")</strong>
-                        &nbsp;·&nbsp; Status: <span id="selected-student-status-tag" class="tag sm @(primaryInstance?.Status == "Submitted" ? "purple" : (primaryInstance?.Status == "Approved" ? "green" : (primaryInstance?.Status == "Returned" ? "red" : "amber")))">@(primaryInstance?.Status ?? "Scheduled")</span>
+                        &nbsp;·&nbsp; Status: <span id="selected-student-status-tag" class="tag sm @(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "purple" : (primaryStatus == "Approved" ? "green" : (primaryStatus == "Returned" ? "red" : "amber")))">@(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "Submitted — Awaiting Review" : primaryStatus)</span>
                     </span>
                 </div>
-                <div style="display:flex; gap:8px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     @if (canExecute)
                     {
                         <button type="button" class="btn sm" id="btn-save-all-drafts" onclick="saveAllStudentDrafts()">💾 Save All Drafts</button>
-                        <button type="button" class="btn sm primary" id="btn-batch-submit" onclick="submitAllStudents()">✓ Batch Submit All</button>
+                        <button type="button" class="btn sm primary" id="btn-batch-submit" onclick="submitAllStudents()">✓ Submit Remaining Ready</button>
                     }
                 </div>
             </div>
 
-            <div style="display:flex; gap:8px; overflow-x:auto; padding-bottom:8px;" id="student-roster-bar">
+            <div class="student-roster-bar" id="student-roster-bar">
                 @for (int i = 0; i < Model.AssessmentInstances.Count; i++)
                 {
                     var inst = Model.AssessmentInstances[i];
                     var isCurrent = inst.Id == primaryInstanceId;
                     var badgeClass = inst.Status switch
                     {
-                        "Submitted" => "purple",
+                        "Submitted" or "UnderReview" => "purple",
                         "Approved" => "green",
                         "Returned" => "red",
                         _ => "amber"
                     };
 
-                    <button type="button" class="btn sm student-tab-btn @(isCurrent ? "primary" : "")" id="tab-student-@inst.Id" onclick="switchStudent('@inst.Id', '@inst.TargetDisplayName', '@inst.Status', @(inst.NormalizedPercentage?.ToString() ?? "null"))" style="white-space:nowrap; display:flex; align-items:center; gap:6px;">
+                    <button type="button" class="btn sm student-tab-btn @(isCurrent ? "primary" : "")" id="tab-student-@inst.Id" onclick="switchStudent('@inst.Id', '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.TargetDisplayName))', '@inst.Status', @(inst.NormalizedPercentage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"))">
                         <span>@inst.TargetDisplayName</span>
                         <span class="tag sm @badgeClass student-status-tag" style="font-size:10px; padding:1px 5px;">@inst.Status</span>
                         @if (inst.NormalizedPercentage.HasValue)
                         {
-                            <span class="tag sm green" style="font-size:10px; padding:1px 5px;">@inst.NormalizedPercentage.Value.ToString("F0")%</span>
+                            <span class="tag sm green student-score-tag" style="font-size:10px; padding:1px 5px;">@inst.NormalizedPercentage.Value.ToString("F0")%</span>
                         }
                     </button>
                 }
@@ -226,11 +228,11 @@
                         <h3 class="section-title" id="rubric-header-title">
                             Evaluation Criteria &amp; Rubric: <span id="current-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</span>
                         </h3>
-                        <span class="small subtle">@flatCriteriaList.Count criteria items defined in @task.TemplateName</span>
+                        <span class="small subtle">@answerableCriteriaCount assessment item(s) in @task.TemplateName</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
-                        <div id="live-score-badge" class="tag green" style="font-size:14px; font-weight:800; display:@(task.ScorePercentage.HasValue ? "inline-block" : "none");">
-                            Score: <span id="live-score-val">@(task.ScorePercentage?.ToString("F1") ?? "—")</span>%
+                        <div id="live-score-badge" class="tag green" style="font-size:14px; font-weight:800; display:@(primaryInstance?.NormalizedPercentage.HasValue == true || task.ScorePercentage.HasValue ? "inline-block" : "none");">
+                            Score: <span id="live-score-val">@((primaryInstance?.NormalizedPercentage ?? task.ScorePercentage)?.ToString("F1") ?? "—")</span>%
                         </div>
                     </div>
                 </div>
@@ -238,7 +240,7 @@
                 <div class="card-pad" id="rubric-container">
                     <!-- Submission Validation Summary Box -->
                     <div id="validation-summary-box" class="callout" style="display:none; background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
-                        <div style="font-weight:700; margin-bottom:4px;">⚠ Please resolve the following required fields before submitting:</div>
+                        <div style="font-weight:700; margin-bottom:4px;">⚠ Please complete the highlighted required items before submitting:</div>
                         <ul id="validation-summary-list" style="margin:4px 0 0 20px; padding:0; font-size:13px;"></ul>
                     </div>
 
@@ -261,10 +263,10 @@
             <!-- Remarks & General Feedback -->
             <div class="card">
                 <div class="card-head">
-                    <h3 class="section-title">Coordinator Evaluator Remarks</h3>
+                    <h3 class="section-title">Overall Coordinator Remarks</h3>
                 </div>
                 <div class="card-pad">
-                    <textarea id="overall-remarks" class="input" rows="3" placeholder="General strengths, areas for improvement, next coaching steps..." style="width:100%;" @(isReadOnly ? "disabled" : "")>@primaryInstance?.EvaluatorRemarks</textarea>
+                    <textarea id="overall-remarks" class="input" rows="3" placeholder="Summarize strengths, coaching notes, or follow-up steps..." style="width:100%;" @(isReadOnly ? "disabled" : "")>@primaryInstance?.EvaluatorRemarks</textarea>
                 </div>
             </div>
         </div>
@@ -273,29 +275,29 @@
         <div class="grid">
             <div class="card">
                 <div class="card-head">
-                    <h3 class="section-title">Assignment Context</h3>
+                    <h3 class="section-title">Assignment Details</h3>
                 </div>
                 <div class="card-pad" style="display:grid; gap:12px;">
                     <div>
-                        <div class="small subtle">Target Subject / Staff</div>
-                        <strong style="font-size:15px;" id="sidebar-target-name">@task.TargetName</strong>
+                        <div class="small subtle">Target</div>
+                        <strong style="font-size:15px;" id="sidebar-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong>
                         <div class="tag sm" style="margin-top:2px;">@task.TargetType</div>
                     </div>
                     <div style="border-top:1px solid #edf1f7; padding-top:10px;">
                         <div class="small subtle">Class &amp; Subject</div>
-                        <strong>@task.GradeName · @task.SubjectName</strong>
+                        <strong>@(string.IsNullOrWhiteSpace(task.GradeName) ? "General" : task.GradeName)@(string.IsNullOrWhiteSpace(task.SubjectName) ? "" : $" · {task.SubjectName}")</strong>
                     </div>
                     <div style="border-top:1px solid #edf1f7; padding-top:10px;">
                         <div class="small subtle">Assigned Coordinator</div>
                         <strong>@task.AssigneeName</strong>
                     </div>
                     <div style="border-top:1px solid #edf1f7; padding-top:10px;">
-                        <div class="small subtle">School &amp; Branch</div>
+                        <div class="small subtle">School &amp; Campus</div>
                         <strong>@task.SchoolName</strong>
                         <div class="small subtle">@task.BranchName</div>
                     </div>
                     <div style="border-top:1px solid #edf1f7; padding-top:10px;">
-                        <div class="small subtle">Timeline</div>
+                        <div class="small subtle">Schedule &amp; Due Date</div>
                         <div>Scheduled: <strong>@task.ScheduledDate.ToString("MMM dd, yyyy")</strong></div>
                         <div>Due Date: <strong>@task.DueDate.ToString("MMM dd, yyyy")</strong></div>
                     </div>
@@ -308,16 +310,36 @@
 
             <div class="card">
                 <div class="card-head">
-                    <h3 class="section-title">Execution Controls</h3>
+                    <h3 class="section-title">Quick Links</h3>
                 </div>
                 <div class="card-pad" style="display:grid; gap:8px;">
-                    <a href="/tasks" class="btn" style="text-align:center;">← Return to Task List</a>
+                    <a href="/tasks" class="btn" style="text-align:center;">← Back to My Tasks</a>
                     <a href="/calendar" class="btn" style="text-align:center;">🗓 View in Planner</a>
                     <button type="button" class="btn" onclick="window.print()">Print Evaluation</button>
                 </div>
             </div>
         </div>
     </div>
+
+    @if (isEvaluator)
+    {
+        <!-- Sticky Single Action Bar (Never duplicates buttons; clears mobile bottom navigation) -->
+        <div id="sticky-assessment-bar" class="sticky-action-bar card" style="display:@(isInitialStudentEditable ? "flex" : "none");">
+            <div class="sticky-action-meta">
+                <span class="small subtle">Editing for:</span>
+                <strong id="sticky-target-label">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong>
+                <span id="sticky-status-pill" class="tag sm @(primaryStatus == "Returned" ? "red" : "blue")">@(primaryStatus == "Returned" ? "Returned — Revision Needed" : "Editable Draft")</span>
+            </div>
+            <div class="sticky-action-buttons">
+                <button type="button" id="btn-save-draft" class="btn" onclick="saveActiveDraft()">
+                    💾 Save @(isBatchStudentMode ? "Student Draft" : "Draft")
+                </button>
+                <button type="button" id="btn-submit-assessment" class="btn primary" onclick="submitActiveAssessment()">
+                    ✓ Submit @(isBatchStudentMode ? "Student Assessment" : "Assessment")
+                </button>
+            </div>
+        </div>
+    }
 </div>
 
 <!-- Modal: Supervisor Approve Assessment -->
@@ -377,9 +399,9 @@
     var canExecute = @(canExecute ? "true" : "false");
     var isSupervisor = @(isSupervisor ? "true" : "false");
     var isEvaluator = @(isEvaluator ? "true" : "false");
+    var isBatchStudentMode = @(isBatchStudentMode ? "true" : "false");
     var taskId = '@task.Id';
 
-    // In-memory data store for criteria metadata and student instances
     var criteriaMeta = [
         @foreach (var c in flatCriteriaList)
         {
@@ -392,7 +414,7 @@
                 isHeading: @((c.ScoringMode == "NoneGroup" || c.ResponseType == "Informational") ? "true" : "false"),
                 minScore: @c.MinScore.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 maxScore: @c.MaxScore.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                weight: @c.Weight,
+                weight: @c.Weight.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 isRequired: @(c.IsRequired ? "true" : "false"),
                 allowNa: @(c.AllowNotApplicable ? "true" : "false"),
                 allowRemarks: @(c.AllowRemarks ? "true" : "false"),
@@ -409,7 +431,7 @@
                 id: '@inst.Id',
                 targetName: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.TargetDisplayName))',
                 status: '@inst.Status',
-                score: @(inst.NormalizedPercentage?.ToString() ?? "null"),
+                score: @(inst.NormalizedPercentage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"),
                 remarks: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.EvaluatorRemarks ?? ""))',
                 returnReason: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.ReturnReason ?? ""))',
                 responses: [
@@ -420,11 +442,13 @@
                             <text>{
                                 criterionId: '@r.CriterionId',
                                 criterionCode: '@r.CriterionCode',
-                                numericScore: @(r.NumericScore?.ToString() ?? "null"),
+                                numericScore: @(r.NumericScore?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"),
                                 stringValue: '@Html.Raw(JavaScriptEncoder.Default.Encode(r.StringValue ?? ""))',
                                 isNotApplicable: @(r.IsNotApplicable ? "true" : "false"),
                                 notApplicableReason: '@Html.Raw(JavaScriptEncoder.Default.Encode(r.NotApplicableReason ?? ""))',
-                                remarks: '@Html.Raw(JavaScriptEncoder.Default.Encode(r.Remarks ?? ""))'
+                                remarks: '@Html.Raw(JavaScriptEncoder.Default.Encode(r.Remarks ?? ""))',
+                                attachmentFileId: @(r.AttachmentFileId.HasValue ? $"'{r.AttachmentFileId.Value}'" : "null"),
+                                attachmentFileName: '@Html.Raw(JavaScriptEncoder.Default.Encode(r.AttachmentFileName ?? ""))'
                             },</text>
                         }
                     }
@@ -435,6 +459,37 @@
 
     var activeInstanceId = '@primaryInstanceId';
     var isSaving = false;
+    var isSubmitting = false;
+
+    function getSaveBtnLabel() {
+        return isBatchStudentMode ? '💾 Save Student Draft' : '💾 Save Draft';
+    }
+
+    function getSubmitBtnLabel() {
+        return isBatchStudentMode ? '✓ Submit Student Assessment' : '✓ Submit Assessment';
+    }
+
+    function isEditableStatus(status) {
+        return status === 'Draft' || status === 'Returned' || status === 'Scheduled' || status === 'InProgress';
+    }
+
+    function formatDisplayStatus(status) {
+        if (status === 'Submitted' || status === 'UnderReview') return 'Submitted — Awaiting Review';
+        if (status === 'Returned') return 'Returned for Revision';
+        if (status === 'InProgress') return 'In Progress';
+        return status || 'Draft';
+    }
+
+    function ratingLabelText(val) {
+        switch (val) {
+            case 1: return 'Selected: 1 / 5 — Needs Attention';
+            case 2: return 'Selected: 2 / 5 — Developing';
+            case 3: return 'Selected: 3 / 5 — Satisfactory';
+            case 4: return 'Selected: 4 / 5 — Good';
+            case 5: return 'Selected: 5 / 5 — Excellent';
+            default: return 'Select 1 (Poor) to 5 (Excellent)';
+        }
+    }
 
     function openSupervisorApproveModal() {
         var modal = document.getElementById('modal-supervisor-approve');
@@ -475,29 +530,11 @@
                 el.disabled = !isEditable;
                 if (el.tagName === 'BUTTON' && el.classList.contains('btn-rating')) {
                     el.style.cursor = isEditable ? 'pointer' : 'default';
-                    if (!isEditable) {
-                        if (el.classList.contains('sel')) {
-                            el.style.setProperty('background', 'var(--blue)', 'important');
-                            el.style.setProperty('color', 'white', 'important');
-                            el.style.setProperty('opacity', '1', 'important');
-                            el.style.setProperty('border-color', 'var(--blue)', 'important');
-                        } else {
-                            el.style.setProperty('background', '#f8fafc', 'important');
-                            el.style.setProperty('color', '#94a3b8', 'important');
-                            el.style.setProperty('opacity', '0.6', 'important');
-                        }
-                    } else {
-                        if (el.classList.contains('sel')) {
-                            el.style.background = 'var(--blue)';
-                            el.style.color = 'white';
-                            el.style.opacity = '1';
-                        } else {
-                            el.style.background = 'white';
-                            el.style.color = 'inherit';
-                            el.style.opacity = '1';
-                        }
-                    }
                 }
+            });
+            form.querySelectorAll('.yesno-pill').forEach(function(lbl) {
+                lbl.style.cursor = isEditable ? 'pointer' : 'default';
+                lbl.classList.toggle('readonly', !isEditable);
             });
         }
         var ovRem = document.getElementById('overall-remarks');
@@ -515,21 +552,35 @@
         var appCallout = document.getElementById('callout-approved');
         var retReasonEl = document.getElementById('callout-return-reason');
         var calloutName = document.getElementById('callout-student-name');
+        var stickyBar = document.getElementById('sticky-assessment-bar');
+        var stickyTarget = document.getElementById('sticky-target-label');
+        var stickyStatus = document.getElementById('sticky-status-pill');
         var btnSave = document.getElementById('btn-save-draft');
         var btnSub = document.getElementById('btn-submit-assessment');
+        var sidebarStatus = document.getElementById('sidebar-status-tag');
 
         if (calloutName) calloutName.textContent = studentName;
-        if (retReasonEl && returnReason) retReasonEl.textContent = returnReason;
+        if (stickyTarget) stickyTarget.textContent = studentName;
+        if (retReasonEl) retReasonEl.textContent = returnReason || 'Please review and revise the assessment before resubmitting.';
 
         var isPendingReview = (status === 'Submitted' || status === 'UnderReview');
         var isApproved = (status === 'Approved');
         var isReturned = (status === 'Returned');
         var isDraft = (status === 'Draft' || status === 'Scheduled' || status === 'InProgress');
 
-        // Evaluator execution rights check for THIS student instance:
-        var isStudentEditable = isEvaluator && (isDraft || isReturned);
+        if (stickyStatus) {
+            stickyStatus.textContent = isReturned ? 'Returned — Correction Needed' : 'Editable Draft';
+            stickyStatus.className = 'tag sm ' + (isReturned ? 'red' : 'blue');
+        }
+        if (sidebarStatus) {
+            sidebarStatus.textContent = formatDisplayStatus(status);
+            sidebarStatus.className = 'tag ' + (isPendingReview ? 'purple' : (isApproved ? 'green' : (isReturned ? 'red' : 'blue')));
+        }
+
+        var isStudentEditable = isEvaluator && isEditableStatus(status);
 
         if (isStudentEditable) {
+            if (stickyBar) stickyBar.style.display = 'flex';
             if (btnSave) btnSave.style.display = 'inline-flex';
             if (btnSub) btnSub.style.display = 'inline-flex';
             if (supBar) supBar.style.display = 'none';
@@ -541,7 +592,7 @@
 
             setFormEditable(true);
         } else {
-            // Read-only mode
+            if (stickyBar) stickyBar.style.display = 'none';
             if (btnSave) btnSave.style.display = 'none';
             if (btnSub) btnSub.style.display = 'none';
 
@@ -568,7 +619,7 @@
     function showAlert(msg, isError) {
         var el = document.getElementById('action-alert');
         el.style.display = 'block';
-        el.className = isError ? 'callout' : 'callout';
+        el.className = 'callout';
         el.style.background = isError ? '#fde8e8' : '#e8f7ee';
         el.style.borderLeft = isError ? '4px solid var(--red)' : '4px solid var(--green)';
         el.style.color = isError ? '#bf4351' : '#16866a';
@@ -578,9 +629,7 @@
 
     function clearCriterionError(id) {
         var row = document.getElementById('criterion-row-' + id);
-        if (row) {
-            row.style.borderColor = 'var(--line)';
-        }
+        if (row) row.style.borderColor = 'var(--line)';
         var errEl = document.getElementById('error_' + id);
         if (errEl) {
             errEl.textContent = '';
@@ -590,9 +639,7 @@
 
     function showCriterionError(id, msg) {
         var row = document.getElementById('criterion-row-' + id);
-        if (row) {
-            row.style.borderColor = 'var(--red)';
-        }
+        if (row) row.style.borderColor = 'var(--red)';
         var errEl = document.getElementById('error_' + id);
         if (errEl) {
             errEl.textContent = msg;
@@ -601,34 +648,34 @@
     }
 
     function clearRating(id) {
-        var group = document.querySelector('.rating-group[data-id="' + id + '"]');
+        var group = document.querySelector('.rating-pill-group[data-id="' + id + '"]');
         if (group) {
-            var buttons = group.querySelectorAll('.btn-rating');
-            buttons.forEach(function(b) {
-                b.style.background = 'white';
-                b.style.color = 'inherit';
+            group.querySelectorAll('.btn-rating').forEach(function(b) {
                 b.classList.remove('sel');
+                b.setAttribute('aria-pressed', 'false');
             });
+        }
+        var lbl = document.getElementById('rating-selected-' + id);
+        if (lbl) {
+            lbl.textContent = ratingLabelText(0);
+            lbl.classList.remove('has-val');
         }
     }
 
     function setRating(id, val) {
-        var group = document.querySelector('.rating-group[data-id="' + id + '"]');
+        var group = document.querySelector('.rating-pill-group[data-id="' + id + '"]');
         if (group) {
-            var buttons = group.querySelectorAll('.btn-rating');
-            buttons.forEach(function(b) {
+            group.querySelectorAll('.btn-rating').forEach(function(b) {
                 var btnVal = parseInt(b.getAttribute('data-val'));
-                if (btnVal === val) {
-                    b.style.setProperty('background', 'var(--blue)', 'important');
-                    b.style.setProperty('color', 'white', 'important');
-                    b.style.setProperty('opacity', '1', 'important');
-                    b.classList.add('sel');
-                } else {
-                    b.style.setProperty('background', 'white', 'important');
-                    b.style.setProperty('color', 'inherit', 'important');
-                    b.classList.remove('sel');
-                }
+                var isSelected = btnVal === val;
+                b.classList.toggle('sel', isSelected);
+                b.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
             });
+        }
+        var lbl = document.getElementById('rating-selected-' + id);
+        if (lbl) {
+            lbl.textContent = ratingLabelText(val);
+            lbl.classList.add('has-val');
         }
         var inp = document.getElementById('input_' + id);
         if (inp) inp.value = val;
@@ -636,9 +683,19 @@
         recalculateLocalScore();
     }
 
+    function syncYesNoPills(id, val) {
+        var yesLbl = document.getElementById('yesno-yes-' + id);
+        var noLbl = document.getElementById('yesno-no-' + id);
+        var isYes = (val === 'Yes' || val === '1');
+        var isNo = (val === 'No' || val === '0');
+        if (yesLbl) yesLbl.classList.toggle('selected', isYes);
+        if (noLbl) noLbl.classList.toggle('selected', isNo);
+    }
+
     function updateCriterionYesNo(id, strVal, numVal) {
         var inp = document.getElementById('input_' + id);
         if (inp) inp.value = strVal;
+        syncYesNoPills(id, strVal);
         clearCriterionError(id);
         recalculateLocalScore();
     }
@@ -680,7 +737,7 @@
 
         criteriaMeta.filter(function(c) { return !c.isHeading; }).forEach(function(c) {
             var naChk = document.getElementById('na_' + c.id);
-            if (naChk && naChk.checked) return; // Exclude N/A
+            if (naChk && naChk.checked) return;
 
             var inp = document.getElementById('input_' + c.id);
             if (!inp || inp.value === '' || inp.value === null || inp.value === undefined) return;
@@ -705,14 +762,17 @@
             }
         });
 
-        if (totalWeight > 0) {
+        var badge = document.getElementById('live-score-badge');
+        var valEl = document.getElementById('live-score-val');
+        if (totalWeight > 0 && badge && valEl) {
             var pct = totalWeightedScore / totalWeight;
-            document.getElementById('live-score-val').textContent = pct.toFixed(1);
-            document.getElementById('live-score-badge').style.display = 'inline-block';
+            valEl.textContent = pct.toFixed(1);
+            badge.style.display = 'inline-block';
         }
     }
 
-    function gatherPayload() {
+    function gatherPayloadForInstance(targetInstanceId) {
+        var inst = instances.find(function(i) { return i.id && i.id.toLowerCase() === (targetInstanceId || '').toLowerCase(); });
         var responses = [];
         var remarksVal = document.getElementById('overall-remarks') ? document.getElementById('overall-remarks').value : '';
 
@@ -724,6 +784,10 @@
             var naReason = isNa ? (document.getElementById('na-reason-' + id)?.value?.trim() || '') : null;
             var remInp = document.getElementById('remarks_' + id);
             var remarks = remInp ? remInp.value.trim() : null;
+            var existingResp = inst ? inst.responses.find(function(er) {
+                return (c.id && er.criterionId && er.criterionId.toLowerCase() === c.id.toLowerCase()) ||
+                       (c.code && er.criterionCode && er.criterionCode.toLowerCase() === c.code.toLowerCase());
+            }) : null;
 
             var val = inp ? (inp.value !== undefined ? inp.value.trim() : '') : '';
             var num = null;
@@ -753,23 +817,28 @@
                 stringValue: val,
                 isNotApplicable: isNa,
                 notApplicableReason: naReason,
-                remarks: remarks
+                remarks: remarks,
+                attachmentFileId: existingResp ? existingResp.attachmentFileId : null,
+                attachmentFileName: existingResp ? existingResp.attachmentFileName : null
             });
         });
 
         return {
-            instanceId: activeInstanceId,
+            instanceId: targetInstanceId,
             remarks: remarksVal,
             evaluatorRemarks: remarksVal,
             responses: responses
         };
     }
 
+    function gatherPayload() {
+        return gatherPayloadForInstance(activeInstanceId);
+    }
+
     function validateForSubmission() {
         var errors = [];
         var firstInvalidRow = null;
 
-        // Reset previous errors
         criteriaMeta.filter(function(c) { return !c.isHeading; }).forEach(function(c) {
             clearCriterionError(c.id);
         });
@@ -787,42 +856,42 @@
 
             if (isNa) {
                 if (!naReason) {
-                    errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Exclusion / N/A reason is required.' });
-                    showCriterionError(id, 'Exclusion / N/A reason is required when marked N/A.');
+                    errors.push({ id: id, msg: c.title + ': Please provide a reason for marking Not Applicable.' });
+                    showCriterionError(id, 'Reason is required when marked N/A.');
                     if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                 }
             } else {
                 if (c.isRequired && val === '') {
-                    errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Response is required.' });
-                    showCriterionError(id, 'This criterion is required. Please provide a score or response.');
+                    errors.push({ id: id, msg: c.title + ': Response is required.' });
+                    showCriterionError(id, 'Please provide a score or response for this required item.');
                     if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                 } else if (val !== '') {
                     if (c.type === 'Rating' || c.type === 'Rating1To5') {
                         var rNum = parseInt(val);
                         if (isNaN(rNum) || rNum < 1 || rNum > 5) {
-                            errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Please select a rating (1 to 5 stars).' });
-                            showCriterionError(id, 'Please select a rating between 1 and 5 stars.');
+                            errors.push({ id: id, msg: c.title + ': Please select a rating between 1 and 5.' });
+                            showCriterionError(id, 'Please select a rating between 1 and 5.');
                             if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                         }
                     } else if (c.type === 'NumericMarks') {
                         var num = parseFloat(val);
                         if (isNaN(num)) {
-                            errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Must be a valid number.' });
+                            errors.push({ id: id, msg: c.title + ': Must be a valid number.' });
                             showCriterionError(id, 'Must be a valid number.');
                             if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                         } else if (c.minScore !== null && num < c.minScore) {
-                            errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Score must be at least ' + c.minScore + '.' });
+                            errors.push({ id: id, msg: c.title + ': Score must be at least ' + c.minScore + '.' });
                             showCriterionError(id, 'Score must be at least ' + c.minScore + '.');
                             if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                         } else if (c.maxScore !== null && num > c.maxScore) {
-                            errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Score cannot exceed ' + c.maxScore + '.' });
+                            errors.push({ id: id, msg: c.title + ': Score cannot exceed ' + c.maxScore + '.' });
                             showCriterionError(id, 'Score cannot exceed ' + c.maxScore + '.');
                             if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                         }
                     } else if (c.type === 'Percentage') {
                         var pNum = parseFloat(val);
                         if (isNaN(pNum) || pNum < 0 || pNum > 100) {
-                            errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Percentage must be between 0 and 100.' });
+                            errors.push({ id: id, msg: c.title + ': Percentage must be between 0 and 100.' });
                             showCriterionError(id, 'Percentage must be between 0 and 100%.');
                             if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                         }
@@ -830,8 +899,8 @@
                 }
 
                 if (c.requireRemarks && !remarks) {
-                    errors.push({ id: id, msg: 'Criterion [' + c.code + '] ' + c.title + ': Specific evaluator notes are required.' });
-                    showCriterionError(id, 'Specific evaluator notes are required for this criterion.');
+                    errors.push({ id: id, msg: c.title + ': Specific evaluator notes are required.' });
+                    showCriterionError(id, 'Notes are required for this item.');
                     if (!firstInvalidRow) firstInvalidRow = document.getElementById('criterion-row-' + id);
                 }
             }
@@ -861,24 +930,64 @@
         }
     }
 
+    function setActionButtonsBusy(busy, mode) {
+        var btnSave = document.getElementById('btn-save-draft');
+        var btnSub = document.getElementById('btn-submit-assessment');
+        if (btnSave) {
+            btnSave.disabled = busy;
+            btnSave.textContent = (busy && mode === 'save') ? 'Saving...' : getSaveBtnLabel();
+        }
+        if (btnSub) {
+            btnSub.disabled = busy;
+            btnSub.textContent = (busy && mode === 'submit') ? 'Submitting...' : getSubmitBtnLabel();
+        }
+    }
+
+    function syncInstanceResponsesInMemory(inst, payload) {
+        if (!inst) return;
+        inst.remarks = payload.remarks;
+        payload.responses.forEach(function(r) {
+            var existing = inst.responses.find(function(er) {
+                return (r.criterionId && er.criterionId && er.criterionId.toLowerCase() === r.criterionId.toLowerCase()) ||
+                       (r.criterionCode && er.criterionCode && er.criterionCode.toLowerCase() === r.criterionCode.toLowerCase());
+            });
+            if (existing) {
+                existing.numericScore = r.numericScore;
+                existing.stringValue = r.stringValue;
+                existing.isNotApplicable = r.isNotApplicable;
+                existing.notApplicableReason = r.notApplicableReason;
+                existing.remarks = r.remarks;
+            } else {
+                inst.responses.push(r);
+            }
+        });
+    }
+
+    function updateBatchProgressBanner() {
+        var el = document.getElementById('batch-progress-text');
+        if (!el) return;
+        var done = instances.filter(function(i) {
+            return i.status === 'Submitted' || i.status === 'UnderReview' || i.status === 'Approved';
+        }).length;
+        el.textContent = done + ' of ' + instances.length + ' completed';
+    }
+
     async function saveActiveDraft() {
         var targetInstForSave = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
         var targetStatusForSave = targetInstForSave ? targetInstForSave.status : 'Draft';
-        var isStudentEditableForSave = isEvaluator && (targetStatusForSave === 'Draft' || targetStatusForSave === 'Returned' || targetStatusForSave === 'Scheduled' || targetStatusForSave === 'InProgress');
-
-        if (!isStudentEditableForSave) {
-            showAlert('Execution disabled: You can only edit or save drafts for scheduled, in-progress, or returned assessments as the assigned evaluator.', true);
+        if (!isEvaluator || !isEditableStatus(targetStatusForSave)) {
+            showAlert('Execution disabled: You can only edit or save drafts for draft or returned assessments as the assigned evaluator.', true);
             return;
         }
-        if (isSaving) return;
+        if (isSaving || isSubmitting) return;
         isSaving = true;
-        var btn = document.getElementById('btn-save-draft');
-        if (btn) btn.textContent = 'Saving...';
+        setActionButtonsBusy(true, 'save');
 
         try {
-            var payload = gatherPayload();
-            var taskId = document.getElementById('task-id').value;
-            var response = await fetch('/tasks/' + encodeURIComponent(taskId) + '/draft?instanceId=' + encodeURIComponent(activeInstanceId), {
+            var targetIdSnapshot = activeInstanceId;
+            var payload = gatherPayloadForInstance(targetIdSnapshot);
+            var tId = document.getElementById('task-id').value;
+            var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/draft?instanceId=' + encodeURIComponent(targetIdSnapshot), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -886,38 +995,25 @@
 
             var res = await response.json();
             if (res.success) {
-                showAlert('Draft saved successfully at ' + new Date().toLocaleTimeString(), false);
-                // Update in-memory instance
-                var inst = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
+                var targetNameMsg = targetInstForSave ? targetInstForSave.targetName : 'assessment';
+                showAlert('Draft saved for ' + targetNameMsg + ' at ' + new Date().toLocaleTimeString(), false);
+                var inst = instances.find(function(i) { return i.id && i.id.toLowerCase() === targetIdSnapshot.toLowerCase(); });
                 if (inst) {
-                    inst.remarks = payload.remarks;
-                    payload.responses.forEach(function(r) {
-                        var existing = inst.responses.find(function(er) {
-                            return (r.criterionId && er.criterionId && er.criterionId.toLowerCase() === r.criterionId.toLowerCase()) ||
-                                   (r.criterionCode && er.criterionCode && er.criterionCode.toLowerCase() === r.criterionCode.toLowerCase());
-                        });
-                        if (existing) {
-                            existing.numericScore = r.numericScore;
-                            existing.stringValue = r.stringValue;
-                            existing.isNotApplicable = r.isNotApplicable;
-                            existing.notApplicableReason = r.notApplicableReason;
-                            existing.remarks = r.remarks;
-                        } else {
-                            inst.responses.push(r);
-                        }
-                    });
+                    syncInstanceResponsesInMemory(inst, payload);
 
                     if (res.data) {
                         if (res.data.scorePercentage !== undefined && res.data.scorePercentage !== null) {
                             inst.score = res.data.scorePercentage;
-                            document.getElementById('live-score-val').textContent = res.data.scorePercentage.toFixed(1);
-                            document.getElementById('live-score-badge').style.display = 'inline-block';
+                            if (activeInstanceId.toLowerCase() === targetIdSnapshot.toLowerCase()) {
+                                document.getElementById('live-score-val').textContent = res.data.scorePercentage.toFixed(1);
+                                document.getElementById('live-score-badge').style.display = 'inline-block';
+                            }
                         }
                         if (res.data.status) {
                             inst.status = res.data.status;
                             var statusBadge = document.getElementById('selected-student-status-tag');
-                            if (statusBadge) {
-                                statusBadge.textContent = inst.status;
+                            if (statusBadge && activeInstanceId.toLowerCase() === targetIdSnapshot.toLowerCase()) {
+                                statusBadge.textContent = formatDisplayStatus(inst.status);
                                 statusBadge.className = 'tag sm ' + (inst.status === 'Submitted' ? 'purple' : (inst.status === 'Approved' ? 'green' : (inst.status === 'Returned' ? 'red' : 'amber')));
                             }
                             var tabBtn = document.getElementById('tab-student-' + inst.id);
@@ -930,6 +1026,7 @@
                             }
                         }
                     }
+                    updateBatchProgressBanner();
                 }
             } else {
                 showAlert(res.message || 'Failed to save draft.', true);
@@ -938,32 +1035,32 @@
             showAlert('Network error saving draft: ' + e.message, true);
         } finally {
             isSaving = false;
-            if (btn) btn.textContent = '💾 Save Draft';
+            setActionButtonsBusy(false, 'save');
         }
     }
 
     async function submitActiveAssessment() {
         var targetInstForSubmit = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
         var targetStatusForSubmit = targetInstForSubmit ? targetInstForSubmit.status : 'Draft';
-        var isStudentEditableForSubmit = isEvaluator && (targetStatusForSubmit === 'Draft' || targetStatusForSubmit === 'Returned' || targetStatusForSubmit === 'Scheduled' || targetStatusForSubmit === 'InProgress');
-
-        if (!isStudentEditableForSubmit) {
+        if (!isEvaluator || !isEditableStatus(targetStatusForSubmit)) {
             showAlert('Execution disabled: You can only submit draft or returned assessments as the assigned evaluator.', true);
             return;
         }
+        if (isSaving || isSubmitting) return;
         if (!validateForSubmission()) {
             return;
         }
 
-        if (!confirm('Are you sure you want to submit this assessment for supervisory review? Once submitted, it cannot be modified.')) return;
+        if (!confirm('Submit this assessment for Principal review? Once submitted, editing is locked unless returned for correction.')) return;
 
-        var btn = document.getElementById('btn-submit-assessment');
-        if (btn) btn.textContent = 'Submitting...';
+        isSubmitting = true;
+        setActionButtonsBusy(true, 'submit');
 
         try {
-            var payload = gatherPayload();
-            var taskId = document.getElementById('task-id').value;
-            var response = await fetch('/tasks/' + encodeURIComponent(taskId) + '/submit?instanceId=' + encodeURIComponent(activeInstanceId), {
+            var targetIdSnapshot = activeInstanceId;
+            var payload = gatherPayloadForInstance(targetIdSnapshot);
+            var tId = document.getElementById('task-id').value;
+            var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/submit?instanceId=' + encodeURIComponent(targetIdSnapshot), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -971,78 +1068,72 @@
 
             var res = await response.json();
             if (res.success) {
-                showAlert('Assessment submitted successfully for review!', false);
-                setTimeout(function() { window.location.reload(); }, 1200);
+                var targetNameMsg = targetInstForSubmit ? targetInstForSubmit.targetName : 'assessment';
+                showAlert('Assessment submitted for ' + targetNameMsg + '. Current status: Submitted — Awaiting Review.', false);
+                setTimeout(function() { window.location.href = '/tasks/' + encodeURIComponent(tId) + '?instanceId=' + encodeURIComponent(targetIdSnapshot); }, 900);
             } else {
                 showAlert(res.message || 'Failed to submit assessment.', true);
-                if (btn) btn.textContent = '✓ Submit Assessment';
+                isSubmitting = false;
+                setActionButtonsBusy(false, 'submit');
             }
         } catch (e) {
             showAlert('Network error submitting assessment: ' + e.message, true);
-            if (btn) btn.textContent = '✓ Submit Assessment';
+            isSubmitting = false;
+            setActionButtonsBusy(false, 'submit');
         }
     }
 
     var isInitialLoad = true;
 
     function switchStudent(instanceId, studentName, status, score) {
-        // Save current active student draft to memory ONLY when switching tabs after initial load
+        // Capture current editable student responses in memory strictly before switching tabs
         if (!isInitialLoad && activeInstanceId && activeInstanceId.toLowerCase() !== instanceId.toLowerCase()) {
             var curInst = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
-            if (curInst) {
-                var p = gatherPayload();
-                curInst.remarks = p.remarks;
-                p.responses.forEach(function(r) {
-                    var existing = curInst.responses.find(function(er) { 
-                        return (r.criterionId && er.criterionId && er.criterionId.toLowerCase() === r.criterionId.toLowerCase()) || 
-                               (r.criterionCode && er.criterionCode && er.criterionCode.toLowerCase() === r.criterionCode.toLowerCase()); 
-                    });
-                    if (existing) {
-                        existing.numericScore = r.numericScore;
-                        existing.stringValue = r.stringValue;
-                        existing.isNotApplicable = r.isNotApplicable;
-                        existing.notApplicableReason = r.notApplicableReason;
-                        existing.remarks = r.remarks;
-                    } else {
-                        curInst.responses.push(r);
-                    }
-                });
+            if (curInst && isEvaluator && isEditableStatus(curInst.status)) {
+                var p = gatherPayloadForInstance(curInst.id);
+                syncInstanceResponsesInMemory(curInst, p);
             }
         }
         isInitialLoad = false;
 
-        // Switch to target student
         activeInstanceId = instanceId;
         document.getElementById('active-instance-id').value = instanceId;
         document.getElementById('current-target-name').textContent = studentName;
         document.getElementById('sidebar-target-name').textContent = studentName;
+
         var selLabel = document.getElementById('selected-student-label');
         if (selLabel) selLabel.textContent = studentName;
+
+        var targetInstResolved = instances.find(function(i) { return i.id && i.id.toLowerCase() === instanceId.toLowerCase(); });
+        var resolvedStatus = targetInstResolved ? targetInstResolved.status : status;
+
         var selStatus = document.getElementById('selected-student-status-tag');
         if (selStatus) {
-            selStatus.textContent = status;
-            selStatus.className = 'tag sm ' + (status === 'Submitted' ? 'purple' : (status === 'Approved' ? 'green' : (status === 'Returned' ? 'red' : 'amber')));
+            selStatus.textContent = formatDisplayStatus(resolvedStatus);
+            selStatus.className = 'tag sm ' + (resolvedStatus === 'Submitted' || resolvedStatus === 'UnderReview' ? 'purple' : (resolvedStatus === 'Approved' ? 'green' : (resolvedStatus === 'Returned' ? 'red' : 'amber')));
         }
 
-        // Update student tab buttons
         document.querySelectorAll('.student-tab-btn').forEach(function(b) {
             b.classList.remove('primary');
         });
         var activeBtn = document.getElementById('tab-student-' + instanceId);
         if (activeBtn) activeBtn.classList.add('primary');
 
-        // Populate rubric with target student's responses
-        var targetInst = instances.find(function(i) { return i.id && i.id.toLowerCase() === instanceId.toLowerCase(); });
-        if (targetInst) {
-            document.getElementById('overall-remarks').value = targetInst.remarks || '';
+        // Clear validation summary when changing student
+        var valSummary = document.getElementById('validation-summary-box');
+        if (valSummary) valSummary.style.display = 'none';
+
+        if (targetInstResolved) {
+            document.getElementById('overall-remarks').value = targetInstResolved.remarks || '';
 
             criteriaMeta.filter(function(c) { return !c.isHeading; }).forEach(function(c) {
                 clearCriterionError(c.id);
 
-                var r = targetInst.responses.find(function(resp) { 
-                    return (c.id && resp.criterionId && resp.criterionId.toLowerCase() === c.id.toLowerCase()) || 
-                           (c.code && resp.criterionCode && resp.criterionCode.toLowerCase() === c.code.toLowerCase()); 
+                var r = targetInstResolved.responses.find(function(resp) {
+                    return (c.id && resp.criterionId && resp.criterionId.toLowerCase() === c.id.toLowerCase()) ||
+                           (c.code && resp.criterionCode && resp.criterionCode.toLowerCase() === c.code.toLowerCase());
                 });
+
                 var val = r ? (r.stringValue !== null && r.stringValue !== undefined && r.stringValue !== '' ? r.stringValue : (r.numericScore !== null && r.numericScore !== undefined ? r.numericScore.toString() : '')) : '';
                 var inp = document.getElementById('input_' + c.id);
                 if (inp) inp.value = val;
@@ -1053,12 +1144,22 @@
                 var reasonRow = document.getElementById('na-reason-row-' + c.id);
                 if (reasonRow) {
                     reasonRow.style.display = isNa ? 'block' : 'none';
-                    var reasonInp = document.getElementById('na-reason-' + c.id);
-                    if (reasonInp && r) reasonInp.value = r.notApplicableReason || '';
+                }
+                var reasonInp = document.getElementById('na-reason-' + c.id);
+                if (reasonInp) {
+                    reasonInp.value = r ? (r.notApplicableReason || '') : '';
                 }
 
+                // Always explicitly reset or set criterion remarks (prevents leakage across students)
                 var remInp = document.getElementById('remarks_' + c.id);
-                if (remInp && r) remInp.value = r.remarks || '';
+                if (remInp) {
+                    remInp.value = r ? (r.remarks || '') : '';
+                }
+
+                var fileInp = document.getElementById('file_' + c.id);
+                if (fileInp) {
+                    fileInp.value = '';
+                }
 
                 if (c.type === 'Rating' || c.type === 'Rating1To5') {
                     var rVal = parseInt(val);
@@ -1073,111 +1174,114 @@
                     var nRadio = document.querySelector('input[name="resp_' + c.id + '"][value="No"]');
                     if (yRadio) yRadio.checked = (val === 'Yes' || val === '1');
                     if (nRadio) nRadio.checked = (val === 'No' || val === '0');
+                    syncYesNoPills(c.id, val);
                 } else if (c.type === 'Choice') {
                     var sel = document.getElementById('input_' + c.id);
-                    if (sel && val) sel.value = val;
+                    if (sel) sel.value = val || '';
                 }
             });
 
-            if (targetInst.score !== null) {
-                document.getElementById('live-score-val').textContent = targetInst.score.toFixed(1);
+            if (targetInstResolved.score !== null && targetInstResolved.score !== undefined) {
+                document.getElementById('live-score-val').textContent = targetInstResolved.score.toFixed(1);
                 document.getElementById('live-score-badge').style.display = 'inline-block';
             } else {
+                document.getElementById('live-score-badge').style.display = 'none';
                 recalculateLocalScore();
             }
         }
 
-        var targetInstResolved = instances.find(function(i) { return i.id && i.id.toLowerCase() === instanceId.toLowerCase(); });
-        var targetStatus = targetInstResolved ? targetInstResolved.status : status;
         var targetReturnReason = targetInstResolved ? targetInstResolved.returnReason : '';
-        updateUIForStudentState(targetStatus, studentName, targetReturnReason);
+        updateUIForStudentState(resolvedStatus, studentName, targetReturnReason);
     }
 
     async function saveAllStudentDrafts() {
-        if (!canExecute) return;
-        var taskId = document.getElementById('task-id').value;
-        // Collect all student instances, ensuring active one is captured
-        var curInst = instances.find(function(i) { return i.id === activeInstanceId; });
-        if (curInst) {
-            var p = gatherPayload();
-            curInst.remarks = p.remarks;
-            p.responses.forEach(function(r) {
-                var existing = curInst.responses.find(function(er) { 
-                    return (r.criterionId && er.criterionId === r.criterionId) || er.criterionCode === r.criterionCode; 
-                });
-                if (existing) {
-                    existing.numericScore = r.numericScore;
-                    existing.stringValue = r.stringValue;
-                    existing.isNotApplicable = r.isNotApplicable;
-                    existing.notApplicableReason = r.notApplicableReason;
-                    existing.remarks = r.remarks;
-                } else {
-                    curInst.responses.push(r);
-                }
-            });
+        if (!canExecute || isSaving || isSubmitting) return;
+        var tId = document.getElementById('task-id').value;
+        var curInst = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
+        if (curInst && isEvaluator && isEditableStatus(curInst.status)) {
+            syncInstanceResponsesInMemory(curInst, gatherPayloadForInstance(curInst.id));
         }
 
-        var studentDrafts = [];
-        instances.forEach(function(inst) {
-            studentDrafts.push({
-                instanceId: inst.id,
-                remarks: inst.remarks || '',
-                evaluatorRemarks: inst.remarks || '',
-                responses: inst.responses || []
+        var studentDrafts = instances
+            .filter(function(inst) { return isEditableStatus(inst.status); })
+            .map(function(inst) {
+                return {
+                    instanceId: inst.id,
+                    remarks: inst.remarks || '',
+                    evaluatorRemarks: inst.remarks || '',
+                    responses: inst.responses || []
+                };
             });
-        });
 
+        if (studentDrafts.length === 0) {
+            showAlert('No editable student drafts remain to save.', false);
+            return;
+        }
+
+        isSaving = true;
         try {
-            var response = await fetch('/tasks/' + encodeURIComponent(taskId) + '/batch-draft', {
+            var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/batch-draft', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    taskOccurrenceId: taskId,
+                body: JSON.stringify({
+                    taskOccurrenceId: tId,
                     items: studentDrafts,
-                    studentDrafts: studentDrafts 
+                    studentDrafts: studentDrafts
                 })
             });
             var res = await response.json();
             if (res.success) {
-                showAlert(res.message || 'All student drafts saved successfully!', false);
+                showAlert(res.message || 'All editable student drafts saved successfully!', false);
             } else {
                 showAlert(res.message || 'Failed to save batch drafts.', true);
             }
         } catch (e) {
             showAlert('Error: ' + e.message, true);
+        } finally {
+            isSaving = false;
         }
     }
 
     async function submitAllStudents() {
-        if (!canExecute) return;
-        if (!confirm('Submit all student evaluations in this batch for supervisory review?')) return;
-        var taskId = document.getElementById('task-id').value;
-        var instanceIds = instances.map(function(i) { return i.id; });
+        if (!canExecute || isSaving || isSubmitting) return;
+        var editableIds = instances
+            .filter(function(i) { return isEditableStatus(i.status); })
+            .map(function(i) { return i.id; });
 
+        if (editableIds.length === 0) {
+            showAlert('All students in this batch have already been submitted or approved.', false);
+            return;
+        }
+        if (!confirm('Submit ' + editableIds.length + ' pending/returned student evaluation(s) for Principal review?')) return;
+
+        var tId = document.getElementById('task-id').value;
+        isSubmitting = true;
         try {
-            var response = await fetch('/tasks/' + encodeURIComponent(taskId) + '/batch-submit', {
+            var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/batch-submit', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    taskOccurrenceId: taskId,
-                    assessmentInstanceIds: instanceIds,
-                    instanceIds: instanceIds 
+                body: JSON.stringify({
+                    taskOccurrenceId: tId,
+                    assessmentInstanceIds: editableIds,
+                    instanceIds: editableIds
                 })
             });
             var res = await response.json();
             if (res.success) {
-                showAlert(res.message || 'All student evaluations submitted successfully!', false);
-                setTimeout(function() { window.location.reload(); }, 1200);
+                showAlert(res.message || 'Pending student evaluations submitted successfully!', false);
+                setTimeout(function() { window.location.reload(); }, 1000);
             } else {
                 showAlert(res.message || 'Failed to batch submit.', true);
+                isSubmitting = false;
             }
         } catch (e) {
             showAlert('Error: ' + e.message, true);
+            isSubmitting = false;
         }
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        switchStudent('@primaryInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(primaryInstance?.TargetDisplayName ?? ""))', '@(primaryInstance?.Status ?? "Scheduled")', @(primaryInstance?.NormalizedPercentage?.ToString() ?? "null"));
+        switchStudent('@primaryInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(primaryInstance?.TargetDisplayName ?? task.TargetName))', '@(primaryInstance?.Status ?? task.Status)', @(primaryInstance?.NormalizedPercentage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"));
     });
 </script>
 }
