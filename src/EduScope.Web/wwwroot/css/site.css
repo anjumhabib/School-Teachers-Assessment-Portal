@@ -1534,4 +1534,225 @@ body.review-drawer-open {
   }
 }
 
+/* ==========================================================================
+   Phase 5.5.5 (TSK-521): Print Stylesheet & Clean Observation Sheets
+   ========================================================================== */
+.print-only,
+.print-blank-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 10.5pt !important;
+    line-height: 1.45 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide all navigation, action bars, modals, drawers, and interactive chrome */
+  .sidebar,
+  .topbar,
+  .mobile-nav,
+  .breadcrumbs,
+  .page-head .actions,
+  .sticky-action-bar,
+  .student-tabs,
+  .btn,
+  button,
+  .modal,
+  .modal-backdrop,
+  .toast-container,
+  #review-drawer,
+  #review-drawer-backdrop,
+  .no-print {
+    display: none !important;
+  }
+
+  /* Reset layout containers to full-width single-column flow */
+  .app,
+  .main,
+  .content,
+  .page-wrap,
+  .task-layout,
+  .grid,
+  .grid-2,
+  .two-col {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    margin-bottom: 12px !important;
+    background: #ffffff !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .card-head {
+    background: #f8fafc !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+    padding: 8px 12px !important;
+  }
+
+  .card-pad {
+    padding: 10px 12px !important;
+  }
+
+  /* Reveal official print-only observation sheet header & signature blocks */
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet-header {
+    border: 1.5px solid #0f172a;
+    border-radius: 6px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    background: #ffffff;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-sheet-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+
+  .print-sheet-org {
+    font-size: 9pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #475569;
+  }
+
+  .print-sheet-title {
+    font-size: 14pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 2px 0 0 0;
+  }
+
+  .print-score-badge {
+    border: 1.5px solid #0f172a;
+    border-radius: 6px;
+    padding: 6px 10px;
+    text-align: right;
+    min-width: 110px;
+    background: #f8fafc;
+  }
+
+  .print-score-value {
+    font-size: 13pt;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .print-score-label {
+    font-size: 8pt;
+    color: #475569;
+    text-transform: uppercase;
+  }
+
+  .print-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 14px;
+    font-size: 9.5pt;
+  }
+
+  .print-meta-item strong {
+    display: block;
+    font-size: 8pt;
+    text-transform: uppercase;
+    color: #64748b;
+    letter-spacing: 0.03em;
+  }
+
+  .print-signature-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1.5px solid #0f172a;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-signature-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 10px 10px 8px 10px;
+    min-height: 64px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .print-signature-role {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+  }
+
+  .print-signature-line {
+    border-top: 1px solid #64748b;
+    margin-top: 26px;
+    padding-top: 4px;
+    font-size: 8pt;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* Blank rubric mode for offline walkthroughs */
+  body.print-blank .print-hide-when-blank {
+    display: none !important;
+  }
+
+  body.print-blank .print-blank-only {
+    display: block !important;
+  }
+
+  .print-blank-scale {
+    font-size: 9.5pt;
+    color: #334155;
+    margin-top: 6px;
+    letter-spacing: 0.02em;
+  }
+
+  .print-blank-lines {
+    border-bottom: 1px dashed #94a3b8;
+    height: 18px;
+    margin-top: 6px;
+  }
+}
+
+
 

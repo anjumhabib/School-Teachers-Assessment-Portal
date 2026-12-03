@@ -1,7 +1,7 @@
 # EduScope — Phase 5.5.4 (TSK-520): Principal Review Drawer & One-Click Approval Workflow Completion Report
 
 - **Milestone**: Phase 5.5.4 (`TSK-520`)
-- **Status**: **InReview — Implemented, Automated & Browser Verified; Awaiting Product Owner Manual Acceptance**
+- **Status**: **Done — Formally Accepted by Product Owner on December 3, 2026 & Merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`)**
 - **Git Branch**: `feature/phase-5-5-4-principal-review-ux` (created from `main` commit `ca65ebd34a87921f3488e671f82ef430ff6a6713`)
 - **Database Safety**: Zero schema migrations. Protected databases `EduScopeDb` and `EduScopeDb_New` (plus pre-existing `EduScope_IT_20261130_074913_77806c05`) verified strictly untouched. All automated integration tests and headless browser checks ran against isolated disposable `EduScope_IT_*` databases.
 

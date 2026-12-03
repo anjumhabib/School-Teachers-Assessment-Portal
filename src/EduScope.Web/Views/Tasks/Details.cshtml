@@ -112,6 +112,40 @@
         </div>
     </div>
 
+    <!-- Official Printable Observation Sheet Header (Print Only) -->
+    <div class="print-only print-sheet-header" id="print-sheet-header">
+        <div class="print-sheet-top">
+            <div>
+                <div class="print-sheet-org">EduScope · Official Observation &amp; Assessment Sheet</div>
+                <h2 class="print-sheet-title">@task.Title</h2>
+                <div class="small" style="color:#475569; margin-top:2px;">
+                    Template: <strong>@task.TemplateName</strong> &nbsp;·&nbsp; Code: <strong>@task.Code</strong>
+                </div>
+            </div>
+            <div class="print-score-badge print-hide-when-blank">
+                <div class="print-score-label">Score</div>
+                <div class="print-score-value" id="print-score-value">
+                    @(primaryInstance?.NormalizedPercentage != null ? $"{primaryInstance.NormalizedPercentage:0.##}%" : "—")
+                </div>
+                <div class="print-score-label" id="print-status-label">@primaryStatus</div>
+            </div>
+        </div>
+        <div class="print-meta-grid">
+            <div class="print-meta-item">
+                <strong>Target</strong>
+                <span id="print-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Scope</strong>
+                <span>@(string.IsNullOrWhiteSpace(task.GradeName) ? "General" : task.GradeName)@(string.IsNullOrWhiteSpace(task.SubjectName) ? "" : $" · {task.SubjectName}")</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Printed On</strong>
+                <span>@DateTime.Now.ToString("dd MMM yyyy")</span>
+            </div>
+        </div>
+    </div>
+
     <!-- TempData Alerts -->
     @if (TempData["SuccessMessage"] != null)
     {
@@ -308,14 +342,15 @@
                 </div>
             </div>
 
-            <div class="card">
+            <div class="card no-print">
                 <div class="card-head">
                     <h3 class="section-title">Quick Links</h3>
                 </div>
                 <div class="card-pad" style="display:grid; gap:8px;">
                     <a href="/tasks" class="btn" style="text-align:center;">← Back to My Tasks</a>
                     <a href="/calendar" class="btn" style="text-align:center;">🗓 View in Planner</a>
-                    <button type="button" class="btn" onclick="window.print()">Print Evaluation</button>
+                    <button type="button" class="btn" id="btn-print-sheet" onclick="printObservationSheet(false)">🖨 Print Observation Sheet</button>
+                    <button type="button" class="btn" id="btn-print-blank" onclick="printObservationSheet(true)">📄 Print Blank Rubric</button>
                 </div>
             </div>
         </div>
@@ -340,7 +375,46 @@
             </div>
         </div>
     }
+    <!-- Official Printable Signature Block (Print Only) -->
+    <div class="print-only print-signature-grid" id="print-signature-block">
+        <div class="print-signature-box">
+            <div class="print-signature-role">Coordinator / Evaluator</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+        <div class="print-signature-box">
+            <div class="print-signature-role">Principal / Reviewer</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+        <div class="print-signature-box">
+            <div class="print-signature-role">Teacher / Acknowledgement</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+    </div>
 </div>
+
+<script>
+    function printObservationSheet(isBlank) {
+        document.body.classList.toggle('print-blank', !!isBlank);
+        window.print();
+    }
+    window.addEventListener('afterprint', function () {
+        document.body.classList.remove('print-blank');
+    });
+    if (new URLSearchParams(window.location.search).get('autoprint') === '1') {
+        window.addEventListener('load', function () {
+            setTimeout(function () { printObservationSheet(false); }, 250);
+        });
+    }
+</script>
 
 <!-- Modal: Supervisor Approve Assessment -->
 <div id="modal-supervisor-approve" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
