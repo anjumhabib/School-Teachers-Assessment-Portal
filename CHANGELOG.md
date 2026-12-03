@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 5.5.4 - TSK-520] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
+
+### Principal Review Drawer & One-Click Approval Workflow (+ MT-554-08 Hotfix)
+- **Principal Review Queue & Lazy Detail Endpoint (`AssessmentReviewService.cs`, `AssessmentReviewsController.cs`, `ReviewsController.cs`)**:
+  - Added single-instance `ReviewDetailDto` (`GET /api/v1/assessment-reviews/{id}` and MVC proxy `GET /reviews/{id}/details`) loading full hierarchical rubric criteria via shared `TaskCriterionTreeMapper.BuildCriteriaTree` only when the drawer opens (zero N+1 queries, lightweight summary `/reviews` page).
+  - Consolidated supervisory role, tenant, school, branch, and self-evaluation validation into `EnsureSupervisoryAuthority` and `IsSelfEvaluation` / `CanApproveOrReturn` flags.
+  - Updated `ReviewsController` `Approve` and `Return` endpoints to serve JSON responses for AJAX drawer calls while preserving form-POST redirects for full-page `/tasks/{id}` reviews, and updated `AssessmentExecutionService.SubmitAssessmentAsync` to clear stale occurrence-level return reasons when resubmitting batches while keeping historical `inst.ReturnReason` visible in the review drawer.
+- **Accessible Slide-Over Review Drawer (`/reviews`, `Reviews/Index.cshtml`, `site.css`)**:
+  - Added accessible `580px` desktop / near-full-screen mobile slide-over `#review-drawer` (`role="dialog"`, `aria-modal="true"`, Escape-to-close, Tab trap, background `inert` outside body-mounted drawer, focus restore, loading/error/retry states, `AbortController` + request-ID stale response guard).
+  - Displayed read-only 1–5 rating pills, Yes/No badges (`✓ Yes` / `✕ No` including numeric zero), numeric zero scores, criterion notes, overall remarks, N/A reasons, evidence attachments, and prior return comments without technical clutter or edit controls.
+  - Added inline one-click Approve confirmation, mandatory-reason Return for Correction form (client + server validation), duplicate-submit guards, and dynamic queue row/count updates.
+- **Verification**:
+  - Added 5 tests in `tests/EduScope.IntegrationTests/Phase554PrincipalReviewIntegrationTests.cs`.
+  - Verified clean Debug & Release builds (`0 warnings, 0 errors`), **51/51 Unit + 184/184 Integration = 235/235** combined passing tests, real-wheel scroll & 7-viewport (`320px–1280px`) Puppeteer checks, and untouched `EduScopeDb` / `EduScopeDb_New`.
+  - **Product Owner Formal Acceptance (2026-12-03)**: `MT-554-01`–`MT-554-07`, `MT-554-08` (after hotfix), and `MT-554-09` **ALL PASS**; `HT-554-01`–`HT-554-05` accepted as covered by final hotfix confirmation; physical-device keyboard testing recorded as nonblocking follow-up.
+  - Authored `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`. Next authorized milestone: Phase 5.5.5 (`TSK-521`); Phase 6 remains strictly paused.
+
 ## [Phase 5.5.3 - TSK-519] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
 
 ### Coordinator Task Queue & Pedagogical Rubric Simplification

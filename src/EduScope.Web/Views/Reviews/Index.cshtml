@@ -1,5 +1,4 @@
 @model EduScope.Web.Models.ReviewsIndexViewModel
-@using System.Text.Encodings.Web
 @{
     ViewData["Title"] = "Review & Approval Queue — EduScope";
 }
@@ -10,7 +9,7 @@
         <div>
             <div class="eyebrow">Quality Assurance &amp; Oversight</div>
             <h1>Review &amp; Approve</h1>
-            <p class="lead">Submitted coordinator assessments awaiting supervisory authorization by the principal or senior coordinator.</p>
+            <p class="lead">Inspect coordinator submissions in the slide-over review drawer and approve or return evaluations with one click.</p>
         </div>
         <div class="actions">
             <a href="/assessments" class="btn">
@@ -22,140 +21,128 @@
         </div>
     </div>
 
-    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
-    {
-        <div class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
-            <b>Success:</b> @Model.SuccessMessage
-        </div>
-    }
-    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
-    {
-        <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
-            <b>Error:</b> @Model.ErrorMessage
-        </div>
-    }
-
-    <div class="grid cols3" style="margin-bottom:18px">
-        <div class="card metric">
-            <div class="mi">⏳</div>
-            <div class="k">Pending Reviews</div>
-            <div class="v">@Model.TotalPending</div>
-            <div class="sub">Submissions awaiting sign-off</div>
-        </div>
-        <div class="card metric">
-            <div class="mi">📝</div>
-            <div class="k">Under Review</div>
-            <div class="v">@Model.UnderReviewCount</div>
-            <div class="sub">Ready for supervisory review</div>
-        </div>
-        <div class="card metric">
-            <div class="mi">↩</div>
-            <div class="k">Returned for Revision</div>
-            <div class="v">@Model.ReturnedCount</div>
-            <div class="sub">Awaiting coordinator update</div>
-        </div>
+    <div id="review-feedback-banner" class="callout" style="@(string.IsNullOrEmpty(Model.SuccessMessage) && string.IsNullOrEmpty(Model.ErrorMessage) ? "display:none;" : "") @(string.IsNullOrEmpty(Model.ErrorMessage) ? "background:#e8f7ee; border-left:4px solid var(--green); color:#16866a;" : "background:#fde8e8; border-left:4px solid var(--red); color:#bf4351;") margin-bottom:16px;">
+        @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+        {
+            <span><b>Success:</b> @Model.SuccessMessage</span>
+        }
+        else if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <span><b>Error:</b> @Model.ErrorMessage</span>
+        }
     </div>
 
-    <div class="card" style="margin-bottom:16px; padding:12px 16px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; max-width:100%;">
-                <input type="text" id="review-search-input" class="input" placeholder="🔍 Search by student, task, evaluator..." oninput="filterReviews()" style="width:100%; max-width:300px;" />
+    <div class="grid cols3 review-kpi-grid" style="margin-bottom:18px">
+        <button type="button" class="card metric review-kpi-card" onclick="filterTargetType('all', document.getElementById('tab-review-all'))">
+            <div class="mi">⏳</div>
+            <div class="k">Pending Reviews</div>
+            <div class="v" id="kpi-pending-total">@Model.TotalPending</div>
+            <div class="sub">Submitted awaiting sign-off</div>
+        </button>
+        <button type="button" class="card metric review-kpi-card" onclick="filterTargetType('Student', document.getElementById('tab-review-student'))">
+            <div class="mi">🎓</div>
+            <div class="k">Student Submissions</div>
+            <div class="v" id="kpi-pending-students">@Model.StudentPendingCount</div>
+            <div class="sub">Individual student evaluations</div>
+        </button>
+        <button type="button" class="card metric review-kpi-card" onclick="filterTargetType('Teacher', document.getElementById('tab-review-teacher'))">
+            <div class="mi">👩‍🏫</div>
+            <div class="k">Teacher Submissions</div>
+            <div class="v" id="kpi-pending-teachers">@Model.TeacherPendingCount</div>
+            <div class="sub">Teacher observations ready</div>
+        </button>
+    </div>
+
+    <div class="card review-toolbar-card" style="margin-bottom:16px; padding:12px 16px;">
+        <div class="review-toolbar-inner">
+            <div class="review-search-wrap">
+                <input type="text" id="review-search-input" class="input review-search-input" placeholder="🔍 Search by student, teacher, task, evaluator..." oninput="filterReviews()" aria-label="Search pending reviews" />
                 <button type="button" class="btn sm" onclick="clearSearch()">Clear</button>
             </div>
-            <div class="sub-nav" style="margin:0;">
-                <button type="button" class="sub-nav-btn active review-type-tab" onclick="filterTargetType('all', this)">All (@Model.PendingReviews.Count)</button>
-                <button type="button" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Student', this)">Students (@Model.PendingReviews.Count(r => r.TargetType == "Student"))</button>
-                <button type="button" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Teacher', this)">Teachers (@Model.PendingReviews.Count(r => r.TargetType == "Teacher"))</button>
+            <div class="sub-nav review-type-tabs" style="margin:0;">
+                <button type="button" id="tab-review-all" class="sub-nav-btn active review-type-tab" onclick="filterTargetType('all', this)">All (<span id="count-review-all">@Model.TotalPending</span>)</button>
+                <button type="button" id="tab-review-student" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Student', this)">Students (<span id="count-review-student">@Model.StudentPendingCount</span>)</button>
+                <button type="button" id="tab-review-teacher" class="sub-nav-btn review-type-tab" onclick="filterTargetType('Teacher', this)">Teachers (<span id="count-review-teacher">@Model.TeacherPendingCount</span>)</button>
             </div>
         </div>
     </div>
 
     <div class="card">
         <div class="table-wrap">
-            <table class="tbl" id="reviews-table">
+            <table class="tbl reviews-queue-table" id="reviews-table">
                 <thead>
                     <tr>
-                        <th>Assessment Task</th>
-                        <th>Evaluator Coordinator</th>
-                        <th>Target Academic Scope</th>
-                        <th>Calculated Score</th>
+                        <th>Assessment</th>
+                        <th>Teacher / Student &amp; Scope</th>
+                        <th>Evaluator</th>
                         <th>Submitted</th>
+                        <th>Score</th>
                         <th>Status</th>
-                        <th style="width:220px; text-align:right;">Actions</th>
+                        <th style="text-align:right;">Action</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @if (Model.PendingReviews == null || Model.PendingReviews.Count == 0)
+                <tbody id="reviews-table-body">
+                    <tr id="no-reviews-row" style="@(Model.PendingReviews.Count > 0 ? "display:none;" : "")">
+                        <td colspan="7" class="empty" style="text-align:center; padding:32px;">
+                            No assessment submissions currently awaiting supervisory review. Submitted teacher and student assessments appear here as soon as coordinators submit them.
+                        </td>
+                    </tr>
+                    @foreach (var rev in Model.PendingReviews)
                     {
-                        <tr id="no-reviews-row">
-                            <td colspan="7" class="empty" style="text-align:center; padding:32px;">
-                                No assessment submissions currently pending review. Submissions by coordinators will appear here for quality review and approval.
+                        var scopeParts = new[] { rev.GradeName, rev.SectionName, rev.SubjectName }
+                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                            .ToArray();
+                        var scopeText = string.Join(" · ", scopeParts);
+                        var searchData = $"{rev.TaskTitle} {rev.TaskCode} {rev.TargetName} {rev.TemplateName} {rev.EvaluatorName} {rev.GradeName} {rev.SectionName} {rev.SubjectName}".ToLowerInvariant();
+                        var statusLabel = rev.Status == "Submitted" ? "Awaiting Review" : rev.Status;
+
+                        <tr class="review-row"
+                            id="review-row-@rev.AssessmentInstanceId"
+                            data-instance-id="@rev.AssessmentInstanceId"
+                            data-target-type="@rev.TargetType"
+                            data-search="@searchData">
+                            <td data-label="Assessment">
+                                <div class="review-task-title"><strong>@rev.TaskTitle</strong></div>
+                                <div class="small subtle">@rev.TemplateName</div>
+                            </td>
+                            <td data-label="Teacher / Student &amp; Scope">
+                                <div class="review-target-line">
+                                    <span class="tag sm">@rev.TargetType</span>
+                                    <strong>@rev.TargetName</strong>
+                                </div>
+                                @if (!string.IsNullOrEmpty(scopeText))
+                                {
+                                    <div class="small subtle">@scopeText</div>
+                                }
+                            </td>
+                            <td data-label="Evaluator">
+                                <div><b>@rev.EvaluatorName</b></div>
+                            </td>
+                            <td data-label="Submitted">
+                                <div>@(rev.SubmittedAtUtc?.ToString("MMM dd, yyyy") ?? "—")</div>
+                            </td>
+                            <td data-label="Score">
+                                @if (rev.ScorePercentage.HasValue)
+                                {
+                                    <span class="tag green" style="font-weight:800; font-size:13px;">@rev.ScorePercentage.Value.ToString("F1")%</span>
+                                }
+                                else
+                                {
+                                    <span class="small subtle">—</span>
+                                }
+                            </td>
+                            <td data-label="Status">
+                                <span class="tag purple">@statusLabel</span>
+                            </td>
+                            <td data-label="Action" class="review-action-cell">
+                                <button type="button"
+                                        class="btn sm primary btn-review-assessment"
+                                        data-instance-id="@rev.AssessmentInstanceId"
+                                        onclick="openReviewDrawer('@rev.AssessmentInstanceId', this)">
+                                    Review Assessment →
+                                </button>
                             </td>
                         </tr>
-                    }
-                    else
-                    {
-                        @foreach (var rev in Model.PendingReviews)
-                        {
-                            var statusClass = rev.Status switch
-                            {
-                                "Approved" => "green",
-                                "Submitted" => "purple",
-                                "UnderReview" => "blue",
-                                "Returned" => "red",
-                                _ => "amber"
-                            };
-
-                            var searchData = $"{rev.TaskTitle} {rev.TaskCode} {rev.TargetName} {rev.TemplateName} {rev.TemplateCode} {rev.EvaluatorName} {rev.GradeName} {rev.SectionName} {rev.SubjectName}".ToLowerInvariant();
-
-                            <tr class="review-row" data-target-type="@rev.TargetType" data-search="@searchData">
-                                <td>
-                                    <div><strong>@rev.TaskTitle</strong></div>
-                                    <div class="small subtle">@rev.TemplateName (@rev.TemplateCode)</div>
-                                </td>
-                                <td>
-                                    <div><b>@rev.EvaluatorName</b></div>
-                                </td>
-                                <td>
-                                    <div>
-                                        <span class="tag sm">@rev.TargetType</span>
-                                        <strong>@rev.TargetName</strong>
-                                    </div>
-                                    <div class="small subtle">
-                                        @(string.IsNullOrEmpty(rev.GradeName) ? "" : $"{rev.GradeName} · ")@(string.IsNullOrEmpty(rev.SectionName) ? "" : $"{rev.SectionName} · ")@(rev.SubjectName ?? "")
-                                    </div>
-                                </td>
-                                <td>
-                                    @if (rev.ScorePercentage.HasValue)
-                                    {
-                                        <span class="tag green" style="font-weight:800; font-size:13px;">@rev.ScorePercentage.Value.ToString("F1")%</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="small subtle">—</span>
-                                    }
-                                </td>
-                                <td>
-                                    <div>@(rev.SubmittedAtUtc?.ToString("MMM dd, yyyy") ?? "—")</div>
-                                </td>
-                                <td>
-                                    <span class="tag @statusClass">@rev.Status</span>
-                                </td>
-                                <td style="text-align:right;">
-                                    <div style="display:inline-flex; gap:6px; align-items:center;">
-                                        <a href="/tasks/@rev.TaskOccurrenceId?instanceId=@rev.AssessmentInstanceId" class="btn sm" title="Inspect full rubric & answers">Inspect</a>
-
-                                        <button type="button" class="btn sm green" onclick="openApproveModal('@rev.AssessmentInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(rev.TargetName))')">
-                                            Approve
-                                        </button>
-
-                                        <button type="button" class="btn sm red" onclick="openReturnModal('@rev.AssessmentInstanceId', '@Html.Raw(JavaScriptEncoder.Default.Encode(rev.TargetName))')">
-                                            Return
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        }
                     }
                 </tbody>
             </table>
@@ -163,65 +150,152 @@
     </div>
 </div>
 
-<!-- Modal: Approve Assessment -->
-<div id="modal-approve" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
-    <div class="modal card" style="max-width:480px; width:90%; background:white; padding:24px; border-radius:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h3>Approve Assessment</h3>
-            <button type="button" class="btn sm" onclick="closeApproveModal()">✕</button>
+<!-- Anti-forgery token carrier for secure AJAX Approve & Return calls -->
+<form id="review-antiforgery-form" style="display:none;">
+    @Html.AntiForgeryToken()
+</form>
+
+<!-- Slide-Over Principal Review Drawer (loaded on demand per AssessmentInstanceId) -->
+<div id="review-drawer-backdrop" class="review-drawer-backdrop" hidden onclick="closeReviewDrawer()"></div>
+
+<aside id="review-drawer"
+       class="review-drawer"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="review-drawer-title"
+       tabindex="-1"
+       hidden>
+    <div class="review-drawer-header">
+        <div class="review-drawer-header-meta">
+            <div class="review-drawer-badges" id="review-drawer-badges">
+                <span class="tag sm" id="drawer-target-type-badge">Assessment</span>
+                <span class="tag purple" id="drawer-status-badge">Submitted</span>
+            </div>
+            <h2 id="review-drawer-title" class="review-drawer-title">Review Assessment</h2>
+            <p id="review-drawer-subtitle" class="small subtle" style="margin:2px 0 0 0;"></p>
+        </div>
+        <button type="button"
+                id="review-drawer-close"
+                class="btn sm review-drawer-close-btn"
+                aria-label="Close review drawer"
+                onclick="closeReviewDrawer()">✕</button>
+    </div>
+
+    <div class="review-drawer-body" id="review-drawer-body">
+        <!-- Loading State -->
+        <div id="review-drawer-loading" class="review-drawer-state" hidden>
+            <div class="review-spinner" aria-hidden="true"></div>
+            <div><strong>Loading assessment submission...</strong></div>
+            <div class="small subtle">Fetching saved rubric responses and observations.</div>
         </div>
 
-        <form id="form-approve" method="post" action="">
-            @Html.AntiForgeryToken()
-            <p id="approve-target-text" class="small subtle" style="margin-bottom:12px;"></p>
-            <p style="margin-bottom:12px;">Approving this evaluation finalizes the score and releases feedback to the teacher and school analytics.</p>
-
-            <div style="margin-bottom:16px;">
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Supervisor Endorsement Remarks (Optional)</label>
-                <textarea name="reviewRemarks" class="input" rows="2" placeholder="Commendations, coaching recommendations..." style="width:100%;"></textarea>
+        <!-- Error State -->
+        <div id="review-drawer-error" class="review-drawer-state" hidden>
+            <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; width:100%;">
+                <b>Unable to load assessment:</b> <span id="review-drawer-error-text">An error occurred.</span>
             </div>
-
-            <div style="display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn" onclick="closeApproveModal()">Cancel</button>
-                <button type="submit" class="btn primary green">Confirm &amp; Approve</button>
+            <div style="margin-top:12px;">
+                <button type="button" id="review-drawer-retry" class="btn primary sm" onclick="retryReviewDrawer()">Retry</button>
             </div>
-        </form>
-    </div>
-</div>
-
-<!-- Modal: Return Assessment for Revision -->
-<div id="modal-return" class="modal-backdrop" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
-    <div class="modal card" style="max-width:480px; width:90%; background:white; padding:24px; border-radius:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h3 style="color:var(--red);">Return Assessment for Revision</h3>
-            <button type="button" class="btn sm" onclick="closeReturnModal()">✕</button>
         </div>
 
-        <form id="form-return" method="post" action="">
-            @Html.AntiForgeryToken()
-            <p id="return-target-text" class="small subtle" style="margin-bottom:12px;"></p>
-            <p style="margin-bottom:12px;">The assessment will be returned to the evaluator coordinator's tasks list with the reason below.</p>
-
-            <div style="margin-bottom:16px;">
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Mandatory Return Reason *</label>
-                <textarea name="returnReason" class="input" rows="3" required placeholder="Describe specifically what evidence or scoring needs revision..." style="width:100%;"></textarea>
+        <!-- Loaded Content -->
+        <div id="review-drawer-content" hidden>
+            <div class="review-meta-card card" id="drawer-meta-card">
+                <div class="review-meta-grid">
+                    <div>
+                        <div class="review-meta-label">Target</div>
+                        <div class="review-meta-val" id="drawer-target-name">—</div>
+                    </div>
+                    <div>
+                        <div class="review-meta-label">Academic Scope</div>
+                        <div class="review-meta-val" id="drawer-academic-scope">—</div>
+                    </div>
+                    <div>
+                        <div class="review-meta-label">Assigned Coordinator</div>
+                        <div class="review-meta-val" id="drawer-evaluator-name">—</div>
+                    </div>
+                    <div>
+                        <div class="review-meta-label">Dates</div>
+                        <div class="review-meta-val" id="drawer-dates">—</div>
+                    </div>
+                    <div>
+                        <div class="review-meta-label">Rubric Template</div>
+                        <div class="review-meta-val" id="drawer-template-name">—</div>
+                    </div>
+                    <div>
+                        <div class="review-meta-label">Overall Score</div>
+                        <div class="review-meta-val" id="drawer-score-summary">—</div>
+                    </div>
+                </div>
             </div>
 
-            <div style="display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn" onclick="closeReturnModal()">Cancel</button>
-                <button type="submit" class="btn primary red">Return to Coordinator</button>
+            <div id="drawer-prior-return-box" class="callout review-prior-return" hidden>
+                <div style="font-weight:700; margin-bottom:2px;">Prior Return Note</div>
+                <div id="drawer-prior-return-text"></div>
             </div>
-        </form>
+
+            <div class="review-overall-remarks-card card" id="drawer-overall-remarks-card">
+                <div class="review-section-heading">Overall Coordinator Remarks</div>
+                <div id="drawer-evaluator-remarks" class="review-remarks-body">—</div>
+            </div>
+
+            <div class="review-rubric-section">
+                <div class="review-section-heading" style="margin-bottom:10px;">Submitted Rubric &amp; Saved Observations</div>
+                <div id="drawer-rubric-container" class="review-rubric-container"></div>
+            </div>
+        </div>
     </div>
-</div>
+
+    <div class="review-drawer-footer" id="review-drawer-footer">
+        <div id="drawer-mutation-error" class="callout" style="display:none; background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:10px; padding:8px 12px;"></div>
+        <div id="drawer-cannot-review-note" class="callout" style="display:none; background:#fef3c7; border-left:4px solid #d97706; color:#92400e; margin-bottom:10px; padding:8px 12px;"></div>
+
+        <!-- Inline One-Click Approve Confirmation -->
+        <div id="drawer-approve-panel" class="review-decision-panel" hidden>
+            <div class="review-decision-title" id="drawer-approve-confirm-text">Confirm approval for this assessment?</div>
+            <textarea id="drawer-approve-remarks" class="input" rows="2" placeholder="Optional supervisory commendation or endorsement notes..."></textarea>
+            <div class="review-decision-actions">
+                <button type="button" class="btn sm" onclick="hideDecisionPanels(true)">Cancel</button>
+                <button type="button" id="btn-drawer-confirm-approve" class="btn sm primary green" onclick="submitDrawerApprove()">Confirm Approval</button>
+            </div>
+        </div>
+
+        <!-- Inline Return for Correction Form -->
+        <div id="drawer-return-panel" class="review-decision-panel" hidden>
+            <div class="review-decision-title" style="color:#b91c1c;">Return for Correction</div>
+            <label for="drawer-return-reason" class="small" style="font-weight:600; display:block; margin-bottom:4px;">Mandatory Return Reason *</label>
+            <textarea id="drawer-return-reason" class="input" rows="3" required placeholder="Explain what evidence, scoring, or observations need revision..."></textarea>
+            <div id="drawer-return-validation" class="small" style="color:#dc2626; font-weight:600; margin-top:4px; display:none;"></div>
+            <div class="review-decision-actions">
+                <button type="button" class="btn sm" onclick="hideDecisionPanels(true)">Cancel</button>
+                <button type="button" id="btn-drawer-confirm-return" class="btn sm primary red" onclick="submitDrawerReturn()">Submit Return</button>
+            </div>
+        </div>
+
+        <div class="review-footer-bar">
+            <a id="drawer-full-assessment-link" href="/tasks" class="btn sm">Open Full Assessment ↗</a>
+            <div class="review-footer-primary-actions" id="drawer-primary-actions">
+                <button type="button" id="btn-drawer-return" class="btn sm red" onclick="showReturnPanel()">Return for Correction</button>
+                <button type="button" id="btn-drawer-approve" class="btn sm primary green" onclick="showApprovePanel()">Approve Assessment</button>
+            </div>
+        </div>
+    </div>
+</aside>
 
 @section Scripts {
 <script>
     var currentTypeFilter = 'all';
+    var currentDrawerInstanceId = null;
+    var currentDrawerDetail = null;
+    var currentDrawerRequestId = 0;
+    var activeDrawerAbort = null;
+    var lastTriggerButton = null;
+    var isReviewMutating = false;
 
     function filterTargetType(type, btn) {
         currentTypeFilter = type;
-        document.querySelectorAll('.review-type-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.review-type-tab').forEach(function (b) { b.classList.remove('active'); });
         if (btn) btn.classList.add('active');
         filterReviews();
     }
@@ -234,13 +308,12 @@
 
     function filterReviews() {
         var term = (document.getElementById('review-search-input')?.value || '').toLowerCase().trim();
-        var rows = document.querySelectorAll('.review-row');
+        var rows = document.querySelectorAll('#reviews-table-body .review-row');
         var visibleCount = 0;
 
-        rows.forEach(row => {
+        rows.forEach(function (row) {
             var rowType = row.getAttribute('data-target-type') || '';
             var rowSearch = row.getAttribute('data-search') || '';
-
             var matchesType = (currentTypeFilter === 'all') || (rowType.toLowerCase() === currentTypeFilter.toLowerCase());
             var matchesSearch = !term || rowSearch.includes(term);
 
@@ -251,23 +324,608 @@
                 row.style.display = 'none';
             }
         });
+
+        var emptyRow = document.getElementById('no-reviews-row');
+        if (emptyRow) {
+            emptyRow.style.display = visibleCount === 0 ? '' : 'none';
+        }
     }
 
-    function openApproveModal(id, targetName) {
-        document.getElementById('form-approve').action = '/reviews/' + id + '/approve';
-        document.getElementById('approve-target-text').textContent = 'Target: ' + targetName;
-        document.getElementById('modal-approve').style.display = 'flex';
+    function escapeHtml(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
-    function closeApproveModal() {
-        document.getElementById('modal-approve').style.display = 'none';
+
+    function formatDisplayDate(iso) {
+        if (!iso) return '—';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '—';
+        return d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
     }
-    function openReturnModal(id, targetName) {
-        document.getElementById('form-return').action = '/reviews/' + id + '/return';
-        document.getElementById('return-target-text').textContent = 'Target: ' + targetName;
-        document.getElementById('modal-return').style.display = 'flex';
+
+    function getRatingLabel(val) {
+        switch (Number(val)) {
+            case 1: return '1 / 5 — Needs Attention';
+            case 2: return '2 / 5 — Developing';
+            case 3: return '3 / 5 — Satisfactory';
+            case 4: return '4 / 5 — Good';
+            case 5: return '5 / 5 — Excellent';
+            default: return val + ' / 5';
+        }
     }
-    function closeReturnModal() {
-        document.getElementById('modal-return').style.display = 'none';
+
+    function openReviewDrawer(instanceId, triggerBtn) {
+        if (!instanceId) return;
+        lastTriggerButton = triggerBtn || document.activeElement;
+        currentDrawerInstanceId = instanceId;
+        currentDrawerDetail = null;
+        var reqId = ++currentDrawerRequestId;
+
+        if (activeDrawerAbort) {
+            try { activeDrawerAbort.abort(); } catch (e) {}
+        }
+        activeDrawerAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+        resetDrawerUiForLoad(instanceId);
+
+        var backdrop = document.getElementById('review-drawer-backdrop');
+        var drawer = document.getElementById('review-drawer');
+        if (backdrop && backdrop.parentNode !== document.body) {
+            document.body.appendChild(backdrop);
+        }
+        if (drawer && drawer.parentNode !== document.body) {
+            document.body.appendChild(drawer);
+        }
+        var appShell = document.querySelector('.app');
+        if (appShell) {
+            appShell.setAttribute('aria-hidden', 'true');
+            try { appShell.inert = true; } catch (e) {}
+        }
+
+        backdrop.hidden = false;
+        drawer.hidden = false;
+        document.documentElement.classList.add('review-drawer-open');
+        document.body.classList.add('review-drawer-open');
+
+        setTimeout(function () {
+            var closeBtn = document.getElementById('review-drawer-close');
+            if (closeBtn && !drawer.hidden) closeBtn.focus();
+        }, 10);
+
+        fetchDrawerDetail(instanceId, reqId, activeDrawerAbort ? activeDrawerAbort.signal : undefined);
     }
+
+    function resetDrawerUiForLoad(instanceId) {
+        document.getElementById('review-drawer-title').textContent = 'Loading Assessment...';
+        document.getElementById('review-drawer-subtitle').textContent = '';
+        document.getElementById('drawer-target-type-badge').textContent = 'Submission';
+        document.getElementById('drawer-status-badge').textContent = 'Loading';
+        document.getElementById('drawer-status-badge').className = 'tag purple';
+
+        document.getElementById('drawer-target-name').textContent = '—';
+        document.getElementById('drawer-academic-scope').textContent = '—';
+        document.getElementById('drawer-evaluator-name').textContent = '—';
+        document.getElementById('drawer-dates').textContent = '—';
+        document.getElementById('drawer-template-name').textContent = '—';
+        document.getElementById('drawer-score-summary').textContent = '—';
+        document.getElementById('drawer-evaluator-remarks').textContent = '—';
+        document.getElementById('drawer-prior-return-box').hidden = true;
+        document.getElementById('drawer-prior-return-text').textContent = '';
+        document.getElementById('drawer-rubric-container').innerHTML = '';
+
+        document.getElementById('review-drawer-loading').hidden = false;
+        document.getElementById('review-drawer-error').hidden = true;
+        document.getElementById('review-drawer-content').hidden = true;
+
+        hideDecisionPanels();
+        clearMutationBanner();
+        document.getElementById('drawer-cannot-review-note').style.display = 'none';
+        document.getElementById('btn-drawer-approve').disabled = true;
+        document.getElementById('btn-drawer-return').disabled = true;
+        document.getElementById('drawer-approve-remarks').value = '';
+        document.getElementById('drawer-return-reason').value = '';
+        document.getElementById('drawer-full-assessment-link').href = '/tasks';
+    }
+
+    async function fetchDrawerDetail(instanceId, reqId, signal) {
+        try {
+            var resp = await fetch('/reviews/' + encodeURIComponent(instanceId) + '/details', {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                signal: signal
+            });
+
+            var json = null;
+            try { json = await resp.json(); } catch (e) {}
+
+            if (reqId !== currentDrawerRequestId || currentDrawerInstanceId !== instanceId) {
+                return;
+            }
+
+            if (!resp.ok || !json || !json.success || !json.data) {
+                showDrawerError((json && json.message) || ('Server returned status ' + resp.status));
+                return;
+            }
+
+            if (json.data.assessmentInstanceId && json.data.assessmentInstanceId !== instanceId) {
+                return;
+            }
+
+            currentDrawerDetail = json.data;
+            renderDrawerContent(json.data);
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (reqId !== currentDrawerRequestId || currentDrawerInstanceId !== instanceId) return;
+            showDrawerError(err && err.message ? err.message : 'Network error loading submission.');
+        }
+    }
+
+    function retryReviewDrawer() {
+        if (!currentDrawerInstanceId) return;
+        openReviewDrawer(currentDrawerInstanceId, lastTriggerButton);
+    }
+
+    function showDrawerError(message) {
+        document.getElementById('review-drawer-loading').hidden = true;
+        document.getElementById('review-drawer-content').hidden = true;
+        document.getElementById('review-drawer-error-text').textContent = message;
+        document.getElementById('review-drawer-error').hidden = false;
+    }
+
+    function renderDrawerContent(d) {
+        document.getElementById('review-drawer-loading').hidden = true;
+        document.getElementById('review-drawer-error').hidden = true;
+        document.getElementById('review-drawer-content').hidden = false;
+
+        document.getElementById('drawer-target-type-badge').textContent = d.targetType || 'Assessment';
+        var statusBadge = document.getElementById('drawer-status-badge');
+        statusBadge.textContent = d.status === 'Submitted' ? 'Submitted — Awaiting Review' : (d.status || 'Submitted');
+        statusBadge.className = 'tag ' + (d.status === 'Approved' ? 'green' : d.status === 'Returned' ? 'red' : 'purple');
+
+        document.getElementById('review-drawer-title').textContent = (d.taskTitle || 'Assessment') + ' — ' + (d.targetDisplayName || '');
+        var scopeParts = [d.gradeName, d.sectionName, d.subjectName].filter(function (s) { return s && s.trim().length > 0; });
+        document.getElementById('review-drawer-subtitle').textContent = (d.schoolName || '') + (d.branchName ? ' · ' + d.branchName : '');
+
+        document.getElementById('drawer-target-name').textContent = d.targetDisplayName || '—';
+        document.getElementById('drawer-academic-scope').textContent = scopeParts.length > 0 ? scopeParts.join(' · ') : 'School-wide';
+        document.getElementById('drawer-evaluator-name').textContent = d.evaluatorName || 'Coordinator';
+        document.getElementById('drawer-dates').textContent =
+            'Scheduled: ' + formatDisplayDate(d.scheduledDate) + ' · Submitted: ' + formatDisplayDate(d.submittedAtUtc);
+
+        var versionSuffix = d.templateVersionNumber ? ' (v' + d.templateVersionNumber + ')' : '';
+        document.getElementById('drawer-template-name').textContent = (d.templateName || 'Observation Rubric') + versionSuffix;
+
+        var scoreEl = document.getElementById('drawer-score-summary');
+        if (d.normalizedPercentage !== null && d.normalizedPercentage !== undefined) {
+            var pct = Number(d.normalizedPercentage).toFixed(1) + '%';
+            if (d.rawScoreEarned !== null && d.rawScoreEarned !== undefined && d.maxScorePossible !== null && d.maxScorePossible !== undefined && Number(d.maxScorePossible) > 0) {
+                scoreEl.innerHTML = '<span class="tag green" style="font-weight:800;">' + escapeHtml(pct) + '</span> <span class="small subtle">(' + Number(d.rawScoreEarned) + ' / ' + Number(d.maxScorePossible) + ')</span>';
+            } else {
+                scoreEl.innerHTML = '<span class="tag green" style="font-weight:800;">' + escapeHtml(pct) + '</span>';
+            }
+        } else {
+            scoreEl.textContent = 'Qualitative / Unscored';
+        }
+
+        var priorBox = document.getElementById('drawer-prior-return-box');
+        var priorText = document.getElementById('drawer-prior-return-text');
+        if (d.returnReason && d.returnReason.trim().length > 0) {
+            priorText.textContent = d.returnReason;
+            priorBox.hidden = false;
+        } else {
+            priorBox.hidden = true;
+            priorText.textContent = '';
+        }
+
+        var remarksEl = document.getElementById('drawer-evaluator-remarks');
+        if (d.evaluatorRemarks && d.evaluatorRemarks.trim().length > 0) {
+            remarksEl.textContent = d.evaluatorRemarks;
+            remarksEl.classList.remove('subtle');
+        } else {
+            remarksEl.textContent = 'No overall remarks recorded.';
+            remarksEl.classList.add('subtle');
+        }
+
+        document.getElementById('drawer-rubric-container').innerHTML = renderCriteriaTreeHtml(d.criteriaTree || []);
+        document.getElementById('drawer-full-assessment-link').href =
+            '/tasks/' + encodeURIComponent(d.taskOccurrenceId) + '?instanceId=' + encodeURIComponent(d.assessmentInstanceId);
+
+        document.getElementById('drawer-approve-confirm-text').textContent =
+            'Approve "' + (d.taskTitle || 'Assessment') + '" for ' + (d.targetDisplayName || 'target') + '?';
+
+        var approveBtn = document.getElementById('btn-drawer-approve');
+        var returnBtn = document.getElementById('btn-drawer-return');
+        var cannotNote = document.getElementById('drawer-cannot-review-note');
+
+        if (d.canApproveOrReturn) {
+            approveBtn.disabled = false;
+            returnBtn.disabled = false;
+            cannotNote.style.display = 'none';
+        } else {
+            approveBtn.disabled = true;
+            returnBtn.disabled = true;
+            cannotNote.textContent = d.cannotReviewReason || 'This submission cannot be modified.';
+            cannotNote.style.display = 'block';
+        }
+    }
+
+    function renderCriteriaTreeHtml(nodes) {
+        if (!nodes || nodes.length === 0) {
+            return '<div class="small subtle">No rubric criteria recorded on this template version.</div>';
+        }
+        return nodes.map(renderCriterionNodeHtml).join('');
+    }
+
+    function renderCriterionNodeHtml(node) {
+        var isGroup = node.scoringMode === 'NoneGroup' || node.responseType === 'Informational';
+        var level = Math.max(0, Math.min(3, Number(node.level || 0)));
+        var childrenHtml = (node.children && node.children.length > 0) ? renderCriteriaTreeHtml(node.children) : '';
+
+        if (isGroup) {
+            return '<div class="review-rubric-group review-level-' + level + '">' +
+                '<div class="review-group-title">' + escapeHtml(node.title) + '</div>' +
+                (node.description ? '<div class="review-guidance">' + escapeHtml(node.description) + '</div>' : '') +
+                (childrenHtml ? '<div class="review-group-children">' + childrenHtml + '</div>' : '') +
+                '</div>';
+        }
+
+        var answerHtml = renderReadOnlyAnswerHtml(node);
+        var notesHtml = (node.remarks && node.remarks.trim().length > 0)
+            ? '<div class="review-criterion-note"><strong>Observation note:</strong> ' + escapeHtml(node.remarks) + '</div>'
+            : '';
+        var attachmentHtml = (node.attachmentFileName && node.attachmentFileName.trim().length > 0)
+            ? '<div class="review-criterion-attachment"><span class="tag sm blue">📎 Evidence: ' + escapeHtml(node.attachmentFileName) + '</span></div>'
+            : '';
+
+        return '<div class="review-criterion-card review-level-' + level + '">' +
+            '<div class="review-criterion-head">' +
+                '<div class="review-criterion-title">' + escapeHtml(node.title) + (node.isRequired ? ' <span class="rubric-req-mark">*</span>' : '') + '</div>' +
+                (node.description ? '<div class="review-guidance">' + escapeHtml(node.description) + '</div>' : '') +
+            '</div>' +
+            '<div class="review-answer-block">' + answerHtml + '</div>' +
+            notesHtml +
+            attachmentHtml +
+            (childrenHtml ? '<div class="review-group-children">' + childrenHtml + '</div>' : '') +
+            '</div>';
+    }
+
+    function renderReadOnlyAnswerHtml(node) {
+        if (node.isNotApplicable) {
+            return '<div class="review-na-box"><span class="tag amber">Not Applicable (N/A)</span>' +
+                (node.notApplicableReason ? ' <span class="small">' + escapeHtml(node.notApplicableReason) + '</span>' : '') +
+                '</div>';
+        }
+
+        var rType = node.responseType || '';
+        var rawText = node.existingResponse;
+        var hasNum = node.existingNumericScore !== null && node.existingNumericScore !== undefined;
+        var numVal = hasNum ? Number(node.existingNumericScore) : null;
+
+        if (rType === 'Rating1To5' || rType === 'Rating') {
+            var rating = null;
+            if (rawText !== null && rawText !== undefined && rawText !== '' && !isNaN(Number(rawText))) {
+                rating = Number(rawText);
+            } else if (hasNum) {
+                rating = numVal;
+            }
+            if (rating === null || rating < 1 || rating > 5) {
+                return '<span class="small subtle">No rating selected</span>';
+            }
+            var pills = '';
+            for (var r = 1; r <= 5; r++) {
+                pills += '<span class="review-ro-pill ' + (r === rating ? 'selected' : '') + '">' + r + ' ★</span>';
+            }
+            return '<div class="review-ro-rating">' +
+                '<div class="review-ro-pills-row">' + pills + '</div>' +
+                '<span class="review-ro-rating-text">' + escapeHtml(getRatingLabel(rating)) + '</span>' +
+                '</div>';
+        }
+
+        if (rType === 'YesNo') {
+            var isYes = rawText === 'Yes' || rawText === '1' || (hasNum && numVal > 0);
+            var isNo = rawText === 'No' || rawText === '0' || (hasNum && numVal === 0);
+            if (isYes) {
+                return '<span class="review-yesno-badge yes">✓ Yes</span>';
+            }
+            if (isNo) {
+                return '<span class="review-yesno-badge no">✕ No</span>';
+            }
+            return '<span class="small subtle">No response recorded</span>';
+        }
+
+        if (rType === 'NumericMarks') {
+            if (!hasNum && (rawText === null || rawText === undefined || rawText === '')) {
+                return '<span class="small subtle">No score entered</span>';
+            }
+            var shown = hasNum ? numVal : rawText;
+            var maxVal = node.maxScore !== null && node.maxScore !== undefined ? Number(node.maxScore) : 100;
+            return '<div class="review-numeric-answer"><span class="tag green">' + escapeHtml(shown) + ' / ' + escapeHtml(maxVal) + ' marks</span></div>';
+        }
+
+        if (rType === 'Percentage') {
+            if (!hasNum && (rawText === null || rawText === undefined || rawText === '')) {
+                return '<span class="small subtle">No percentage entered</span>';
+            }
+            var pctShown = hasNum ? numVal : rawText;
+            return '<div class="review-numeric-answer"><span class="tag green">' + escapeHtml(pctShown) + '%</span></div>';
+        }
+
+        if (rType === 'Choice') {
+            if (!rawText) {
+                return '<span class="small subtle">No option selected</span>';
+            }
+            return '<span class="tag blue">' + escapeHtml(rawText) + '</span>';
+        }
+
+        if (rawText !== null && rawText !== undefined && String(rawText).trim().length > 0) {
+            return '<div class="review-text-answer">' + escapeHtml(rawText) + '</div>';
+        }
+
+        if (hasNum) {
+            return '<div class="review-numeric-answer"><span class="tag blue">' + escapeHtml(numVal) + '</span></div>';
+        }
+
+        return '<span class="small subtle">No response recorded</span>';
+    }
+
+    function showApprovePanel() {
+        if (!currentDrawerDetail || !currentDrawerDetail.canApproveOrReturn) return;
+        document.getElementById('drawer-return-panel').hidden = true;
+        document.getElementById('drawer-approve-panel').hidden = false;
+        clearMutationBanner();
+        document.getElementById('drawer-approve-remarks').focus();
+    }
+
+    function showReturnPanel() {
+        if (!currentDrawerDetail || !currentDrawerDetail.canApproveOrReturn) return;
+        document.getElementById('drawer-approve-panel').hidden = true;
+        document.getElementById('drawer-return-panel').hidden = false;
+        document.getElementById('drawer-return-validation').style.display = 'none';
+        clearMutationBanner();
+        document.getElementById('drawer-return-reason').focus();
+    }
+
+    function hideDecisionPanels(restoreFocus) {
+        var wasApproveOpen = !document.getElementById('drawer-approve-panel').hidden;
+        var wasReturnOpen = !document.getElementById('drawer-return-panel').hidden;
+        document.getElementById('drawer-approve-panel').hidden = true;
+        document.getElementById('drawer-return-panel').hidden = true;
+        document.getElementById('drawer-return-validation').style.display = 'none';
+
+        if (restoreFocus) {
+            var targetBtn = wasReturnOpen
+                ? document.getElementById('btn-drawer-return')
+                : (wasApproveOpen ? document.getElementById('btn-drawer-approve') : null);
+            if (targetBtn && !targetBtn.disabled) {
+                targetBtn.focus();
+            } else {
+                var closeBtn = document.getElementById('review-drawer-close');
+                if (closeBtn) closeBtn.focus();
+            }
+        }
+    }
+
+    function clearMutationBanner() {
+        var el = document.getElementById('drawer-mutation-error');
+        el.style.display = 'none';
+        el.textContent = '';
+    }
+
+    function showMutationBanner(msg) {
+        var el = document.getElementById('drawer-mutation-error');
+        el.textContent = msg;
+        el.style.display = 'block';
+    }
+
+    function getAntiForgeryToken() {
+        var inp = document.querySelector('#review-antiforgery-form input[name="__RequestVerificationToken"]');
+        return inp ? inp.value : '';
+    }
+
+    async function submitDrawerApprove() {
+        if (isReviewMutating || !currentDrawerInstanceId) return;
+        var targetInstanceId = currentDrawerInstanceId;
+        var remarks = document.getElementById('drawer-approve-remarks').value || '';
+
+        isReviewMutating = true;
+        setDecisionButtonsBusy(true);
+        clearMutationBanner();
+
+        try {
+            var body = new URLSearchParams();
+            body.append('reviewRemarks', remarks);
+            body.append('__RequestVerificationToken', getAntiForgeryToken());
+
+            var resp = await fetch('/reviews/' + encodeURIComponent(targetInstanceId) + '/approve', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: body.toString()
+            });
+
+            var json = null;
+            try { json = await resp.json(); } catch (e) {}
+
+            if (!resp.ok || !json || !json.success) {
+                showMutationBanner((json && json.message) || 'Failed to approve assessment.');
+                return;
+            }
+
+            removeQueueRowAndUpdateCounts(targetInstanceId);
+            showPageFeedbackBanner(true, json.message || 'Assessment successfully approved and finalized.');
+            closeReviewDrawer(true);
+        } catch (err) {
+            showMutationBanner(err && err.message ? err.message : 'Network error approving assessment.');
+        } finally {
+            isReviewMutating = false;
+            setDecisionButtonsBusy(false);
+        }
+    }
+
+    async function submitDrawerReturn() {
+        if (isReviewMutating || !currentDrawerInstanceId) return;
+        var targetInstanceId = currentDrawerInstanceId;
+        var reasonEl = document.getElementById('drawer-return-reason');
+        var valEl = document.getElementById('drawer-return-validation');
+        var reason = (reasonEl.value || '').trim();
+
+        if (!reason) {
+            valEl.textContent = 'A return reason is mandatory when returning an evaluation for revision.';
+            valEl.style.display = 'block';
+            reasonEl.focus();
+            return;
+        }
+        valEl.style.display = 'none';
+
+        isReviewMutating = true;
+        setDecisionButtonsBusy(true);
+        clearMutationBanner();
+
+        try {
+            var body = new URLSearchParams();
+            body.append('returnReason', reason);
+            body.append('__RequestVerificationToken', getAntiForgeryToken());
+
+            var resp = await fetch('/reviews/' + encodeURIComponent(targetInstanceId) + '/return', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: body.toString()
+            });
+
+            var json = null;
+            try { json = await resp.json(); } catch (e) {}
+
+            if (!resp.ok || !json || !json.success) {
+                showMutationBanner((json && json.message) || 'Failed to return assessment.');
+                return;
+            }
+
+            removeQueueRowAndUpdateCounts(targetInstanceId);
+            showPageFeedbackBanner(true, json.message || 'Assessment returned to evaluator for revision.');
+            closeReviewDrawer(true);
+        } catch (err) {
+            showMutationBanner(err && err.message ? err.message : 'Network error returning assessment.');
+        } finally {
+            isReviewMutating = false;
+            setDecisionButtonsBusy(false);
+        }
+    }
+
+    function setDecisionButtonsBusy(busy) {
+        var ids = ['btn-drawer-approve', 'btn-drawer-return', 'btn-drawer-confirm-approve', 'btn-drawer-confirm-return'];
+        ids.forEach(function (id) {
+            var btn = document.getElementById(id);
+            if (btn) btn.disabled = busy;
+        });
+    }
+
+    function removeQueueRowAndUpdateCounts(instanceId) {
+        var row = document.getElementById('review-row-' + instanceId);
+        if (row) {
+            row.remove();
+        }
+        var rows = Array.from(document.querySelectorAll('#reviews-table-body .review-row'));
+        var total = rows.length;
+        var students = rows.filter(function (r) { return (r.getAttribute('data-target-type') || '').toLowerCase() === 'student'; }).length;
+        var teachers = rows.filter(function (r) { return (r.getAttribute('data-target-type') || '').toLowerCase() === 'teacher'; }).length;
+
+        document.getElementById('kpi-pending-total').textContent = total;
+        document.getElementById('kpi-pending-students').textContent = students;
+        document.getElementById('kpi-pending-teachers').textContent = teachers;
+        document.getElementById('count-review-all').textContent = total;
+        document.getElementById('count-review-student').textContent = students;
+        document.getElementById('count-review-teacher').textContent = teachers;
+
+        filterReviews();
+    }
+
+    function showPageFeedbackBanner(isSuccess, message) {
+        var banner = document.getElementById('review-feedback-banner');
+        if (!banner) return;
+        banner.style.display = 'block';
+        if (isSuccess) {
+            banner.style.background = '#e8f7ee';
+            banner.style.borderLeft = '4px solid var(--green)';
+            banner.style.color = '#16866a';
+            banner.innerHTML = '<b>Success:</b> ' + escapeHtml(message);
+        } else {
+            banner.style.background = '#fde8e8';
+            banner.style.borderLeft = '4px solid var(--red)';
+            banner.style.color = '#bf4351';
+            banner.innerHTML = '<b>Error:</b> ' + escapeHtml(message);
+        }
+    }
+
+    function closeReviewDrawer(rowWasRemoved) {
+        if (activeDrawerAbort) {
+            try { activeDrawerAbort.abort(); } catch (e) {}
+            activeDrawerAbort = null;
+        }
+        currentDrawerRequestId++;
+        currentDrawerInstanceId = null;
+        currentDrawerDetail = null;
+
+        var drawer = document.getElementById('review-drawer');
+        var backdrop = document.getElementById('review-drawer-backdrop');
+        var appShell = document.querySelector('.app');
+
+        drawer.hidden = true;
+        backdrop.hidden = true;
+        document.documentElement.classList.remove('review-drawer-open');
+        document.body.classList.remove('review-drawer-open');
+
+        if (appShell) {
+            appShell.removeAttribute('aria-hidden');
+            try { appShell.inert = false; } catch (e) {}
+        }
+
+        if (!rowWasRemoved && lastTriggerButton && document.contains(lastTriggerButton)) {
+            lastTriggerButton.focus();
+        } else {
+            var searchInput = document.getElementById('review-search-input');
+            if (searchInput) searchInput.focus();
+        }
+    }
+
+    document.addEventListener('keydown', function (e) {
+        var drawer = document.getElementById('review-drawer');
+        if (!drawer || drawer.hidden) return;
+
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            closeReviewDrawer(false);
+            return;
+        }
+
+        if (e.key === 'Tab') {
+            var focusables = Array.from(drawer.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+                .filter(function (el) { return el.offsetParent !== null && !el.closest('[hidden]'); });
+            if (focusables.length === 0) return;
+
+            var first = focusables[0];
+            var last = focusables[focusables.length - 1];
+            if (e.shiftKey) {
+                if (document.activeElement === first || !drawer.contains(document.activeElement)) {
+                    e.preventDefault();
+                    last.focus();
+                }
+            } else {
+                if (document.activeElement === last || !drawer.contains(document.activeElement)) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        }
+    });
 </script>
 }

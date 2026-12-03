@@ -30,13 +30,14 @@
   - **Phase 5.5.2 Manual Testing Findings Hotfix — Timezone Dates, Past-Date Guard, Occurrence Feedback, Due Preview & Mobile Dropdown (`docs/EDUSCOPE_PHASE_5_5_2_MANUAL_TESTING_HOTFIX_REPORT.md`) — Completed & Accepted**
   - **Phase 5.5.2 Final Acceptance Blocker Hotfix — One-Time Assignment Single Occurrence Guarantee, Deduplication & Feedback (`docs/EDUSCOPE_PHASE_5_5_2_FINAL_ONETIME_OCCURRENCE_VERIFICATION_REPORT.md`) — Formally Completed & Accepted**
   - **Pre-Phase 5.5.3 Safe SQL Server Integration Testing Infrastructure (`docs/EDUSCOPE_SAFE_INTEGRATION_TEST_INFRASTRUCTURE_REPORT.md`) — Completed & Verified on branch `chore/isolated-integration-test-infrastructure`**
-  - **Phase 5.5.3 (TSK-519) — Coordinator Task Queue & Pedagogical Rubric Simplification (`docs/EDUSCOPE_PHASE_5_5_3_COORDINATOR_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
-- **Next Active Milestone**: Phase 5.5.4 — Principal Review Drawer & One-Click Approval Workflow (`TSK-520`, authorized next milestone; not yet started)
-- **Paused Milestones**: Phase 5.5.5 (Print Stylesheet) and Phase 6 remain strictly paused
-- **Overall Completion**: ~98.0%
+  - **Phase 5.5.3 (TSK-519) — Coordinator Task Queue & Pedagogical Rubric Simplification (`docs/EDUSCOPE_PHASE_5_5_3_COORDINATOR_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026 (`main` commit `ca65ebd`)**
+  - **Phase 5.5.4 (TSK-520) — Principal Review Drawer & One-Click Approval Workflow (`docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
+- **Next Active Milestone**: Phase 5.5.5 — Print Stylesheet & Clean Observation Sheets (`TSK-521`, authorized next milestone; not yet started)
+- **Paused Milestones**: Phase 6 remains strictly paused
+- **Overall Completion**: ~98.5%
 - **Last Updated**: 2026-12-03
-- **Test Suite Status**: Accepted implementation commit `3003527fbb258fc50bcf2b8e32ca997d2520da92` on `feature/phase-5-5-3-coordinator-ux`: **51/51 Unit Tests (100% Green)** + **178/178 Integration Tests (100% Green, 41s, including 5 new Phase 5.5.3 regression tests and 31 `DatabaseSafetyGuardTests`)**; **229/229 Combined Passing**; Debug & Release builds: 0 warnings, 0 errors; styled Puppeteer headless browser check passed across `320px`, `375px`, `390px`, `768px`, and `1280px`. Isolated via per-run disposable `EduScope_IT_<runId>` databases; `EduScopeDb` and `EduScopeDb_New` verified strictly untouched.
-- **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects).**
+- **Test Suite Status**: Verified on `feature/phase-5-5-4-principal-review-ux` (after MT-554-08 hotfix): **51/51 Unit Tests (100% Green)** + **184/184 Integration Tests (100% Green, 64s, including 6 Phase 5.5.4 regression tests and 31 `DatabaseSafetyGuardTests`)**; **235/235 Combined Passing**; clean Debug & Release builds (`0 warnings, 0 errors`); styled Puppeteer headless browser check + real-wheel scroll verification passed across `320px`, `360px`, `375px`, `390px`, `430px`, `768px`, and `1280px`. Isolated via per-run disposable `EduScope_IT_<runId>` databases; `EduScopeDb` and `EduScopeDb_New` verified strictly untouched.
+- **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects). Phase 5.5.4 (TSK-520) formally accepted by Product Owner on 3 December 2026 (`MT-554-01`–`MT-554-07`, `MT-554-08` after hotfix, and `MT-554-09`: ALL PASS; `HT-554-01`–`HT-554-05` covered by final hotfix confirmation; physical-device keyboard testing noted as unverified nonblocking follow-up).**
 
 ---
 
@@ -49,6 +50,22 @@
 ---
 
 ## Phase Execution Summary
+
+### Phase 5.5.4: Principal Review Drawer & One-Click Approval Workflow (TSK-520)
+- **Status**: **Implemented, Automated & Browser Verified — Awaiting Product Owner Manual Acceptance**
+- **Branch**: `feature/phase-5-5-4-principal-review-ux` (branched from `main` commit `ca65ebd`)
+- **Deliverable**: `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`
+- **Implemented Changes**:
+  1. **Lightweight Review Queue (`/reviews`)**: Summary-only `PendingReviewDto` queue (`Submitted` / `UnderReview` only, excluding `Draft`, `Returned`, and `Approved`), Student/Teacher KPI breakdown cards, search/filter tabs, and **Review Assessment →** CTA per row.
+  2. **Slide-Over Principal Review Drawer**: Lazy-loaded `ReviewDetailDto` (`GET /api/v1/assessment-reviews/{id}`, `GET /reviews/{id}/details`) rendered read-only in a `580px` desktop slide-over drawer (near-full-screen panel on mobile) with rating pills, Yes/No badges (`No` / `0`), numeric zero marks, remarks, N/A reasons, attachments, prior return notes, full accessibility (`role="dialog"`, Escape, focus trap, background `inert`, focus restore), and `AbortController` + request-ID stale-response guard.
+  3. **One-Click Approval & Mandatory-Reason Return**: Inline confirmation approve flow with optional remarks, inline mandatory return reason flow with client + server validation, duplicate-submit locking, independent single-student batch state preservation, and dynamic row/count updates.
+  4. **Full-Page & Security Compatibility**: Preserved `/tasks/{id}?instanceId={instanceId}` link & actions, consolidated supervisory guards (`EnsureSupervisoryAuthority`), and enforced Coordinator/Teacher `403`, cross-tenant/cross-branch isolation, and No Self-Approval / No Self-Return rules.
+- **Verification Evidence**:
+  - **Builds & Automated Tests**: Release build clean (`0 warnings, 0 errors`); **51/51 Unit + 183/183 Integration = 234/234 Passed**.
+  - **Styled Browser Verification**: Puppeteer Chrome checks passed across `320px`, `375px`, `390px`, `768px`, and `1280px` with zero horizontal overflow, zero table clipping, zero button overlap, rapid switch stale guard verified, and live approve/return verified.
+  - **Databases Preserved**: `EduScopeDb` and `EduScopeDb_New` strictly untouched.
+
+---
 
 ### Phase 5.5.3: Coordinator Task Queue & Pedagogical Rubric Simplification (TSK-519)
 - **Status**: **Completed, Automated Tests Passed & Formally Accepted by Product Owner (December 3, 2026)**
@@ -741,8 +758,7 @@
 
 ---
 
-## Next Exact Actions (Phase 6)
-- [ ] TSK-601: Implement Supervisory Review & Multi-Tier Approval Workflow engine with delegation and escalation rules.
-- [ ] TSK-602: Implement Observation Release Policies and Teacher Feedback / Acknowledgement workflows.
-- [ ] TSK-603: Implement Corrective Actions Tracker (action items, severity, deadlines, evidence upload, closure verification).
-- [ ] Write automated integration tests for multi-tier approvals, policy-driven observation visibility, and corrective action workflows.
+## Next Exact Actions (Pending Manual Acceptance & Paused Backlog)
+- [ ] **Phase 5.5.4 Manual Acceptance (`TSK-520`)**: Execute Visual Studio 2026 manual acceptance scenarios `MT-554-01` through `MT-554-09` per `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md` before formal closure and merge to `main`.
+- [ ] **Phase 5.5.5 (`TSK-521` — Paused)**: Print Stylesheet & Clean Observation Sheets (awaits Phase 5.5.4 acceptance).
+- [ ] **Phase 6 (`TSK-601`..`TSK-603` — Strictly Paused)**: Multi-tier approvals, observation release policies & teacher acknowledgement, and Corrective Actions Tracker (do not begin until authorized).

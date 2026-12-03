@@ -1512,11 +1512,39 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<ApiResponse<ReviewDetailDto>?> GetReviewDetailAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/assessment-reviews/{id}", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<ReviewDetailDto>.Fail(response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                    ? "Unauthorized: Supervisory access required."
+                    : $"Request failed with status {(int)response.StatusCode}.");
+            }
+            var payload = await response.Content.ReadFromJsonAsync<ApiResponse<ReviewDetailDto>>(cancellationToken: cancellationToken);
+            if (payload != null)
+                return payload;
+
+            return ApiResponse<ReviewDetailDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch review detail '{Id}' from EduScope API", id);
+            return ApiResponse<ReviewDetailDto>.Fail(ex.Message);
+        }
+    }
+
     public async Task<ApiResponse<AssessmentInstanceDto>?> ApproveAssessmentAsync(Guid id, ApproveAssessmentRequest request, CancellationToken cancellationToken = default)
     {
         try
         {
             var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-reviews/{id}/approve", request, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<AssessmentInstanceDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
             return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -1531,6 +1559,10 @@ public class EduScopeApiClient : IEduScopeApiClient
         try
         {
             var response = await _httpClient.PostAsJsonAsync($"/api/v1/assessment-reviews/{id}/return", request, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<AssessmentInstanceDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
             return await response.Content.ReadFromJsonAsync<ApiResponse<AssessmentInstanceDto>>(cancellationToken: cancellationToken);
         }
         catch (Exception ex)

@@ -142,6 +142,8 @@ public interface IEduScopeApiClient
 
     // Phase 5 Reviews
     Task<IReadOnlyList<PendingReviewDto>> GetPendingReviewsAsync(ReviewFilter? filter = null, CancellationToken cancellationToken = default);
+    Task<ApiResponse<ReviewDetailDto>?> GetReviewDetailAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<ReviewDetailDto>?>(null);
     Task<ApiResponse<AssessmentInstanceDto>?> ApproveAssessmentAsync(Guid id, ApproveAssessmentRequest request, CancellationToken cancellationToken = default);
     Task<ApiResponse<AssessmentInstanceDto>?> ReturnAssessmentAsync(Guid id, ReturnAssessmentRequest request, CancellationToken cancellationToken = default);
 

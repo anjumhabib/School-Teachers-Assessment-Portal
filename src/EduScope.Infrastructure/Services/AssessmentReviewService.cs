@@ -138,6 +138,121 @@ public class AssessmentReviewService : IAssessmentReviewService
         return dtos;
     }
 
+    public async Task<ReviewDetailDto?> GetReviewDetailAsync(Guid instanceId, CancellationToken ct = default)
+    {
+        var inst = await _context.AssessmentInstances
+            .Include(a => a.TaskOccurrence)
+            .Include(a => a.Responses)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Template)
+            .Include(a => a.TemplateVersion)
+                .ThenInclude(v => v!.Criteria)
+            .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
+
+        if (inst == null)
+            return null;
+
+        EnsureSupervisoryAuthority(inst, "view supervisory review details for");
+
+        var occ = inst.TaskOccurrence;
+        var version = inst.TemplateVersion;
+        var template = version?.Template;
+
+        var schoolName = await _context.Schools.IgnoreQueryFilters()
+            .Where(s => s.Id == inst.SchoolId)
+            .Select(s => s.Name)
+            .FirstOrDefaultAsync(ct) ?? "School";
+
+        var branchName = await _context.Branches.IgnoreQueryFilters()
+            .Where(b => b.Id == inst.BranchId)
+            .Select(b => b.Name)
+            .FirstOrDefaultAsync(ct) ?? "Branch";
+
+        var sectionId = inst.ClassSectionId ?? occ?.ClassSectionId;
+        var sectionName = sectionId.HasValue
+            ? await _context.ClassSections.IgnoreQueryFilters()
+                .Where(s => s.Id == sectionId.Value)
+                .Select(s => s.SectionName)
+                .FirstOrDefaultAsync(ct) ?? string.Empty
+            : string.Empty;
+
+        var userIds = new List<Guid> { inst.EvaluatorUserId };
+        if (inst.ReviewedByUserId.HasValue) userIds.Add(inst.ReviewedByUserId.Value);
+
+        var userNames = await _context.DomainUsers
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        userNames.TryGetValue(inst.EvaluatorUserId, out var evaluatorName);
+        string? reviewerName = null;
+        if (inst.ReviewedByUserId.HasValue && userNames.TryGetValue(inst.ReviewedByUserId.Value, out var rName))
+        {
+            reviewerName = rName;
+        }
+
+        var criteria = version?.Criteria?.ToList()
+            ?? await _context.TemplateCriteria.Where(c => c.TemplateVersionId == inst.TemplateVersionId).ToListAsync(ct);
+
+        var responseMap = (inst.Responses ?? new List<AssessmentResponse>())
+            .GroupBy(r => r.CriterionId)
+            .ToDictionary(g => g.Key, g => g.Last());
+
+        var criteriaTree = TaskCriterionTreeMapper.BuildCriteriaTree(criteria, responseMap);
+
+        var currentUserId = _tenantContext.UserId ?? Guid.Empty;
+        bool isSelfEvaluation = currentUserId != Guid.Empty && inst.EvaluatorUserId == currentUserId && !_tenantContext.IsPlatformAdmin;
+        bool isPendingStatus = inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.UnderReview;
+        bool canApproveOrReturn = isPendingStatus && !isSelfEvaluation;
+
+        string? cannotReviewReason = null;
+        if (isSelfEvaluation)
+        {
+            cannotReviewReason = "Self-approval and self-return are prohibited. Another authorized supervisor must review this assessment.";
+        }
+        else if (!isPendingStatus)
+        {
+            cannotReviewReason = $"This assessment has status '{inst.Status}' and is not currently awaiting supervisory review.";
+        }
+
+        return new ReviewDetailDto
+        {
+            AssessmentInstanceId = inst.Id,
+            TaskOccurrenceId = inst.TaskOccurrenceId,
+            TaskCode = $"T-{inst.TaskOccurrenceId.ToString()[..4].ToUpper()}",
+            TaskTitle = occ?.Title ?? "Assessment",
+            TemplateName = template?.Name ?? "Observation Rubric",
+            TemplateCode = template?.Code ?? "TMP-101",
+            TemplateVersionNumber = version?.VersionNumber,
+            TargetId = inst.TargetId,
+            TargetType = inst.TargetType.ToString(),
+            TargetDisplayName = inst.TargetDisplayName,
+            GradeName = occ?.GradeName ?? string.Empty,
+            SectionName = sectionName,
+            SubjectName = occ?.SubjectName ?? string.Empty,
+            SchoolName = schoolName,
+            BranchName = branchName,
+            EvaluatorUserId = inst.EvaluatorUserId,
+            EvaluatorName = evaluatorName ?? "Coordinator",
+            Status = inst.Status.ToString(),
+            ScheduledDate = occ?.ScheduledDate,
+            DueDate = occ?.DueDate,
+            SubmittedAtUtc = inst.SubmittedAtUtc,
+            ReviewedAtUtc = inst.ReviewedAtUtc,
+            ApprovedAtUtc = inst.ApprovedAtUtc,
+            ReviewedByName = reviewerName,
+            RawScoreEarned = inst.RawScoreEarned,
+            MaxScorePossible = inst.MaxScorePossible,
+            NormalizedPercentage = inst.NormalizedPercentage,
+            EvaluatorRemarks = inst.EvaluatorRemarks,
+            ReviewRemarks = inst.ReviewRemarks,
+            ReturnReason = inst.ReturnReason,
+            IsSelfEvaluation = isSelfEvaluation,
+            CanApproveOrReturn = canApproveOrReturn,
+            CannotReviewReason = cannotReviewReason,
+            CriteriaTree = criteriaTree
+        };
+    }
+
     public async Task<AssessmentInstanceDto> ApproveAssessmentAsync(
         Guid instanceId,
         ApproveAssessmentRequest request,
@@ -154,20 +269,7 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (inst == null)
             throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
 
-        // Tenant Isolation Check
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
-            throw new System.Security.SecurityException("Cross-tenant assessment review operation rejected.");
-
-        // Supervisory Authority Check: Must have supervisory role (Principal in school, SeniorCoordinator/HOD in branch, Owner/PlatformAdmin)
-        bool hasSupervisoryRole = _tenantContext.IsPlatformAdmin ||
-            _tenantContext.HasRole(SystemRole.Owner) ||
-            (_tenantContext.HasRole(SystemRole.Principal) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
-            ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD)) && (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId));
-
-        if (!hasSupervisoryRole)
-        {
-            throw new UnauthorizedAccessException("Unauthorized: You do not have supervisory authority to approve assessments.");
-        }
+        EnsureSupervisoryAuthority(inst, "approve");
 
         if (inst.Status != AssessmentStatus.Submitted && inst.Status != AssessmentStatus.UnderReview)
             throw new InvalidOperationException($"Only assessments with status 'Submitted' or 'UnderReview' can be approved. Current status: '{inst.Status}'.");
@@ -241,20 +343,7 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (inst == null)
             throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
 
-        // Tenant Isolation Check
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
-            throw new System.Security.SecurityException("Cross-tenant assessment review operation rejected.");
-
-        // Supervisory Authority Check: Must have supervisory role (Principal in school, SeniorCoordinator/HOD in branch, Owner/PlatformAdmin)
-        bool hasSupervisoryRole = _tenantContext.IsPlatformAdmin ||
-            _tenantContext.HasRole(SystemRole.Owner) ||
-            (_tenantContext.HasRole(SystemRole.Principal) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
-            ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD)) && (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId));
-
-        if (!hasSupervisoryRole)
-        {
-            throw new UnauthorizedAccessException("Unauthorized: You do not have supervisory authority to return assessments for revision.");
-        }
+        EnsureSupervisoryAuthority(inst, "return");
 
         if (inst.Status != AssessmentStatus.Submitted && inst.Status != AssessmentStatus.UnderReview)
             throw new InvalidOperationException($"Only assessments with status 'Submitted' or 'UnderReview' can be returned. Current status: '{inst.Status}'.");
@@ -281,6 +370,23 @@ public class AssessmentReviewService : IAssessmentReviewService
 
         await _context.SaveChangesAsync(ct);
         return await MapToInstanceDtoAsync(inst, reviewer?.FullName, ct);
+    }
+
+    private void EnsureSupervisoryAuthority(AssessmentInstance inst, string actionVerb)
+    {
+        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+            throw new System.Security.SecurityException("Cross-tenant assessment review operation rejected.");
+
+        bool hasSupervisoryRole = _tenantContext.IsPlatformAdmin ||
+            _tenantContext.HasRole(SystemRole.Owner) ||
+            (_tenantContext.HasRole(SystemRole.Principal) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
+            ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
+             (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId));
+
+        if (!hasSupervisoryRole)
+        {
+            throw new UnauthorizedAccessException($"Unauthorized: You do not have supervisory authority to {actionVerb} assessments.");
+        }
     }
 
     private async Task<AssessmentInstanceDto> MapToInstanceDtoAsync(AssessmentInstance inst, string? reviewerName, CancellationToken ct)

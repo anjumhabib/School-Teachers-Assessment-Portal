@@ -45,19 +45,50 @@ public class ReviewsController : Controller
         return View(vm);
     }
 
+    [HttpGet("{id:guid}/details")]
+    public async Task<IActionResult> GetDetails(Guid id, CancellationToken ct)
+    {
+        var response = await _apiClient.GetReviewDetailAsync(id, ct);
+        if (response == null)
+            return NotFound(new { success = false, message = "Assessment submission details were not found." });
+
+        if (!response.Success || response.Data == null)
+        {
+            var msg = response.Message ?? "Unable to load assessment details.";
+            var code = msg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase) || msg.Contains("rejected", StringComparison.OrdinalIgnoreCase)
+                ? 403
+                : (msg.Contains("not found", StringComparison.OrdinalIgnoreCase) ? 404 : 400);
+            return StatusCode(code, new { success = false, message = msg });
+        }
+
+        return Ok(new { success = true, data = response.Data });
+    }
+
     [HttpPost("{id}/approve")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Approve(Guid id, [FromForm] string? reviewRemarks, [FromForm] string? returnUrl, CancellationToken ct)
     {
         var req = new ApproveAssessmentRequest { Remarks = reviewRemarks };
         var response = await _apiClient.ApproveAssessmentAsync(id, req, ct);
+        bool isAjax = string.Equals(Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+
         if (response != null && response.Success)
         {
-            TempData["SuccessMessage"] = "Assessment successfully approved and finalized.";
+            const string okMsg = "Assessment successfully approved and finalized.";
+            if (isAjax)
+            {
+                return Ok(new { success = true, message = okMsg, data = response.Data });
+            }
+            TempData["SuccessMessage"] = okMsg;
         }
         else
         {
-            TempData["ErrorMessage"] = response?.Message ?? "Failed to approve assessment.";
+            var errMsg = response?.Message ?? "Failed to approve assessment.";
+            if (isAjax)
+            {
+                return BadRequest(new { success = false, message = errMsg });
+            }
+            TempData["ErrorMessage"] = errMsg;
         }
 
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
@@ -72,9 +103,16 @@ public class ReviewsController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Return(Guid id, [FromForm] string returnReason, [FromForm] string? returnUrl, CancellationToken ct)
     {
+        bool isAjax = string.Equals(Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+
         if (string.IsNullOrWhiteSpace(returnReason))
         {
-            TempData["ErrorMessage"] = "A return reason is mandatory when returning an evaluation for revision.";
+            const string missingMsg = "A return reason is mandatory when returning an evaluation for revision.";
+            if (isAjax)
+            {
+                return BadRequest(new { success = false, message = missingMsg });
+            }
+            TempData["ErrorMessage"] = missingMsg;
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
             {
                 return Redirect(returnUrl);
@@ -86,11 +124,21 @@ public class ReviewsController : Controller
         var response = await _apiClient.ReturnAssessmentAsync(id, req, ct);
         if (response != null && response.Success)
         {
-            TempData["SuccessMessage"] = "Assessment returned to evaluator for revision.";
+            const string okMsg = "Assessment returned to evaluator for revision.";
+            if (isAjax)
+            {
+                return Ok(new { success = true, message = okMsg, data = response.Data });
+            }
+            TempData["SuccessMessage"] = okMsg;
         }
         else
         {
-            TempData["ErrorMessage"] = response?.Message ?? "Failed to return assessment.";
+            var errMsg = response?.Message ?? "Failed to return assessment.";
+            if (isAjax)
+            {
+                return BadRequest(new { success = false, message = errMsg });
+            }
+            TempData["ErrorMessage"] = errMsg;
         }
 
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
