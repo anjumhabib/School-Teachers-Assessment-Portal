@@ -760,5 +760,5 @@
 
 ## Next Exact Actions (Pending Manual Acceptance & Paused Backlog)
 - [x] **Phase 5.5.4 Manual Acceptance (`TSK-520`)**: Formally accepted by Product Owner on December 3, 2026 (`MT-554-01`–`MT-554-09`: ALL PASS) and merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`).
-- [ ] **Phase 5.5.5 (`TSK-521` — InReview)**: Print Stylesheet & Clean Observation Sheets (Functional Print Hotfix Implemented, Awaiting Product Owner Final Retest on `feature/phase-5-5-5-print-observation-sheets`; `docs/EDUSCOPE_PHASE_5_5_5_PRINT_OBSERVATION_SHEETS_COMPLETION_REPORT.md`).
+- [~] **Phase 5.5.5 (`TSK-521` — Conditionally Accepted)**: Print Stylesheet & Clean Observation Sheets conditionally accepted for development progress on Dec 3, 2026 (blank rubric hiding & mobile nav exclusion confirmed; `PRINT-DEBT-01`..`PRINT-DEBT-04` deferred; merged to `main`).
 - [ ] **Phase 6 (`TSK-601`..`TSK-603` — Strictly Paused)**: Multi-tier approvals, observation release policies & teacher acknowledgement, and Corrective Actions Tracker (do not begin until authorized).

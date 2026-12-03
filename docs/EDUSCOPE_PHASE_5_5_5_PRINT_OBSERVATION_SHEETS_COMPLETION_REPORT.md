@@ -1,7 +1,7 @@
 # EduScope — Phase 5.5.5 (TSK-521): Print Stylesheet & Clean Observation Sheets Completion Report
 
 - **Milestone**: Phase 5.5.5 (`TSK-521`)
-- **Status**: **InReview — Functional Print Hotfix Implemented, Awaiting Product Owner Final Retest**
+- **Status**: **Conditionally Accepted — Deferred Print Refinement (December 3, 2026)**
 - **Git Branch**: `feature/phase-5-5-5-print-observation-sheets` (created from `main` commit `9b4348f6a18241daf3f38da33f0748086668e313`)
 - **Database Safety**: Zero schema migrations. Protected databases `EduScopeDb` and `EduScopeDb_New` verified strictly untouched. All automated integration tests ran against isolated disposable `EduScope_IT_*` databases.
 
@@ -77,3 +77,15 @@ Three functional printing defects identified in `01.pdf`–`04.pdf` were fixed w
 2. **Heading/Content Page-Break Separation (`site.css`)**:
    - *Root Cause*: `.card-head` and `.rubric-row-head` lacked `break-after: avoid; page-break-after: avoid;`, allowing headings like **Overall Coordinator Remarks** to sit at the bottom of page 1 while content started on page 2.
    - *Fix*: Added `break-after: avoid; page-break-after: avoid;` to `.card-head` and `.rubric-row-head`.
+
+---
+
+## 6. Product Owner Conditional Acceptance & Deferred Print Backlog
+
+- **Decision (December 3, 2026)**: Phase 5.5.5 (`TSK-521`) is **conditionally accepted** for development progress so core application functionality can proceed. Printed sheets are provisional and must **not** be relied on as authoritative official school records until `PRINT-DEBT-01` is resolved and verified; underlying electronic assessment records remain authoritative.
+- **Manually Confirmed Fixes**: Blank rubric response/score hiding and mobile navigation exclusion in printed output.
+- **Deferred Printing Backlog**:
+  - `PRINT-DEBT-01` — **Student Print Identity and Status Accuracy**: Printed student identity, roll number, score, or status may not consistently correspond to the active `AssessmentInstance`, particularly after switching students in a batch.
+  - `PRINT-DEBT-02` — **Pagination and Content Fragmentation**: Remarks, headings, or boxes may split incorrectly across pages.
+  - `PRINT-DEBT-03` — **Professional Print/PDF Design**: Printed assessment documents require future work on readability, spacing, branding, pagination, signatures, and final presentation.
+  - `PRINT-DEBT-04` — **Full Print Validation Matrix**: Conduct comprehensive future testing of teacher and student assessments, completed and blank modes, all response types, different statuses, long remarks, and multi-page documents.
