@@ -3,6 +3,43 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 5.5.3 - TSK-519] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
+
+### Coordinator Task Queue & Pedagogical Rubric Simplification
+- **Operational Task Queue (`/tasks`, `AssessmentExecutionService.cs`, `TasksController.cs`, `Tasks/Index.cshtml`)**:
+  - Replaced fragmented status tabs with 4 primary operational buckets (**To Do**, **In Progress**, **Action Needed**, **Completed**) backed by deterministic `TaskDto` bucket classification (`HasSavedWork`, mixed batch completion counts, and `Returned` priority).
+  - Strictly distinguished `Submitted — Awaiting Review` (`View Submission →`) from finalized `Approved` (`View Approved Assessment →`) within `Completed`.
+  - Added per-student batch progress bars (`X of Y students completed`) and inline Principal return reason callouts while preserving legacy filter query strings (`today`, `upcoming`, `overdue`, `pending`, `inprogress`, `returned`, `submitted`, `approved`, `all`).
+- **Pedagogical Rubric & Execution UX (`_TaskCriterionItem.cshtml`, `Details.cshtml`, `site.css`)**:
+  - Hid evaluator-irrelevant technical metadata (`Heading / Group`, criterion codes, `Type:`, `Mode:`, `Weight:`) while preserving rubric hierarchy, guidance hints, valid numeric score ranges, N/A reason validation, and file attachments.
+  - Implemented touch-friendly Rating `1 ★..5 ★` pills and `Yes/No` pill toggles, consolidated duplicate Save/Submit controls into one `#sticky-assessment-bar`, switched `html, body` to `overflow-x: clip` with `bottom: 74px` mobile clearance above `.bottom-nav`, and fixed batch `switchStudent` DOM isolation and double-submit protection.
+- **Verification & Formal Product Owner Acceptance (2026-12-03)**:
+  - Added `tests/EduScope.IntegrationTests/Phase553CoordinatorUxIntegrationTests.cs` (5 tests across API/SQL & MVC UI).
+  - Verified clean Debug & Release builds, `51/51 Unit` + `178/178 Integration` (`229/229` combined passing), styled Puppeteer headless browser verification (`320px–1280px`), and strict preservation of `EduScopeDb` and `EduScopeDb_New`.
+  - **Product Owner Manual Acceptance**: All 7 acceptance scenarios (`MT-553-01` through `MT-553-07`) **PASSED** with zero outstanding defects on Visual Studio 2026 (`EduScopeDb_New`).
+  - Accepted implementation commit preserved: `3003527fbb258fc50bcf2b8e32ca997d2520da92` on `feature/phase-5-5-3-coordinator-ux`.
+  - Authored `docs/EDUSCOPE_PHASE_5_5_3_COORDINATOR_UX_COMPLETION_REPORT.md`. Next authorized milestone: Phase 5.5.4 (`TSK-520`); Phase 5.5.5 and Phase 6 remain strictly paused.
+
+## [Pre-Phase 5.5.3 - TSK-518B] - 2026-12-03
+
+### Safe SQL Server Integration Testing Infrastructure & Recovery
+- **Isolated Per-Run Disposable Database Architecture (`tests/EduScope.IntegrationTests/Infrastructure/`)**:
+  - Added `DatabaseSafetyGuard`, `DatabaseSafetyException`, `RunOwnershipTracker`, `TestConfiguration`, `TestDatabaseManager`, `EduScopeApiTestFactory`, `EduScopeWebTestFactory`, and `EduScopeTestCollection` (`[assembly: CollectionBehavior(DisableTestParallelization = true)]`).
+  - Every run provisions `EduScope_IT_<runId>`, applies EF Core migrations, seeds isolated fixtures, and tears down only databases registered under positive run ownership.
+  - Enforced fail-closed validation on `IntegrationTests:Enabled`, `DataSource`, `AttachDBFilename`, `AllowedServers`, `EduScope_IT_` prefix requirement, and explicit rejection of protected databases (`EduScopeDb`, `EduScopeDb_New`).
+- **Recovery Fixes**:
+  - Resolved non-reentrant `SemaphoreSlim` self-deadlock in `TestDatabaseManager.EnsureInitializedAsync()` by extracting lock-free `DisposeDatabaseCoreAsync()` and using bounded 30-second lock timeouts.
+  - Added `services.AddDataProtection()`, explicit seeding `IConfiguration`, SQL command timeouts (`60s`), and Grade 8 student test fixtures to `TestDatabaseManager.SeedInitialDataAsync()`.
+  - Removed `UseEnvironment("Development")` from `MvcRoutingIntegrationTests` and `Phase2HotfixAuthTests`; enabled `EnableDemoQuickLogin` in `EduScopeWebTestFactory` under `"Testing"`; updated `Scenario18` local today start date and `SecurityGateIntegrationTests` cross-tenant task assertions.
+- **Verification Evidence**:
+  - Debug & Release builds: 0 warnings, 0 errors.
+  - Unit tests: **51 / 51 Passed**.
+  - Negative safety tests (`DatabaseSafetyGuardTests`): **31 / 31 Passed**.
+  - Bounded smoke test (`TasksApiIntegrationTests` + `SqlServerTenantIsolationTests`): **4 / 4 Passed** (`2 s`).
+  - Full integration suite: **173 / 173 Passed** in Pass 1 (`38 s`) and **173 / 173 Passed** in Pass 2 (`39 s`).
+  - `EduScopeDb` and `EduScopeDb_New` verified untouched (`sys.partitions` counts match baseline).
+  - Report authored: `docs/EDUSCOPE_SAFE_INTEGRATION_TEST_INFRASTRUCTURE_REPORT.md`.
+
 ## [Phase 5.5.2 Final Acceptance Blocker Hotfix - TSK-518] - 2026-11-30
 
 ### One-Time Assignment Single Occurrence Guarantee, Deduplication & Feedback Harmonization

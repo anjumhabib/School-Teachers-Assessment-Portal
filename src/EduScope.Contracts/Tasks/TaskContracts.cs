@@ -26,7 +26,19 @@ public record TaskDto(
     Guid? AssigneeUserId = null,
     string? ExecutionMode = null,
     string? Priority = null,
-    string? ReturnReason = null
+    string? ReturnReason = null,
+    string? TaskBucket = null,
+    bool IsBatch = false,
+    int TotalInstancesCount = 0,
+    int DraftInstancesCount = 0,
+    int SubmittedInstancesCount = 0,
+    int ReturnedInstancesCount = 0,
+    int ApprovedInstancesCount = 0,
+    bool HasSavedWork = false,
+    bool IsUpcoming = false,
+    bool IsOverdue = false,
+    Guid? ActiveInstanceId = null,
+    string? SectionName = null
 );
 
 public record TaskCriterionDto(
@@ -55,7 +67,9 @@ public record TaskCriterionDto(
     bool RequireEvidence = false,
     string? Description = null,
     string? ChoiceOptionsJson = null,
-    List<TaskCriterionDto>? Children = null
+    List<TaskCriterionDto>? Children = null,
+    Guid? AttachmentFileId = null,
+    string? AttachmentFileName = null
 )
 {
     public List<TaskCriterionDto> Children { get; init; } = Children ?? new List<TaskCriterionDto>();

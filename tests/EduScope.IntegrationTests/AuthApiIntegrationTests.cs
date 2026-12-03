@@ -1,5 +1,6 @@
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using System.Net;
 using System.Net.Http.Json;
@@ -7,11 +8,12 @@ using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class AuthApiIntegrationTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class AuthApiIntegrationTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _client;
 
-    public AuthApiIntegrationTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public AuthApiIntegrationTests(EduScopeApiTestFactory factory)
     {
         _client = factory.CreateClient();
     }

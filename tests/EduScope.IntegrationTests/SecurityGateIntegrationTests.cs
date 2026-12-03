@@ -5,16 +5,18 @@ using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Tasks;
 using EduScope.Contracts.Tenancy;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class SecurityGateIntegrationTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class SecurityGateIntegrationTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _apiClient;
 
-    public SecurityGateIntegrationTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public SecurityGateIntegrationTests(EduScopeApiTestFactory factory)
     {
         _apiClient = factory.CreateClient();
     }
@@ -59,8 +61,9 @@ public class SecurityGateIntegrationTests : IClassFixture<WebApplicationFactory<
         var body = await response.Content.ReadFromJsonAsync<ApiResponse<List<TaskDto>>>();
         Assert.NotNull(body?.Data);
 
-        // Ensure no Beacon task (e.g. Physics / Tariq Jamil) is visible to Greenfield user
-        Assert.DoesNotContain(body.Data, t => t.SubjectName == "Physics" || t.TargetName == "Tariq Jamil");
+        // Ensure no Beacon task (Tariq Jamil / T-2001) is visible to Greenfield user and all tasks belong to Greenfield
+        Assert.DoesNotContain(body.Data, t => t.TargetName == "Tariq Jamil" || t.Code == "T-2001");
+        Assert.All(body.Data, t => Assert.Equal("Greenfield Public School", t.SchoolName));
 
         // 2. Requesting a Beacon task code or non-tenant ID directly returns 404 (non-disclosing)
         using var singleRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/tasks/T-2001");
@@ -87,8 +90,9 @@ public class SecurityGateIntegrationTests : IClassFixture<WebApplicationFactory<
         var body = await response.Content.ReadFromJsonAsync<ApiResponse<List<TaskDto>>>();
         Assert.NotNull(body?.Data);
 
-        // Foreign branch must be rejected/ignored; no data leaked
-        Assert.DoesNotContain(body.Data, t => t.SubjectName == "Physics");
+        // Foreign branch must be rejected/ignored; no Beacon data leaked
+        Assert.DoesNotContain(body.Data, t => t.TargetName == "Tariq Jamil" || t.Code == "T-2001");
+        Assert.All(body.Data, t => Assert.Equal("Greenfield Public School", t.SchoolName));
     }
 
     [Fact]

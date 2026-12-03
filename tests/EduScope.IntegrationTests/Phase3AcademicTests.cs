@@ -6,16 +6,18 @@ using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class Phase3AcademicTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class Phase3AcademicTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _client;
 
-    public Phase3AcademicTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public Phase3AcademicTests(EduScopeApiTestFactory factory)
     {
         _client = factory.CreateClient();
     }

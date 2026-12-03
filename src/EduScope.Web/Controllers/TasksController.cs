@@ -23,26 +23,95 @@ public class TasksController : Controller
         ViewBag.ActiveModule = "tasks";
         ViewBag.Title = "My Tasks & Execution — EduScope";
 
-        var effectiveTab = !string.IsNullOrWhiteSpace(tab) ? tab.ToLowerInvariant() : "all";
-        var tasks = await _apiClient.GetTasksFilteredAsync(effectiveTab, cancellationToken: ct);
+        var rawTab = !string.IsNullOrWhiteSpace(tab) ? tab.Trim().ToLowerInvariant() : "all";
+        var effectiveTab = rawTab switch
+        {
+            "to-do" or "pending" => "todo",
+            "inprogress" => "in-progress",
+            "actionneeded" => "action-needed",
+            _ => rawTab
+        };
+
+        var allTasks = await _apiClient.GetTasksFilteredAsync(null, cancellationToken: ct);
+        var today = DateTime.UtcNow.Date;
+
+        static string ResolveBucket(TaskDto t)
+        {
+            if (!string.IsNullOrWhiteSpace(t.TaskBucket))
+                return t.TaskBucket;
+
+            if (t.Status == "Returned" || t.ReturnedInstancesCount > 0)
+                return "action-needed";
+            if (t.Status == "Approved" || t.Status == "Submitted" || t.Status == "UnderReview")
+                return "completed";
+            if (t.Status == "InProgress" || t.HasSavedWork)
+                return "in-progress";
+            return "todo";
+        }
+
+        int toDoCount = allTasks.Count(t => ResolveBucket(t) == "todo");
+        int inProgressCount = allTasks.Count(t => ResolveBucket(t) == "in-progress");
+        int actionNeededCount = allTasks.Count(t => ResolveBucket(t) == "action-needed");
+        var completedTasks = allTasks.Where(t => ResolveBucket(t) == "completed").ToList();
+        int approvedBucketCount = completedTasks.Count(t => string.Equals(t.Status, "Approved", StringComparison.OrdinalIgnoreCase));
+        int submittedAwaitingCount = completedTasks.Count - approvedBucketCount;
+
+        IEnumerable<TaskDto> filtered = effectiveTab switch
+        {
+            "todo" => allTasks.Where(t => ResolveBucket(t) == "todo"),
+            "in-progress" => allTasks.Where(t => ResolveBucket(t) == "in-progress"),
+            "action-needed" => allTasks.Where(t => ResolveBucket(t) == "action-needed"),
+            "returned" => allTasks.Where(t => ResolveBucket(t) == "action-needed" || t.Status == "Returned"),
+            "completed" => completedTasks,
+            "submitted" => allTasks.Where(t => t.Status == "Submitted" || t.Status == "UnderReview"),
+            "approved" => allTasks.Where(t => t.Status == "Approved"),
+            "today" => allTasks.Where(t => (t.ScheduledDate.Date == today || t.DueDate.Date == today) && t.Status != "Approved" && t.Status != "Cancelled"),
+            "upcoming" => allTasks.Where(t => t.IsUpcoming || (t.ScheduledDate.Date > today && t.Status != "Submitted" && t.Status != "UnderReview" && t.Status != "Approved")),
+            "overdue" => allTasks.Where(t => t.IsOverdue || (t.DueDate.Date < today && t.Status != "Submitted" && t.Status != "UnderReview" && t.Status != "Approved")),
+            _ => allTasks
+        };
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var q = search.Trim().ToLowerInvariant();
-            tasks = tasks.Where(t =>
+            filtered = filtered.Where(t =>
                 (t.Title?.ToLowerInvariant().Contains(q) ?? false) ||
                 (t.Code?.ToLowerInvariant().Contains(q) ?? false) ||
                 (t.TargetName?.ToLowerInvariant().Contains(q) ?? false) ||
                 (t.GradeName?.ToLowerInvariant().Contains(q) ?? false) ||
-                (t.SubjectName?.ToLowerInvariant().Contains(q) ?? false)
-            ).ToList();
+                (t.SectionName?.ToLowerInvariant().Contains(q) ?? false) ||
+                (t.SubjectName?.ToLowerInvariant().Contains(q) ?? false) ||
+                (t.TemplateName?.ToLowerInvariant().Contains(q) ?? false) ||
+                (t.AssigneeName?.ToLowerInvariant().Contains(q) ?? false)
+            );
         }
+
+        static int BucketPriority(string bucket) => bucket switch
+        {
+            "action-needed" => 0,
+            "in-progress" => 1,
+            "todo" => 2,
+            "completed" => 3,
+            _ => 4
+        };
+
+        var orderedTasks = filtered
+            .OrderBy(t => BucketPriority(ResolveBucket(t)))
+            .ThenBy(t => t.DueDate)
+            .ToList();
 
         var vm = new TasksIndexViewModel
         {
-            Tasks = tasks,
+            Tasks = orderedTasks,
             ActiveTab = effectiveTab,
             Search = search,
+            ToDoCount = toDoCount,
+            InProgressCount = inProgressCount,
+            ActionNeededCount = actionNeededCount,
+            CompletedBucketCount = completedTasks.Count,
+            SubmittedAwaitingReviewCount = submittedAwaitingCount,
+            ApprovedBucketCount = approvedBucketCount,
+            TotalTasksCount = allTasks.Count,
             SuccessMessage = TempData["SuccessMessage"]?.ToString(),
             ErrorMessage = TempData["ErrorMessage"]?.ToString()
         };

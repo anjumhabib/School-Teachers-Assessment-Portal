@@ -15,6 +15,7 @@ using EduScope.Contracts.Templates;
 using EduScope.Contracts.Tenancy;
 using EduScope.Domain.Enums;
 using EduScope.Web.Services;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,15 +26,15 @@ using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class MvcRoutingIntegrationTests : IClassFixture<WebApplicationFactory<EduScope.Web.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class MvcRoutingIntegrationTests : IClassFixture<EduScopeWebTestFactory>
 {
     private readonly HttpClient _client;
 
-    public MvcRoutingIntegrationTests(WebApplicationFactory<EduScope.Web.Program> factory)
+    public MvcRoutingIntegrationTests(EduScopeWebTestFactory factory)
     {
         _client = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Development");
             builder.ConfigureServices(services =>
             {
                 // Register stub API client for deterministic Web testing

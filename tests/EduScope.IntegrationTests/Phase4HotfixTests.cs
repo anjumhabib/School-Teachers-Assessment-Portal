@@ -8,16 +8,18 @@ using EduScope.Contracts.TeacherForms;
 using EduScope.Contracts.Templates;
 using EduScope.Domain.Enums;
 using EduScope.Web.Services;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class Phase4HotfixTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class Phase4HotfixTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _client;
 
-    public Phase4HotfixTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public Phase4HotfixTests(EduScopeApiTestFactory factory)
     {
         _client = factory.CreateClient();
     }
