@@ -14,6 +14,7 @@ using EduScope.Contracts.Templates;
 using EduScope.Contracts.Tenancy;
 using EduScope.Domain.Enums;
 using EduScope.Web.Services;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +22,8 @@ using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class Phase2HotfixAuthTests : IClassFixture<WebApplicationFactory<EduScope.Web.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class Phase2HotfixAuthTests : IClassFixture<EduScopeWebTestFactory>
 {
     private readonly WebApplicationFactory<EduScope.Web.Program> _factory;
 
@@ -29,11 +31,10 @@ public class Phase2HotfixAuthTests : IClassFixture<WebApplicationFactory<EduScop
     private static readonly Guid GreenfieldTenantId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid BeaconTenantId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    public Phase2HotfixAuthTests(WebApplicationFactory<EduScope.Web.Program> factory)
+    public Phase2HotfixAuthTests(EduScopeWebTestFactory factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Development");
             builder.ConfigureServices(services =>
             {
                 // Register comprehensive test stub for IEduScopeApiClient

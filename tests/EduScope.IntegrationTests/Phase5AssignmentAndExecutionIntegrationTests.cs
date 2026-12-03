@@ -1,21 +1,24 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using EduScope.Application.Common.Helpers;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Tasks;
 using EduScope.Contracts.Templates;
 using EduScope.Domain.Enums;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _client;
 
-    public Phase5AssignmentAndExecutionIntegrationTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public Phase5AssignmentAndExecutionIntegrationTests(EduScopeApiTestFactory factory)
     {
         _client = factory.CreateClient();
     }
@@ -1406,8 +1409,8 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<WebApp
         staffReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
         var sana = (await (await _client.SendAsync(staffReq)).Content.ReadFromJsonAsync<ApiResponse<List<EduScope.Contracts.Staff.StaffDto>>>())!.Data!.First(s => s.Email == "sana@greenfield.edu.pk");
 
-        // Scenario A — Principal creates assignment plan with 3 weekly occurrences
-        var startDate = DateTime.UtcNow.Date.AddDays(-14); // 2 weeks ago so 3 weekly occurrences are due up to today
+        // Scenario A — Principal creates assignment plan with 3 weekly occurrences (starting local today to honor past-date rule)
+        var startDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time");
         var planReq = new CreateAssignmentPlanRequest
         {
             Title = $"Weekly Series Plan {Guid.NewGuid().ToString("N")[..6]}",
@@ -1425,15 +1428,17 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<WebApp
         using var createPlanMsg = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-assignments");
         createPlanMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
         createPlanMsg.Content = JsonContent.Create(planReq);
-        var planDto = (await (await _client.SendAsync(createPlanMsg)).Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+        var createPlanResp = await _client.SendAsync(createPlanMsg);
+        Assert.Equal(HttpStatusCode.OK, createPlanResp.StatusCode);
+        var planDto = (await createPlanResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
 
-        // Generate due occurrences up to today
+        // Generate due occurrences across a 2-week window (3 weekly occurrences)
         using var genDueMsg = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-assignments/generate-due");
         genDueMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
         genDueMsg.Content = JsonContent.Create(new GenerateDueOccurrencesRequest
         {
             AssignmentPlanId = planDto.Id,
-            UpToDate = DateTime.UtcNow.Date
+            UpToDate = startDate.AddDays(14)
         });
         var genDueResp = await _client.SendAsync(genDueMsg);
         Assert.Equal(HttpStatusCode.OK, genDueResp.StatusCode);

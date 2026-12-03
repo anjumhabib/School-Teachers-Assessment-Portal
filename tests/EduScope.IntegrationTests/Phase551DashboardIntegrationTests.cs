@@ -5,16 +5,18 @@ using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Dashboard;
 using EduScope.Contracts.Tasks;
+using EduScope.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
 
-public class Phase551DashboardIntegrationTests : IClassFixture<WebApplicationFactory<EduScope.Api.Program>>
+[Collection(EduScopeTestCollection.Name)]
+public class Phase551DashboardIntegrationTests : IClassFixture<EduScopeApiTestFactory>
 {
     private readonly HttpClient _client;
 
-    public Phase551DashboardIntegrationTests(WebApplicationFactory<EduScope.Api.Program> factory)
+    public Phase551DashboardIntegrationTests(EduScopeApiTestFactory factory)
     {
         _client = factory.CreateClient();
     }
