@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 5.5.4 - TSK-520] - 2026-12-03 (Hotfix Implemented — Awaiting Product Owner Retest)
+## [Phase 5.5.4 - TSK-520] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
 
 ### Principal Review Drawer & One-Click Approval Workflow (+ MT-554-08 Hotfix)
 - **Principal Review Queue & Lazy Detail Endpoint (`AssessmentReviewService.cs`, `AssessmentReviewsController.cs`, `ReviewsController.cs`)**:
@@ -16,8 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Added inline one-click Approve confirmation, mandatory-reason Return for Correction form (client + server validation), duplicate-submit guards, and dynamic queue row/count updates.
 - **Verification**:
   - Added 5 tests in `tests/EduScope.IntegrationTests/Phase554PrincipalReviewIntegrationTests.cs`.
-  - Verified clean Release build (`0 warnings, 0 errors`), **51/51 Unit + 183/183 Integration = 234/234** combined passing tests, styled Puppeteer browser checks across `320px–1280px`, and untouched `EduScopeDb` / `EduScopeDb_New`.
-  - Authored `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md` on `feature/phase-5-5-4-principal-review-ux` (awaiting manual acceptance `MT-554-01..09`; Phase 5.5.5 and Phase 6 remain paused).
+  - Verified clean Debug & Release builds (`0 warnings, 0 errors`), **51/51 Unit + 184/184 Integration = 235/235** combined passing tests, real-wheel scroll & 7-viewport (`320px–1280px`) Puppeteer checks, and untouched `EduScopeDb` / `EduScopeDb_New`.
+  - **Product Owner Formal Acceptance (2026-12-03)**: `MT-554-01`–`MT-554-07`, `MT-554-08` (after hotfix), and `MT-554-09` **ALL PASS**; `HT-554-01`–`HT-554-05` accepted as covered by final hotfix confirmation; physical-device keyboard testing recorded as nonblocking follow-up.
+  - Authored `docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`. Next authorized milestone: Phase 5.5.5 (`TSK-521`); Phase 6 remains strictly paused.
 
 ## [Phase 5.5.3 - TSK-519] - 2026-12-03 (Completed & Formally Accepted by Product Owner)
 
