@@ -407,13 +407,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             ?? instances.FirstOrDefault();
         var criteria = occ.TemplateVersion?.Criteria?.ToList() ?? new List<TemplateCriterion>();
         var responseMap = primaryInstance?.Responses?.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last()) ?? new Dictionary<Guid, AssessmentResponse>();
-
-        var roots = criteria.Where(c => c.ParentId == null).OrderBy(c => c.DisplayOrder).ToList();
-        var childLookup = criteria.Where(c => c.ParentId.HasValue).ToLookup(c => c.ParentId!.Value);
-
-        var criteriaTree = roots
-            .Select(r => MapTaskCriterionRecursive(r, childLookup, responseMap, criteria, 0))
-            .ToList();
+        var criteriaTree = TaskCriterionTreeMapper.BuildCriteriaTree(criteria, responseMap);
 
         // Determine evaluator execution rights:
         // Only the assigned evaluator (or platform admin in break-glass support) can execute/edit draft responses
@@ -447,56 +441,6 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
         var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday());
         return new TaskDetailDto(taskDto, instanceDtos, criteriaTree, canExecute, isEvaluator);
-    }
-
-    private static TaskCriterionDto MapTaskCriterionRecursive(
-        TemplateCriterion c,
-        ILookup<Guid, TemplateCriterion> childLookup,
-        IDictionary<Guid, AssessmentResponse> responseMap,
-        IReadOnlyList<TemplateCriterion> allCriteria,
-        int level)
-    {
-        responseMap.TryGetValue(c.Id, out var existingResp);
-        var parent = c.ParentId.HasValue ? allCriteria.FirstOrDefault(p => p.Id == c.ParentId.Value) : null;
-        var childrenDtos = new List<TaskCriterionDto>();
-
-        var dto = new TaskCriterionDto(
-            Code: c.Code,
-            Title: c.Title,
-            ParentCode: parent?.Code,
-            ResponseType: c.ResponseType.ToString(),
-            ScoringMode: c.ScoringMode.ToString(),
-            MaxScore: c.MaxScore,
-            Weight: c.Weight,
-            IsRequired: c.IsRequired,
-            DisplayOrder: c.DisplayOrder,
-            ExistingResponse: existingResp?.StringValue,
-            ExistingNumericScore: existingResp?.NumericScore,
-            IsNotApplicable: existingResp?.IsNotApplicable ?? false,
-            NotApplicableReason: existingResp?.NotApplicableReason,
-            Remarks: existingResp?.Remarks,
-            CriterionId: c.Id,
-            ParentId: c.ParentId,
-            Level: level,
-            MinScore: c.MinScore,
-            AllowNotApplicable: c.AllowNotApplicable,
-            AllowRemarks: c.AllowRemarks,
-            RequireRemarks: c.RequireRemarks,
-            AllowEvidence: c.AllowEvidence,
-            RequireEvidence: c.RequireEvidence,
-            Description: c.Description,
-            ChoiceOptionsJson: c.ChoiceOptionsJson,
-            Children: childrenDtos,
-            AttachmentFileId: existingResp?.AttachmentFileId,
-            AttachmentFileName: existingResp?.AttachmentFileName
-        );
-
-        foreach (var child in childLookup[c.Id].OrderBy(ch => ch.DisplayOrder))
-        {
-            childrenDtos.Add(MapTaskCriterionRecursive(child, childLookup, responseMap, allCriteria, level + 1));
-        }
-
-        return dto;
     }
 
     public async Task<AssessmentInstanceDto?> GetAssessmentInstanceAsync(Guid instanceId, CancellationToken ct = default)
@@ -875,9 +819,14 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                     inst.TaskOccurrence.ScorePercentage = Math.Round(scores.Average(), 2);
                 }
             }
+            else if (allInstances.Any(a => a.Id != inst.Id && a.Status == AssessmentStatus.Returned))
+            {
+                inst.TaskOccurrence.Status = TaskOccurrenceStatus.Returned;
+            }
             else
             {
                 inst.TaskOccurrence.Status = TaskOccurrenceStatus.InProgress;
+                inst.TaskOccurrence.ReturnReason = null;
             }
         }
 

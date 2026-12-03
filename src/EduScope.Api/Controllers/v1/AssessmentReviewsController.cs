@@ -32,6 +32,28 @@ public class AssessmentReviewsController : ControllerBase
         return Ok(ApiResponse<List<PendingReviewDto>>.Ok(list));
     }
 
+    [HttpGet("{id:guid}")]
+    [Authorize(Roles = "Principal,VicePrincipal,AcademicHead,SeniorCoordinator,HOD,HeadOfDepartment,SchoolAdmin,Owner,PlatformAdmin")]
+    public async Task<IActionResult> GetReviewDetail(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            var detail = await _reviewService.GetReviewDetailAsync(id, ct);
+            if (detail == null)
+                return NotFound(ApiResponse<object>.Fail($"Assessment instance '{id}' was not found."));
+
+            return Ok(ApiResponse<ReviewDetailDto>.Ok(detail));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (System.Security.SecurityException ex)
+        {
+            return StatusCode(403, ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
     [HttpPost("{id:guid}/approve")]
     public async Task<IActionResult> ApproveAssessment(Guid id, [FromBody] ApproveAssessmentRequest request, CancellationToken ct)
     {

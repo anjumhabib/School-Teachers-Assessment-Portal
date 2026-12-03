@@ -463,3 +463,48 @@ public class ReviewFilter
     public string? TargetType { get; set; }
     public string? Status { get; set; }
 }
+
+public class ReviewDetailDto
+{
+    public Guid AssessmentInstanceId { get; set; }
+    public Guid TaskOccurrenceId { get; set; }
+    public string TaskCode { get; set; } = string.Empty;
+    public string TaskTitle { get; set; } = string.Empty;
+    public string TemplateName { get; set; } = string.Empty;
+    public string TemplateCode { get; set; } = string.Empty;
+    public int? TemplateVersionNumber { get; set; }
+
+    public Guid TargetId { get; set; }
+    public string TargetType { get; set; } = "Teacher";
+    public string TargetDisplayName { get; set; } = string.Empty;
+    public string GradeName { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public string SubjectName { get; set; } = string.Empty;
+    public string SchoolName { get; set; } = string.Empty;
+    public string BranchName { get; set; } = string.Empty;
+
+    public Guid EvaluatorUserId { get; set; }
+    public string EvaluatorName { get; set; } = string.Empty;
+    public string Status { get; set; } = "Submitted";
+
+    public DateTime? ScheduledDate { get; set; }
+    public DateTime? DueDate { get; set; }
+    public DateTime? SubmittedAtUtc { get; set; }
+    public DateTime? ReviewedAtUtc { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
+    public string? ReviewedByName { get; set; }
+
+    public decimal? RawScoreEarned { get; set; }
+    public decimal? MaxScorePossible { get; set; }
+    public decimal? NormalizedPercentage { get; set; }
+
+    public string? EvaluatorRemarks { get; set; }
+    public string? ReviewRemarks { get; set; }
+    public string? ReturnReason { get; set; }
+
+    public bool IsSelfEvaluation { get; set; }
+    public bool CanApproveOrReturn { get; set; }
+    public string? CannotReviewReason { get; set; }
+
+    public List<TaskCriterionDto> CriteriaTree { get; set; } = new();
+}

@@ -52,6 +52,8 @@ public class ReviewsIndexViewModel
     public string? FilterTargetType { get; set; }
     public int TotalPending => PendingReviews.Count;
     public int UnderReviewCount => PendingReviews.Count(r => r.Status == "Submitted" || r.Status == "UnderReview");
+    public int StudentPendingCount => PendingReviews.Count(r => string.Equals(r.TargetType, "Student", StringComparison.OrdinalIgnoreCase));
+    public int TeacherPendingCount => PendingReviews.Count(r => string.Equals(r.TargetType, "Teacher", StringComparison.OrdinalIgnoreCase));
     public int ReturnedCount => PendingReviews.Count(r => r.Status == "Returned");
     public string? SuccessMessage { get; set; }
     public string? ErrorMessage { get; set; }
