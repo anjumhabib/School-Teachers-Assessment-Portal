@@ -89,9 +89,20 @@ public class AuthController : ControllerBase
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Email, user.Email ?? string.Empty),
             new(ClaimTypes.Name, user.FullName),
-            new(ClaimTypes.Role, primaryRole),
             new("is_platform_admin", user.IsPlatformAdmin.ToString())
         };
+
+        if (roles.Count > 0)
+        {
+            foreach (var r in roles.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                claims.Add(new Claim(ClaimTypes.Role, r));
+            }
+        }
+        else
+        {
+            claims.Add(new Claim(ClaimTypes.Role, primaryRole));
+        }
 
         if (user.CurrentTenantId.HasValue)
             claims.Add(new Claim("tenant_id", user.CurrentTenantId.Value.ToString()));

@@ -48,6 +48,18 @@
         ?? Model.AssessmentInstances.FirstOrDefault();
     var primaryInstanceId = primaryInstance?.Id ?? Guid.Empty;
     var primaryStatus = primaryInstance?.Status ?? task.Status;
+    var primaryTiers = primaryInstance?.RequiredApprovalTiers ?? 1;
+    var primaryTier = primaryInstance?.CurrentApprovalTier ?? 1;
+    var primaryStatusLabel = !string.IsNullOrWhiteSpace(primaryInstance?.ApprovalStatusLabel)
+        ? primaryInstance!.ApprovalStatusLabel
+        : (primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "Submitted — Awaiting Review" : primaryStatus);
+    var isTier1RoleUser = User.IsInRole("SeniorCoordinator") || User.IsInRole("HOD");
+    var isTier2RoleUser = User.IsInRole("Principal") || User.IsInRole("AcademicHead") || User.IsInRole("Owner") || User.IsInRole("PlatformAdmin");
+    var canActOnPrimaryTier = isSupervisor && !isEvaluator && (
+        primaryTiers <= 1
+        || (primaryTier == 1 && isTier1RoleUser)
+        || (primaryTier == 2 && isTier2RoleUser));
+    var primaryApproveBtnLabel = primaryTiers == 2 && primaryTier == 1 ? "✓ Approve Tier 1 →" : "✓ Approve Assessment";
     var isBatchStudentMode = task.ExecutionMode == "PerStudent" ||
                              task.ExecutionMode == "Batch" ||
                              task.TargetType == "Student" ||
@@ -100,12 +112,12 @@
             <a href="/tasks" class="btn">← Back to My Tasks</a>
             @if (isSupervisor)
             {
-                <div id="supervisor-actions-bar" style="display:@(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "inline-flex" : "none"); gap:8px; flex-wrap:wrap;">
+                <div id="supervisor-actions-bar" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "inline-flex" : "none"); gap:8px; flex-wrap:wrap;">
                     <button type="button" id="btn-supervisor-return" class="btn" style="border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
                         ⚑ Return for Revision
                     </button>
                     <button type="button" id="btn-supervisor-approve" class="btn primary" style="background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
-                        ✓ Approve Assessment
+                        @primaryApproveBtnLabel
                     </button>
                 </div>
             }
@@ -164,9 +176,9 @@
     <div id="action-alert" style="display:none; margin-bottom:16px;"></div>
 
     <!-- Supervisor Review Action Callout Banner -->
-    <div id="callout-supervisor-review" class="callout" style="display:@(isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+    <div id="callout-supervisor-review" class="callout" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
         <div>
-            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Ready for Supervisory Review &amp; Approval</div>
+            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
             <div>Evaluation for <strong id="callout-student-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong> has been submitted by <strong>@task.AssigneeName</strong> and is ready for your quality review.</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -174,10 +186,18 @@
                 ⚑ Return for Revision
             </button>
             <button type="button" class="btn sm primary" style="background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
-                ✓ Approve Evaluation
+                @primaryApproveBtnLabel
             </button>
         </div>
     </div>
+
+    @if (isSupervisor && !canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview"))
+    {
+        <div id="callout-supervisor-readonly-tier" class="callout" style="background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
+            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">👁 @primaryStatusLabel (Read-Only Supervisory View)</div>
+            <div>This submission is currently assigned to another approval tier or cannot be reviewed by the submitting evaluator.</div>
+        </div>
+    }
 
     <!-- Supervisor Monitoring Mode Callout (when draft/in-progress) -->
     <div id="callout-monitoring" class="callout" style="display:@(isSupervisor && !isEvaluator && primaryStatus != "Submitted" && primaryStatus != "UnderReview" && primaryStatus != "Approved" && primaryStatus != "Returned" ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">

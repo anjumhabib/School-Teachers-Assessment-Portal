@@ -86,7 +86,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2
         };
 
@@ -140,7 +140,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
         // Run recurrence generation
         var genReq = new GenerateDueOccurrencesRequest
         {
-            UpToDate = DateTime.UtcNow.Date.AddDays(14)
+            UpToDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time").AddDays(14)
         };
 
         using var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-schedules/generate-due");
@@ -209,7 +209,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -387,8 +387,8 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
     public async Task Scenario08_AcademicCalendarPlanner_ReturnsScheduledEvents()
     {
         var token = await GetPrincipalNadiaTokenAsync();
-        var start = DateTime.UtcNow.Date.AddDays(-7).ToString("yyyy-MM-dd");
-        var end = DateTime.UtcNow.Date.AddDays(7).ToString("yyyy-MM-dd");
+        var start = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time").AddDays(-7).ToString("yyyy-MM-dd");
+        var end = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time").AddDays(7).ToString("yyyy-MM-dd");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-schedules/planner?start={start}&end={end}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -494,7 +494,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
         var genReq = new GenerateDueOccurrencesRequest
         {
             PlanId = activePlan.Id,
-            UpToDate = DateTime.UtcNow.Date.AddDays(7)
+            UpToDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time").AddDays(7)
         };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-schedules/generate-due");
@@ -689,7 +689,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -852,7 +852,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -967,7 +967,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -1121,7 +1121,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -1265,7 +1265,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -1692,7 +1692,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Teacher",
             ExecutionMode = "Single",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -1895,7 +1895,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Student",
             ExecutionMode = "Batch",
             Frequency = "Weekly",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -2045,7 +2045,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Student",
             ExecutionMode = "PerStudent",
             Frequency = "OneTime",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 3,
             GenerateImmediateOccurrence = true
         };
@@ -2162,7 +2162,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
         // 8. Occurrence generation idempotence: running generation returns 0 new, plan is up to date
         using var genMsg = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-assignments/generate-due");
         genMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
-        genMsg.Content = JsonContent.Create(new GenerateDueOccurrencesRequest { UpToDate = DateTime.UtcNow.Date.AddDays(14) });
+        genMsg.Content = JsonContent.Create(new GenerateDueOccurrencesRequest { UpToDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time").AddDays(14) });
         var genResp = await _client.SendAsync(genMsg);
         Assert.Equal(HttpStatusCode.OK, genResp.StatusCode);
         var genResult = (await genResp.Content.ReadFromJsonAsync<ApiResponse<GenerateDueOccurrencesResult>>())!.Data!;
@@ -2204,7 +2204,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Student",
             ExecutionMode = "PerStudent",
             Frequency = "OneTime",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };
@@ -2428,7 +2428,7 @@ public class Phase5AssignmentAndExecutionIntegrationTests : IClassFixture<EduSco
             TargetType = "Student",
             ExecutionMode = "PerStudent",
             Frequency = "OneTime",
-            StartDate = DateTime.UtcNow.Date,
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time"),
             DueDaysOffset = 2,
             GenerateImmediateOccurrence = true
         };

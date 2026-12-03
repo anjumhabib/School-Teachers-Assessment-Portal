@@ -44,16 +44,27 @@ public static class SchoolDateTimeHelper
     /// Gets the current local date and time for the given or default school time zone.
     /// </summary>
     public static DateTime GetLocalNow(string? timeZoneId = null)
+        => GetLocalNow(timeZoneId, TimeProvider.System);
+
+    /// <summary>
+    /// Gets the current local date and time for the given or default school time zone using an explicit <see cref="TimeProvider"/>.
+    /// </summary>
+    public static DateTime GetLocalNow(string? timeZoneId, TimeProvider? timeProvider)
     {
         var tz = ResolveTimeZone(timeZoneId);
-        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+        var utcNow = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        return TimeZoneInfo.ConvertTimeFromUtc(utcNow, tz);
     }
 
     /// <summary>
     /// Gets today's calendar date (time set to 00:00:00) in the given or default school time zone.
     /// </summary>
     public static DateTime GetLocalToday(string? timeZoneId = null)
-    {
-        return GetLocalNow(timeZoneId).Date;
-    }
+        => GetLocalNow(timeZoneId, TimeProvider.System).Date;
+
+    /// <summary>
+    /// Gets today's calendar date (time set to 00:00:00) in the given or default school time zone using an explicit <see cref="TimeProvider"/>.
+    /// </summary>
+    public static DateTime GetLocalToday(string? timeZoneId, TimeProvider? timeProvider)
+        => GetLocalNow(timeZoneId, timeProvider).Date;
 }

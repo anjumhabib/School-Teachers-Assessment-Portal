@@ -17,8 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Review Queue & Drawer (`Reviews/Index.cshtml`, `ReviewsController.cs`)**:
   - Added `Awaiting Tier 1 Review` / `Awaiting Principal Approval` status labels, `Tier X of 2` badges, dynamic `Approve Tier 1 →` action label, and chronological **Approval History** panel in the Review Drawer.
 - **Verification**:
-  - Added `tests/EduScope.IntegrationTests/Phase61MultiTierApprovalIntegrationTests.cs` (9/9 passing).
-  - Clean Debug & Release builds (`0 warnings, 0 errors`), `51/51` Unit tests, Puppeteer browser verification across `320px–1280px` on disposable DB, and `EduScopeDb` / `EduScopeDb_New` untouched.
+  - Resolved all 11 timezone-dependent failures in `Phase5AssignmentAndExecutionIntegrationTests` via `SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time")` and added `TimeProvider` support + 11 unit tests in `tests/EduScope.UnitTests/SchoolDateTimeAndRecurrenceTests.cs`.
+  - Added `tests/EduScope.IntegrationTests/Phase61MultiTierApprovalIntegrationTests.cs` (9 tests) and `tests/EduScope.IntegrationTests/Phase61RoleSecurityAndMigrationTests.cs` (4 tests covering all 9 roles, multi-role separation of duties, `/settings` policy API, 3-student partial batch, weekly recurrence, real `Task.WhenAll` concurrency, and pre-Phase-6.1 migration upgrade + idempotency).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **62/62** Unit tests, **197/197** Integration tests across two consecutive runs, all-role Puppeteer browser verification (`320px–1280px`), idempotent SQL script generated, and `EduScopeDb` / `EduScopeDb_New` untouched.
 
 ## [Phase 5.5.5 - TSK-521] - 2026-12-03 (Conditionally Accepted — Deferred Print Refinement)
 
