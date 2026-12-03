@@ -1202,6 +1202,16 @@
         document.getElementById('active-instance-id').value = instanceId;
         document.getElementById('current-target-name').textContent = studentName;
         document.getElementById('sidebar-target-name').textContent = studentName;
+        var printTargetEl = document.getElementById('print-target-name');
+        if (printTargetEl) printTargetEl.textContent = studentName || '—';
+        var printStatusEl = document.getElementById('print-status-label');
+        if (printStatusEl) printStatusEl.textContent = status || 'Draft';
+        var printScoreEl = document.getElementById('print-score-value');
+        if (printScoreEl) {
+            printScoreEl.textContent = (score !== null && score !== undefined && !isNaN(score))
+                ? Number(score).toFixed(1).replace(/\.0$/, '') + '%'
+                : '—';
+        }
 
         var selLabel = document.getElementById('selected-student-label');
         if (selLabel) selLabel.textContent = studentName;

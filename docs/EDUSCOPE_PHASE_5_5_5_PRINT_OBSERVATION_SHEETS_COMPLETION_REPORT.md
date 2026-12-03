@@ -66,3 +66,14 @@ Three functional printing defects identified in `01.pdf`–`04.pdf` were fixed w
 - **HT-555-03**: Print from both desktop and mobile (`320px`/`375px`/`390px`) viewports → verify no sidebar, topbar, or `.bottom-nav` appears.
 - **HT-555-04**: Print an observation with long multiline remarks → verify remarks wrap completely across page breaks without clipping.
 - **HT-555-05**: Run Completed → Blank → Completed print sequence and switch students in a batch → verify live on-screen responses and student isolation remain intact.
+
+---
+
+## 5. Final Functional Print Hotfix (Student Identity, Status & Page Breaks)
+
+1. **Student Identity & Status/Score Synchronization (`Details.cshtml`)**:
+   - *Root Cause*: `#print-target-name`, `#print-status-label`, and `#print-score-value` were server-rendered from `primaryInstance` and never updated when `switchStudent(instanceId, studentName, status, score)` ran.
+   - *Fix*: Updated `switchStudent()` to synchronize `#print-target-name`, `#print-status-label`, and `#print-score-value` with the active `AssessmentInstance`, and hid `.callout` banners under `body.print-blank` in `site.css`.
+2. **Heading/Content Page-Break Separation (`site.css`)**:
+   - *Root Cause*: `.card-head` and `.rubric-row-head` lacked `break-after: avoid; page-break-after: avoid;`, allowing headings like **Overall Coordinator Remarks** to sit at the bottom of page 1 while content started on page 2.
+   - *Fix*: Added `break-after: avoid; page-break-after: avoid;` to `.card-head` and `.rubric-row-head`.

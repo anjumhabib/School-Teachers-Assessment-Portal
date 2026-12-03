@@ -1616,6 +1616,8 @@ body.review-drawer-open {
   .rubric-row-head {
     break-inside: avoid;
     page-break-inside: avoid;
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   /* Expandable print mirror for textareas so long remarks never clip */
@@ -1643,6 +1645,8 @@ body.review-drawer-open {
     background: #f8fafc !important;
     border-bottom: 1px solid #cbd5e1 !important;
     padding: 8px 12px !important;
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   .card-pad {
@@ -1772,7 +1776,8 @@ body.review-drawer-open {
   body.print-blank .print-textarea-mirror,
   body.print-blank .evidence-list,
   body.print-blank .na-reason-wrap,
-  body.print-blank .criterion-notes-wrap {
+  body.print-blank .criterion-notes-wrap,
+  body.print-blank .callout {
     display: none !important;
   }
 
