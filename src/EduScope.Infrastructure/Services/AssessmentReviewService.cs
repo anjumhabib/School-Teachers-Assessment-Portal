@@ -39,8 +39,32 @@ public class AssessmentReviewService : IAssessmentReviewService
         bool isPrincipalOrAcademicHead = _tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead);
         bool isTier1Role = _tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD);
         bool isSchoolAdmin = _tenantContext.HasRole(SystemRole.SchoolAdmin);
+        bool isOwner = _tenantContext.HasRole(SystemRole.Owner);
 
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        if (_tenantContext.IsPlatformAdmin)
+        {
+            // PlatformAdmin requires explicit tenant or branch support context
+            if (_tenantContext.TenantId != Guid.Empty)
+            {
+                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
+            }
+            else if (!filter.BranchId.HasValue && !isPrincipalOrAcademicHead && !isTier1Role)
+            {
+                return new List<PendingReviewDto>();
+            }
+        }
+        else if (isOwner)
+        {
+            if (_tenantContext.TenantId != Guid.Empty)
+            {
+                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
+            }
+            if (_tenantContext.SchoolId.HasValue)
+            {
+                query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
+            }
+        }
+        else
         {
             if (isPrincipalOrAcademicHead && _tenantContext.SchoolId.HasValue)
             {
@@ -59,27 +83,15 @@ public class AssessmentReviewService : IAssessmentReviewService
                 return new List<PendingReviewDto>();
             }
 
-            // Actionable tier filtering: only show items the current user is eligible to act on
+            // Actionable tier filtering for academic reviewers
             if (isPrincipalOrAcademicHead && !isTier1Role)
             {
-                // Principal / AcademicHead: Single-Tier items OR Two-Tier items at Tier 2
                 query = query.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2);
             }
             else if (isTier1Role && !isPrincipalOrAcademicHead)
             {
-                // SeniorCoordinator / HOD: Single-Tier items OR Two-Tier items at Tier 1
                 query = query.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1);
             }
-            else if (isSchoolAdmin && !isPrincipalOrAcademicHead && !isTier1Role)
-            {
-                // SchoolAdmin: Single-Tier items only
-                query = query.Where(a => a.RequiredApprovalTiers <= 1);
-            }
-        }
-        else if (!isTier1Role)
-        {
-            // Owner / PlatformAdmin without Tier 1 role: Single-Tier items OR Two-Tier items at Tier 2 (cannot skip Tier 1)
-            query = query.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2);
         }
 
         if (filter.BranchId.HasValue)
@@ -504,71 +516,17 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
             throw new System.Security.SecurityException("Cross-tenant assessment review operation rejected.");
 
-        bool hasSupervisoryRole = _tenantContext.IsPlatformAdmin ||
-            _tenantContext.HasRole(SystemRole.Owner) ||
-            ((_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) && (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId)) ||
-            ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
-             (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId));
-
-        if (!hasSupervisoryRole)
+        if (!ReviewEligibilityHelper.HasSupervisoryAuthority(inst, _tenantContext))
         {
             throw new UnauthorizedAccessException($"Unauthorized: You do not have supervisory authority to {actionVerb} assessments.");
         }
     }
 
     private bool CanActOnCurrentTier(AssessmentInstance inst, out string? deniedReason)
-    {
-        deniedReason = null;
-        if (inst.RequiredApprovalTiers <= 1)
-            return true; // Single-tier: any supervisory role passes EnsureSupervisoryAuthority
-
-        int tier = inst.CurrentApprovalTier <= 0 ? 1 : inst.CurrentApprovalTier;
-        if (tier == 1)
-        {
-            bool canTier1 = (_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD)) &&
-                            (_tenantContext.IsPlatformAdmin || _tenantContext.HasRole(SystemRole.Owner) || !_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == inst.BranchId);
-            if (!canTier1)
-            {
-                deniedReason = "This assessment is awaiting Tier 1 review by a Senior Coordinator or HOD.";
-                return false;
-            }
-            return true;
-        }
-
-        if (tier == 2)
-        {
-            bool canTier2 = (_tenantContext.IsPlatformAdmin || _tenantContext.HasRole(SystemRole.Owner) ||
-                             _tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
-                            (_tenantContext.IsPlatformAdmin || _tenantContext.HasRole(SystemRole.Owner) || !_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == inst.SchoolId);
-            if (!canTier2)
-            {
-                deniedReason = "This assessment is awaiting Tier 2 final approval by the Principal.";
-                return false;
-            }
-            return true;
-        }
-
-        deniedReason = "Invalid approval tier state.";
-        return false;
-    }
+        => ReviewEligibilityHelper.CanActOnCurrentTier(inst, _tenantContext, out deniedReason);
 
     private static bool IsSameTier1ApproverInCurrentCycle(AssessmentInstance inst, Guid reviewerId)
-    {
-        if (reviewerId == Guid.Empty || inst.RequiredApprovalTiers != 2 || inst.CurrentApprovalTier != 2)
-            return false;
-
-        var history = inst.ApprovalHistory;
-        if (history == null || history.Count == 0)
-            return false;
-
-        // Find the latest decision in the current review cycle (since last Return)
-        var latestTier1Approval = history
-            .OrderByDescending(h => h.DecidedAtUtc)
-            .TakeWhile(h => h.Decision != ApprovalDecision.Returned)
-            .FirstOrDefault(h => h.ApprovalTier == 1 && h.Decision == ApprovalDecision.Approved);
-
-        return latestTier1Approval != null && latestTier1Approval.ReviewerUserId == reviewerId;
-    }
+        => ReviewEligibilityHelper.IsSameTier1ApproverInCurrentCycle(inst, reviewerId);
 
     private string ResolveReviewerRoleName(AssessmentInstance inst)
     {

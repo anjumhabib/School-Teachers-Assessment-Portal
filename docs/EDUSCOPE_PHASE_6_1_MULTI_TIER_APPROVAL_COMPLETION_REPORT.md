@@ -99,23 +99,16 @@ Executed via Puppeteer against disposable `EduScope_IT_P61_Browser` (subsequentl
 
 ## 6. Database Safety, Migration Validation & Rollback Plan
 
-- **Protected & Preserved Databases**: `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` verified `ONLINE` and **strictly untouched**.
+- **Protected & Preserved Databases**: `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` verified `ONLINE` and **strictly untouched by automated tests**.
+- **Authorized `EduScopeDb_New` Migration**: Under explicit Product Owner authorization, `20261203190722_Phase6MultiTierApproval` was applied cleanly to `ANJUM-MAC / EduScopeDb_New` after taking verified backup `EduScopeDb_New_PrePhase61_20261204_010854.bak`.
 - **Idempotent Deployment SQL**: Generated and inspected [20261203190722_Phase6MultiTierApproval_Idempotent.sql](file:///c:/MyProjects/MyApps/School%20Assessment%20Portal/School%20Assessment%20App/docs/migrations/20261203190722_Phase6MultiTierApproval_Idempotent.sql) (additive only: 1 column on `Schools`, 3 columns on `AssessmentInstances` with `DEFAULT 1`, new `AssessmentApprovalHistories` table + index; zero `DROP` statements).
 
-### Safe Deployment & Rollback Procedure (Run Only After Product Owner Authorization)
-1. **Backup**:
-   ```powershell
-   sqlcmd -S "Anjum-Mac" -E -Q "BACKUP DATABASE [EduScopeDb_New] TO DISK = 'C:\Backups\EduScopeDb_New_PrePhase61.bak' WITH INIT"
-   ```
-2. **Apply Migration**:
-   ```powershell
-   dotnet ef database update --project "src\EduScope.Infrastructure" --startup-project "src\EduScope.Api" --connection "Server=Anjum-Mac;Database=EduScopeDb_New;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;"
-   ```
-3. **Rollback (if ever needed)**:
+### Rollback Reference (If Ever Needed)
+1. **Restore Backup**: `EduScopeDb_New_PrePhase61_20261204_010854.bak`.
+2. **EF Downgrade (Only With Explicit Authorization)**:
    ```powershell
    dotnet ef database update 20261119045647_Phase5AssignmentPlansFix --project "src\EduScope.Infrastructure" --startup-project "src\EduScope.Api" --connection "Server=Anjum-Mac;Database=EduScopeDb_New;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true;"
    ```
-   *(Or restore `C:\Backups\EduScopeDb_New_PrePhase61.bak`.)*
 
 ---
 

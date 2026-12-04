@@ -114,6 +114,7 @@ public class CreateCriterionRequest
 public class UpdateCriterionRequest
 {
     public Guid? ParentId { get; set; }
+    public bool UpdateParent { get; set; } = false;
     public string Code { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
@@ -138,6 +139,18 @@ public class MoveCriterionRequest
     public string Direction { get; set; } = "up"; // "up", "down", or "reparent"
     public bool ChangeParent { get; set; }
     public Guid? NewParentId { get; set; } // If changing parent
+}
+
+public class HierarchyNodeInput
+{
+    public Guid CriterionId { get; set; }
+    public Guid? ParentId { get; set; }
+    public int DisplayOrder { get; set; }
+}
+
+public class SaveTemplateHierarchyRequest
+{
+    public List<HierarchyNodeInput> Nodes { get; set; } = new();
 }
 
 public class PublishTemplateVersionRequest

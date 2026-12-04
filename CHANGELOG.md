@@ -3,7 +3,18 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.1 - TSK-601] - 2026-12-04 (InReview — Hotfix Implemented, Awaiting Product Owner Retest)
+## [Phase 6.1 - TSK-601] - 2026-12-05 (InReview — Final Acceptance Fixes & Template Builder Improvements)
+
+### Final Phase 6.1 Acceptance Fixes & Template Builder (`P61-04`, Oversight Policy, `TPL-01`..`TPL-04`)
+- **Return Attribution (`TaskContracts.cs`, `AssessmentExecutionService.cs`, `Details.cshtml`, `P61-04`)**: Populated `ReturnedByName` and `ReturnedByRole` from `AssessmentApprovalHistory`; updated `#callout-return-title` dynamically on load and student switch (using generic `"Returned for Correction"` when historical records lack approval history).
+- **Revised Academic-Only Approval Policy (`ReviewEligibilityHelper.cs`, `AssessmentReviewsController.cs`, `AssessmentReviewService.cs`, `NavigationService.cs`)**: Restricted `/approve` and `/return` strictly to academic reviewers (`Principal`, `VicePrincipal`, `AcademicHead` for SingleTier/Tier 2; `SeniorCoordinator`, `HOD`, `HeadOfDepartment` for SingleTier/Tier 1); made `Owner`, `PlatformAdmin` (requiring explicit tenant/branch support context), and `SchoolAdmin` read-only **Review Oversight** (`CanApprove = false`, `CanReturn = false`, `403` on mutations).
+- **Full-Page Review & Approval History (`AssessmentExecutionService.cs`, `Details.cshtml`)**: Added collapsible `#fullpage-approval-history-card` on `/tasks/{id}` populated from `AssessmentInstanceDto.ApprovalHistory` and isolated per student in batch mode.
+- **Template Builder Correctness & Drag-and-Drop (`TemplateContracts.cs`, `ITemplateService.cs`, `TemplateService.cs`, `AssessmentTemplatesController.cs`, `EduScopeApiClient.cs`, `TemplatesController.cs`, `Builder.cshtml`, `TPL-01`..`TPL-04`)**:
+  - `TPL-01`: Added hidden `false` companion inputs for all 6 boolean checkboxes in Add/Edit modals.
+  - `TPL-02`: Guarded `UpdateCriterionAsync` `ParentId` with `UpdateParent` flag so editing a child/grandchild never detaches it from its parent.
+  - `TPL-03`: Dynamic `applyScoringModeRules` JS + server `NormalizeAndValidateCriterionScoring` for `NoneGroup`/`Informational`, `Derived`, `Direct`, and `Hybrid`.
+  - `TPL-04`: Added **⇄ Rearrange Rubric** tree editor with HTML5 drag-and-drop, keyboard/button fallback (`↑`, `↓`, `→`, `←`), Undo/Cancel/Save, and atomic `SaveHierarchyAsync` (`PUT /api/v1/assessment-templates/{id}/versions/{versionId}/hierarchy`) with cycle/cross-version/published-immutability validation.
+- **Verification**: Added `Phase61TemplateAndReviewFinalTests.cs`; verified clean Debug & Release builds, **62/62** Unit tests, **213/213** Integration tests across two consecutive runs, and Puppeteer browser verification (`P61-04`, full-page history, batch isolation, `TPL-01`..`TPL-04`, `320px–1280px`). Documented in `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`.
 
 ### Manual Testing Hotfix (`P61-01`, `P61-02`, `P61-03`)
 - **Rubric Optional Notes (`Details.cshtml`, `P61-01`)**: Fixed `findResponseByCriterion` in `gatherPayloadForInstance`, `syncInstanceResponsesInMemory`, and `switchStudent` to match strictly by immutable `criterionId` GUID (falling back to `criterionCode` only when `criterionId` is absent), eliminating note shifting/overwriting on templates with duplicate criterion codes.

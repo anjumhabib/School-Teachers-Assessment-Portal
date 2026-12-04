@@ -112,6 +112,8 @@ public interface IEduScopeApiClient
     Task<ApiResponse<TemplateCriterionDto>?> UpdateCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, UpdateCriterionRequest request, CancellationToken cancellationToken = default);
     Task<bool> DeleteCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, CancellationToken cancellationToken = default);
     Task<bool> MoveCriterionAsync(Guid templateId, Guid versionId, Guid criterionId, MoveCriterionRequest request, CancellationToken cancellationToken = default);
+    Task<ApiResponse<TemplateVersionDto>?> SaveTemplateHierarchyAsync(Guid templateId, Guid versionId, SaveTemplateHierarchyRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<TemplateVersionDto>?>(null);
     Task<ScoreCalculationPreviewResponse?> PreviewCalculateScoreAsync(ScoreCalculationPreviewRequest request, CancellationToken cancellationToken = default);
 
     // Phase 4 Teacher Forms

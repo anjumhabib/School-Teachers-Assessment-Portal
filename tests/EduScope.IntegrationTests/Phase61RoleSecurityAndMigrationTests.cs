@@ -262,13 +262,23 @@ public class Phase61RoleSecurityAndMigrationTests : IClassFixture<EduScopeApiTes
             Assert.Equal("Approved", finalDto.Status);
             Assert.Equal(2, finalDto.ApprovalHistory.Count);
 
-            // PlatformAdmin No Self-Approval / No Self-Return check (under SingleTier so tier check passes and self-review rule is directly exercised)
+            // Oversight roles (Owner, PlatformAdmin, SchoolAdmin) are read-only under SingleTier as well
             (await SendPutAsync($"/api/v1/schools/{school.Id}/approval-policy", principalToken, new UpdateSchoolApprovalPolicyRequest("SingleTier"))).EnsureSuccessStatusCode();
-            var (paInstId, _, _, _) = await CreateAndSubmitTeacherAsync(principalToken, paEvaluatorToken, "pa.eval.p61@greenfield.edu.pk");
-            var paSelfApprove = await SendPostAsync($"/api/v1/assessment-reviews/{paInstId}/approve", paEvaluatorToken, new ApproveAssessmentRequest());
-            Assert.Equal(HttpStatusCode.BadRequest, paSelfApprove.StatusCode);
-            var paSelfReturn = await SendPostAsync($"/api/v1/assessment-reviews/{paInstId}/return", paEvaluatorToken, new ReturnAssessmentRequest { ReturnReason = "Self return" });
-            Assert.Equal(HttpStatusCode.BadRequest, paSelfReturn.StatusCode);
+            var (stInstId, _, _, _) = await CreateAndSubmitTeacherAsync(principalToken, coordToken);
+            foreach (var oversightToken in new[] { ownerToken, platformAdminToken, paEvaluatorToken, schoolAdminToken })
+            {
+                var stApprove = await SendPostAsync($"/api/v1/assessment-reviews/{stInstId}/approve", oversightToken, new ApproveAssessmentRequest());
+                Assert.Equal(HttpStatusCode.Forbidden, stApprove.StatusCode);
+                var stReturn = await SendPostAsync($"/api/v1/assessment-reviews/{stInstId}/return", oversightToken, new ReturnAssessmentRequest { ReturnReason = "Oversight return attempt" });
+                Assert.Equal(HttpStatusCode.Forbidden, stReturn.StatusCode);
+            }
+
+            // No Self-Approval / No Self-Return check for an academic reviewer who submitted the assessment
+            var (selfInstId, _, _, _) = await CreateAndSubmitTeacherAsync(principalToken, principalToken, "nadia@greenfield.edu.pk");
+            var selfApprove = await SendPostAsync($"/api/v1/assessment-reviews/{selfInstId}/approve", principalToken, new ApproveAssessmentRequest());
+            Assert.Equal(HttpStatusCode.BadRequest, selfApprove.StatusCode);
+            var selfReturn = await SendPostAsync($"/api/v1/assessment-reviews/{selfInstId}/return", principalToken, new ReturnAssessmentRequest { ReturnReason = "Self return" });
+            Assert.Equal(HttpStatusCode.BadRequest, selfReturn.StatusCode);
         }
         finally
         {

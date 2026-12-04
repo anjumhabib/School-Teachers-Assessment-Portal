@@ -1140,6 +1140,20 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<ApiResponse<TemplateVersionDto>?> SaveTemplateHierarchyAsync(Guid templateId, Guid versionId, SaveTemplateHierarchyRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/assessment-templates/{templateId}/versions/{versionId}/hierarchy", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<TemplateVersionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save template hierarchy");
+            return ApiResponse<TemplateVersionDto>.Fail(ex.Message);
+        }
+    }
+
     public async Task<ScoreCalculationPreviewResponse?> PreviewCalculateScoreAsync(ScoreCalculationPreviewRequest request, CancellationToken cancellationToken = default)
     {
         try

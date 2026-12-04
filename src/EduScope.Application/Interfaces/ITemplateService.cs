@@ -63,6 +63,12 @@ public interface ITemplateService
         MoveCriterionRequest request,
         CancellationToken ct = default);
 
+    Task<TemplateVersionDto> SaveHierarchyAsync(
+        Guid templateId,
+        Guid versionId,
+        SaveTemplateHierarchyRequest request,
+        CancellationToken ct = default);
+
     Task<ScoreCalculationPreviewResponse> PreviewCalculateScoreAsync(
         ScoreCalculationPreviewRequest request,
         CancellationToken ct = default);

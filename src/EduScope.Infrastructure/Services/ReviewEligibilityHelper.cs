@@ -21,8 +21,13 @@ internal static class ReviewEligibilityHelper
         if (!tenantContext.IsPlatformAdmin && tenantContext.TenantId != Guid.Empty && inst.TenantId != tenantContext.TenantId)
             return false;
 
-        return tenantContext.IsPlatformAdmin ||
-               tenantContext.HasRole(SystemRole.Owner) ||
+        if (tenantContext.IsPlatformAdmin)
+        {
+            // PlatformAdmin requires explicit tenant/support context to inspect tenant assessments
+            return tenantContext.TenantId == Guid.Empty || inst.TenantId == tenantContext.TenantId;
+        }
+
+        return tenantContext.HasRole(SystemRole.Owner) ||
                ((tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
                 (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId)) ||
                ((tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD) || tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
@@ -32,17 +37,30 @@ internal static class ReviewEligibilityHelper
     public static bool CanActOnCurrentTier(AssessmentInstance inst, ICurrentTenantContext tenantContext, out string? deniedReason)
     {
         deniedReason = null;
+
+        bool hasPrincipalOrHead = (tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                                  (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
+        bool hasTier1Academic = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
+                                (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId);
+
+        // Single-Tier: requires an explicit academic reviewer role (Owner/PlatformAdmin/SchoolAdmin alone are read-only oversight)
         if (inst.RequiredApprovalTiers <= 1)
-            return true;
+        {
+            if (hasPrincipalOrHead || hasTier1Academic)
+                return true;
+
+            deniedReason = "Read-only oversight: Only authorized academic reviewers (Principal, Academic Head, Senior Coordinator, or HOD) may approve or return assessments.";
+            return false;
+        }
 
         int tier = inst.CurrentApprovalTier <= 0 ? 1 : inst.CurrentApprovalTier;
         if (tier == 1)
         {
-            bool canTier1 = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
-                            (tenantContext.IsPlatformAdmin || tenantContext.HasRole(SystemRole.Owner) || !tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId);
-            if (!canTier1)
+            if (!hasTier1Academic)
             {
-                deniedReason = "This assessment is awaiting Tier 1 review by a Senior Coordinator or HOD.";
+                deniedReason = (hasPrincipalOrHead)
+                    ? "This assessment is awaiting Tier 1 review by a Senior Coordinator or HOD."
+                    : "Read-only oversight: Tier 1 review is restricted to an authorized Senior Coordinator or HOD.";
                 return false;
             }
             return true;
@@ -50,12 +68,11 @@ internal static class ReviewEligibilityHelper
 
         if (tier == 2)
         {
-            bool canTier2 = (tenantContext.IsPlatformAdmin || tenantContext.HasRole(SystemRole.Owner) ||
-                             tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
-                            (tenantContext.IsPlatformAdmin || tenantContext.HasRole(SystemRole.Owner) || !tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
-            if (!canTier2)
+            if (!hasPrincipalOrHead)
             {
-                deniedReason = "This assessment is awaiting Tier 2 final approval by the Principal.";
+                deniedReason = (hasTier1Academic)
+                    ? "This assessment is awaiting Tier 2 final approval by the Principal or Academic Head."
+                    : "Read-only oversight: Tier 2 final approval is restricted to an authorized Principal or Academic Head.";
                 return false;
             }
             return true;
@@ -91,6 +108,15 @@ internal static class ReviewEligibilityHelper
         AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 2 => "Awaiting Principal Approval",
         AssessmentStatus.Submitted or AssessmentStatus.UnderReview => "Awaiting Review",
         _ => inst.Status.ToString()
+    };
+
+    public static string FormatRoleDisplay(string? role) => role switch
+    {
+        nameof(SystemRole.SeniorCoordinator) => "Senior Coordinator",
+        nameof(SystemRole.AcademicHead) => "Academic Head",
+        nameof(SystemRole.SchoolAdmin) => "School Admin",
+        nameof(SystemRole.PlatformAdmin) => "Platform Admin",
+        _ => role ?? string.Empty
     };
 
     public static ReviewEligibilityResult Evaluate(AssessmentInstance inst, ICurrentTenantContext tenantContext)

@@ -55,6 +55,7 @@ public class AssessmentReviewsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/approve")]
+    [Authorize(Roles = "Principal,VicePrincipal,AcademicHead,SeniorCoordinator,HOD,HeadOfDepartment")]
     public async Task<IActionResult> ApproveAssessment(Guid id, [FromBody] ApproveAssessmentRequest request, CancellationToken ct)
     {
         var userEmail = _tenantContext.UserEmail ?? "Reviewer";
@@ -82,6 +83,7 @@ public class AssessmentReviewsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/return")]
+    [Authorize(Roles = "Principal,VicePrincipal,AcademicHead,SeniorCoordinator,HOD,HeadOfDepartment")]
     public async Task<IActionResult> ReturnAssessment(Guid id, [FromBody] ReturnAssessmentRequest request, CancellationToken ct)
     {
         var userEmail = _tenantContext.UserEmail ?? "Reviewer";

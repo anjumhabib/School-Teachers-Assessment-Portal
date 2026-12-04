@@ -581,6 +581,8 @@ public class TemplateService : ITemplateService
             DisplayOrder = nextOrder
         };
 
+        NormalizeAndValidateCriterionScoring(criterion);
+
         // Test cycle safety with candidate
         var testList = version.Criteria.ToList();
         testList.Add(criterion);
@@ -617,7 +619,7 @@ public class TemplateService : ITemplateService
 
         var allCriteria = criterion.TemplateVersion.Criteria.ToList();
 
-        if (request.ParentId != criterion.ParentId)
+        if (request.UpdateParent && request.ParentId != criterion.ParentId)
         {
             if (!_hierarchyValidator.ValidateCanSetParent(allCriteria, criterionId, request.ParentId, out var parentErr))
             {
@@ -626,7 +628,7 @@ public class TemplateService : ITemplateService
             criterion.ParentId = request.ParentId;
         }
 
-        criterion.Code = string.IsNullOrWhiteSpace(request.Code) ? criterion.Code : request.Code.Trim();
+        criterion.Code = string.IsNullOrWhiteSpace(request.Code) ? criterion.Code : criterion.Code == request.Code.Trim() ? criterion.Code : request.Code.Trim();
         criterion.Title = request.Title.Trim();
         criterion.Description = request.Description;
         criterion.ResponseType = request.ResponseType;
@@ -646,6 +648,8 @@ public class TemplateService : ITemplateService
         {
             criterion.DisplayOrder = request.DisplayOrder;
         }
+
+        NormalizeAndValidateCriterionScoring(criterion);
 
         if (!_hierarchyValidator.ValidateNoCycles(allCriteria, out var cycleErr))
         {
@@ -679,6 +683,128 @@ public class TemplateService : ITemplateService
         await _context.SaveChangesAsync(ct);
 
         return true;
+    }
+
+    public async Task<TemplateVersionDto> SaveHierarchyAsync(
+        Guid templateId,
+        Guid versionId,
+        SaveTemplateHierarchyRequest request,
+        CancellationToken ct = default)
+    {
+        var version = await _context.TemplateVersions
+            .Include(v => v.Template)
+            .Include(v => v.Criteria)
+            .FirstOrDefaultAsync(v => v.Id == versionId && v.TemplateId == templateId, ct);
+
+        if (version == null)
+        {
+            throw new KeyNotFoundException($"Template version '{versionId}' for template '{templateId}' was not found.");
+        }
+
+        if (version.Status != TemplateStatus.Draft)
+        {
+            throw new InvalidOperationException("Cannot rearrange criteria on a published or archived template version. Please create a new draft version first.");
+        }
+
+        var existingCriteria = version.Criteria.ToList();
+        var submittedNodes = request.Nodes ?? new List<HierarchyNodeInput>();
+
+        if (submittedNodes.Count != existingCriteria.Count)
+        {
+            throw new InvalidOperationException($"Submitted hierarchy node count ({submittedNodes.Count}) does not match existing criteria count ({existingCriteria.Count}).");
+        }
+
+        var submittedIds = submittedNodes.Select(n => n.CriterionId).ToList();
+        if (submittedIds.Distinct().Count() != existingCriteria.Count)
+        {
+            throw new InvalidOperationException("Duplicate criterion IDs detected in submitted hierarchy.");
+        }
+
+        var existingMap = existingCriteria.ToDictionary(c => c.Id);
+        foreach (var node in submittedNodes)
+        {
+            if (!existingMap.ContainsKey(node.CriterionId))
+            {
+                throw new InvalidOperationException($"Criterion '{node.CriterionId}' does not belong to this template version.");
+            }
+            if (node.ParentId.HasValue && !existingMap.ContainsKey(node.ParentId.Value))
+            {
+                throw new InvalidOperationException($"Target parent '{node.ParentId.Value}' does not belong to this template version.");
+            }
+            if (node.ParentId == node.CriterionId)
+            {
+                throw new InvalidOperationException("A criterion cannot be moved under itself.");
+            }
+        }
+
+        // Apply candidate hierarchy in memory and validate cycle-free tree before saving
+        foreach (var node in submittedNodes)
+        {
+            var crit = existingMap[node.CriterionId];
+            crit.ParentId = node.ParentId;
+            crit.DisplayOrder = node.DisplayOrder;
+        }
+
+        if (!_hierarchyValidator.ValidateNoCycles(existingCriteria, out var cycleErr))
+        {
+            throw new InvalidOperationException(cycleErr ?? "Circular hierarchy dependency detected.");
+        }
+
+        // Normalize DisplayOrder (1..N) within each parent group
+        foreach (var group in existingCriteria.GroupBy(c => c.ParentId))
+        {
+            int seq = 1;
+            foreach (var item in group.OrderBy(c => c.DisplayOrder).ThenBy(c => c.Id))
+            {
+                item.DisplayOrder = seq++;
+            }
+        }
+
+        await _context.SaveChangesAsync(ct);
+
+        return (await GetVersionDetailsAsync(version.Id, ct))!;
+    }
+
+    private static void NormalizeAndValidateCriterionScoring(TemplateCriterion criterion)
+    {
+        if (criterion.ResponseType == CriterionResponseType.Informational)
+        {
+            criterion.ScoringMode = CriterionScoringMode.NoneGroup;
+        }
+
+        if (criterion.ScoringMode == CriterionScoringMode.NoneGroup)
+        {
+            criterion.MinScore = 0m;
+            criterion.MaxScore = 0m;
+            criterion.Weight = 0m;
+            criterion.IsRequired = false;
+            criterion.AllowNotApplicable = false;
+            criterion.RequireRemarks = false;
+            criterion.RequireEvidence = false;
+            return;
+        }
+
+        if (criterion.ScoringMode == CriterionScoringMode.Derived)
+        {
+            criterion.MinScore = 0m;
+            criterion.MaxScore = 0m;
+            criterion.IsRequired = false;
+            if (criterion.Weight < 0m)
+            {
+                throw new InvalidOperationException("Weight cannot be negative.");
+            }
+            return;
+        }
+
+        if (criterion.MaxScore < criterion.MinScore)
+        {
+            throw new InvalidOperationException("Max Score cannot be less than Min Score.");
+        }
+
+        if (criterion.Weight < 0m)
+        {
+            throw new InvalidOperationException("Weight cannot be negative.");
+        }
     }
 
     public async Task<bool> MoveCriterionAsync(

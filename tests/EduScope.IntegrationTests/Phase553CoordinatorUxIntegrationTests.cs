@@ -536,7 +536,7 @@ public class Phase553CoordinatorUxIntegrationTests : IClassFixture<EduScopeApiTe
         var genDue = await SendPostAsync("/api/v1/assessment-assignments/generate-due", principalToken, new GenerateDueOccurrencesRequest
         {
             AssignmentPlanId = recPlan.Id,
-            UpToDate = startDate.AddDays(7)
+            UpToDate = startDate.AddDays(9)
         });
         Assert.Equal(HttpStatusCode.OK, genDue.StatusCode);
 

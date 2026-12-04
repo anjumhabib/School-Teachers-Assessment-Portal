@@ -297,6 +297,29 @@ public class AssessmentTemplatesController : ControllerBase
         }
     }
 
+    [HttpPut("{id:guid}/versions/{versionId:guid}/hierarchy")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    public async Task<IActionResult> SaveHierarchy(
+        Guid id,
+        Guid versionId,
+        [FromBody] SaveTemplateHierarchyRequest request,
+        CancellationToken ct)
+    {
+        try
+        {
+            var updated = await _templateService.SaveHierarchyAsync(id, versionId, request, ct);
+            return Ok(ApiResponse<TemplateVersionDto>.Ok(updated, "Rubric hierarchy saved successfully."));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
     [HttpPost("preview-calculate")]
     public async Task<IActionResult> PreviewCalculateScore(
         [FromBody] ScoreCalculationPreviewRequest request,

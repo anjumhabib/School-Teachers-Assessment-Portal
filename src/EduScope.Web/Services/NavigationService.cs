@@ -30,7 +30,7 @@ public class NavigationService : INavigationService
             {
                 Item("Platform Overview", "/platform", "▦", "platform", activePageKey),
                 Item("School Tenants", "/platform/organizations", "⌂", "tenants", activePageKey),
-                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("SaaS Packages", "/platform/packages", "🏷", "packages", activePageKey),
                 Item("Subscriptions", "/platform/subscriptions", "💳", "subscriptions", activePageKey)
             }));
@@ -51,7 +51,7 @@ public class NavigationService : INavigationService
             {
                 Item("Org Dashboard", "/organization/dashboard", "▦", "org-dashboard", activePageKey),
                 Item("Schools & Campuses", "/platform/organizations", "⌂", "tenants", activePageKey),
-                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("Subscription & Plan", "/platform/subscriptions", "💳", "subscriptions", activePageKey),
                 Item("Analytics", "/analytics", "▥", "insights", activePageKey)
@@ -187,7 +187,7 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Daily Operations", new List<NavigationItem>
             {
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
-                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));

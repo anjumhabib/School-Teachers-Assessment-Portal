@@ -1499,6 +1499,11 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         }
 
         var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
+        var historyList = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+            .OrderBy(h => h.DecidedAtUtc)
+            .ToList();
+        var latestReturn = historyList.LastOrDefault(h => h.Decision == ApprovalDecision.Returned);
+
         return new AssessmentInstanceDto
         {
             Id = inst.Id,
@@ -1529,7 +1534,25 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             CanApprove = eligibility.CanApprove,
             CanReturn = eligibility.CanReturn,
             CannotReviewReason = eligibility.CannotReviewReason,
-            Responses = respDtos
+            ReturnedByName = latestReturn?.ReviewerName,
+            ReturnedByRole = latestReturn != null ? ReviewEligibilityHelper.FormatRoleDisplay(latestReturn.ReviewerRole) : null,
+            Responses = respDtos,
+            ApprovalHistory = historyList.Select(h => new AssessmentApprovalHistoryDto
+            {
+                Id = h.Id,
+                AssessmentInstanceId = h.AssessmentInstanceId,
+                ApprovalTier = h.ApprovalTier,
+                ReviewerUserId = h.ReviewerUserId,
+                ReviewerName = h.ReviewerName,
+                ReviewerRole = ReviewEligibilityHelper.FormatRoleDisplay(h.ReviewerRole),
+                Decision = h.Decision.ToString(),
+                Remarks = h.Remarks,
+                PreviousStatus = h.PreviousStatus.ToString(),
+                NextStatus = h.NextStatus.ToString(),
+                PreviousTier = h.PreviousTier,
+                NextTier = h.NextTier,
+                DecidedAtUtc = h.DecidedAtUtc
+            }).ToList()
         };
     }
 

@@ -1,8 +1,16 @@
 # EduScope — Phase 6.1 Product Owner Manual Testing Hotfix Report
 
-**Status**: **TSK-601 Hotfix Implemented and Fully Regression-Tested — Awaiting Product Owner Retest.**
+**Status**: **TSK-601 Hotfix & Final Acceptance Fixes Implemented and Regression-Tested — Awaiting Product Owner Retest.**
 **Branch**: `feature/phase-6-1-multi-tier-approval`
-**Date**: 2026-12-04
+**Date**: 2026-12-05
+
+---
+
+## 0. Final Acceptance Update (2026-12-05)
+- **`P61-04` Return Attribution**: `AssessmentInstanceDto` now exposes `ReturnedByName` and `ReturnedByRole` from `AssessmentApprovalHistory`; `Details.cshtml` displays `"Returned for Correction by {Name} ({Role})"` (or generic `"Returned for Correction"` when historical records lack history).
+- **Revised Academic-Only Approval Policy**: `Principal`, `VicePrincipal`, `AcademicHead`, `SeniorCoordinator`, `HOD`, and `HeadOfDepartment` remain the sole academic reviewers (`Pending Reviews`). `Owner`, `PlatformAdmin` (requiring explicit tenant/branch support context on `/reviews`), and `SchoolAdmin` have read-only oversight (**Review Oversight**, `CanApprove = false`, `CanReturn = false`, `403` on mutation endpoints).
+- **Full-Page Review & Approval History**: Added collapsible `#fullpage-approval-history-card` on `/tasks/{id}` updated per student in batch mode.
+- **Template Builder Corrections (`TPL-01`..`TPL-04`)**: Documented in `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`.
 
 ---
 

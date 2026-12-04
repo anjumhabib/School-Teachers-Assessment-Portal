@@ -36,8 +36,8 @@
 - **Active Milestone**: **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow** (**InReview — Hotfix Implemented & Fully Regression-Tested, Awaiting Product Owner Retest on `EduScopeDb_New`**)
 - **Queued Phase 6 Milestones**: `TSK-602` (Observation Release & Teacher Feedback) and `TSK-603` (Corrective Actions Tracker) — Product Owner decisions documented; implementation not yet started
 - **Overall Completion**: ~98.8%
-- **Last Updated**: 2026-12-04
-- **Test Suite Status**: Verified on `feature/phase-6-1-multi-tier-approval`: clean Debug & Release builds (`0 warnings, 0 errors`); **62/62 Unit Tests (100% Green)**; **211/211 Integration Tests (100% Green across two consecutive full runs, 1m 3s & 53s)**; Puppeteer browser verification passed for `P61-01` (duplicate-code notes), `P61-02` (tier-aware `/tasks/{id}`), `P61-03` (`Owner`/`PlatformAdmin` `/reviews` nav), and `320px–1280px` against disposable `EduScope_IT_P61_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` untouched by automated tests.
+- **Last Updated**: 2026-12-05
+- **Test Suite Status**: Verified on `feature/phase-6-1-multi-tier-approval`: clean Debug & Release builds (`0 errors`); **62/62 Unit Tests (100% Green)**; **213/213 Integration Tests (100% Green across two consecutive full runs)**; Puppeteer browser verification passed for navigation (`PlatformAdmin`/`Principal`/`SeniorCoordinator`/`HOD`/`Coordinator`/`Teacher`), `P61-04` (HOD return attribution + collapsible full-page history + batch student isolation), Template Builder `TPL-01`–`TPL-04` (unchecked `Required`, `Informational`/`NoneGroup` dynamic rules, child `ParentId` preservation on edit, atomic rubric rearrangement), and `320px–1280px` zero horizontal overflow against disposable `EduScope_IT_P61_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` untouched by automated tests.
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects). Phase 5.5.4 (TSK-520) formally accepted by Product Owner on 3 December 2026 (`MT-554-01`–`MT-554-07`, `MT-554-08` after hotfix, and `MT-554-09`: ALL PASS; `HT-554-01`–`HT-554-05` covered by final hotfix confirmation; physical-device keyboard testing noted as unverified nonblocking follow-up).**
 
 ---
@@ -54,7 +54,7 @@
 ## Phase Execution Summary
 
 ### Phase 6.1: Review & Multi-Tier Approval Workflow (TSK-601)
-- **Status**: **Implemented & Automatically Verified — Awaiting Migration Authorization & Product Owner Manual Acceptance**
+- **Status**: **InReview — Implemented, Migrated on `EduScopeDb_New`, & Regression-Tested (Awaiting Product Owner Final Acceptance)**
 - **Branch**: `feature/phase-6-1-multi-tier-approval` (branched from `main` `0456e171140122603585131fbaf2d796bce7b95d`)
 - **Deliverable**: `docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`
 - **Implemented Changes**:
@@ -62,7 +62,7 @@
   2. **Policy Snapshot & Tier Tracking**: Added `ApprovalPolicySnapshot`, `RequiredApprovalTiers`, and `CurrentApprovalTier` on `AssessmentInstance`, captured on initial submission and preserved across return/resubmission cycles (restarting at Tier 1 on resubmission).
   3. **Append-Only Approval History**: Added `AssessmentApprovalHistory` entity (`AssessmentApprovalHistories` table) and surfaced chronological history in `ReviewDetailDto` and the `/reviews` Review Drawer.
   4. **Tier-Aware Queue & Security**: `SeniorCoordinator`/`HOD` act on Tier 1 (advances to `UnderReview` Tier 2 without finalizing); `Principal`/`AcademicHead` act on Tier 2 (`Approved`). Enforced tier-skipping prevention, duplicate-decision/concurrency protection, No Self-Approval/No Self-Return, and independent per-student batch progression.
-- **Database Safety**: Migration `20261203190722_Phase6MultiTierApproval` generated and verified on disposable `EduScope_IT_*` databases; `EduScopeDb` and `EduScopeDb_New` remain untouched awaiting Product Owner migration authorization.
+- **Database Safety**: Migration `20261203190722_Phase6MultiTierApproval` was applied cleanly to `ANJUM-MAC / EduScopeDb_New` under explicit Product Owner authorization with verified backup `EduScopeDb_New_PrePhase61_20261204_010854.bak`; `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched by automated tests (which run exclusively on disposable `EduScope_IT_*` databases).
 
 ### Phase 5.5.4: Principal Review Drawer & One-Click Approval Workflow (TSK-520)
 - **Status**: **Done — Formally Accepted by Product Owner on December 3, 2026 & Merged into `main` (`9b4348f6a18241daf3f38da33f0748086668e313`)**

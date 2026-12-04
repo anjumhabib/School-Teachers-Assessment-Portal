@@ -301,6 +301,8 @@ public class AssessmentInstanceDto
     public bool CanApprove { get; set; }
     public bool CanReturn { get; set; }
     public string? CannotReviewReason { get; set; }
+    public string? ReturnedByName { get; set; }
+    public string? ReturnedByRole { get; set; }
 
     public List<AssessmentResponseDto> Responses { get; set; } = new();
     public List<AssessmentApprovalHistoryDto> ApprovalHistory { get; set; } = new();

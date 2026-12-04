@@ -21,13 +21,10 @@ public class Phase61NavigationTests
     }
 
     [Theory]
-    [InlineData("PlatformAdmin")]
-    [InlineData("Owner")]
     [InlineData("Principal")]
     [InlineData("AcademicHead")]
     [InlineData("SeniorCoordinator")]
     [InlineData("HOD")]
-    [InlineData("SchoolAdmin")]
     public void AuthorizedReviewerRoles_SeePendingReviewsInSidebar(string role)
     {
         var nav = new NavigationService();
@@ -36,6 +33,20 @@ public class Phase61NavigationTests
         var allItems = sections.SelectMany(s => s.Items).ToList();
 
         Assert.Contains(allItems, i => i.Url == "/reviews" && i.Title == "Pending Reviews");
+    }
+
+    [Theory]
+    [InlineData("PlatformAdmin")]
+    [InlineData("Owner")]
+    [InlineData("SchoolAdmin")]
+    public void OversightRoles_SeeReviewOversightInSidebar(string role)
+    {
+        var nav = new NavigationService();
+        var user = BuildUser(role);
+        var sections = nav.GetNavigationSections(user, "reviews");
+        var allItems = sections.SelectMany(s => s.Items).ToList();
+
+        Assert.Contains(allItems, i => i.Url == "/reviews" && i.Title == "Review Oversight");
     }
 
     [Theory]

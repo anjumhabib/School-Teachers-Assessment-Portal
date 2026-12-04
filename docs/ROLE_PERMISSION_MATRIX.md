@@ -95,3 +95,14 @@
 
 When a user has multiple assigned roles, the landing page is resolved using the following strict priority:
 `PlatformAdmin` > `Owner` > `Principal` > `VicePrincipal` > `AcademicHead` > `SeniorCoordinator` > `Coordinator` > `HOD` > `SchoolAdmin` > `Teacher` > `ManagementViewer`.
+
+### Phase 6.1 Approval & Review Oversight Policy
+
+- **Academic Reviewers (Approve / Return Eligible)**:
+  - **Single-Tier**: `Principal`, `VicePrincipal`, `AcademicHead`, `SeniorCoordinator`, `HOD`, `HeadOfDepartment`.
+  - **Two-Tier Tier 1**: `SeniorCoordinator`, `HOD`, `HeadOfDepartment` (advances `Submitted` → `UnderReview` Tier 2; cannot finalize).
+  - **Two-Tier Tier 2**: `Principal`, `VicePrincipal`, `AcademicHead` (finalizes `UnderReview` Tier 2 → `Approved`; cannot approve at Tier 1).
+  - Sidebar/mobile label: **Pending Reviews** (`/reviews`).
+- **Read-Only Oversight Roles**:
+  - `PlatformAdmin` (requires explicit tenant/branch support context on `/reviews`), `Owner`, and `SchoolAdmin` have **read-only oversight** (`CanApprove = false`, `CanReturn = false`, `403 Forbidden` on `POST /api/v1/assessment-reviews/{id}/approve` and `/return` unless the user also holds an explicit academic reviewer role).
+  - Sidebar/mobile label: **Review Oversight** (`/reviews`).
