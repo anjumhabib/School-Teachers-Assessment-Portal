@@ -30,6 +30,7 @@ public class NavigationService : INavigationService
             {
                 Item("Platform Overview", "/platform", "▦", "platform", activePageKey),
                 Item("School Tenants", "/platform/organizations", "⌂", "tenants", activePageKey),
+                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("SaaS Packages", "/platform/packages", "🏷", "packages", activePageKey),
                 Item("Subscriptions", "/platform/subscriptions", "💳", "subscriptions", activePageKey)
             }));
@@ -50,6 +51,7 @@ public class NavigationService : INavigationService
             {
                 Item("Org Dashboard", "/organization/dashboard", "▦", "org-dashboard", activePageKey),
                 Item("Schools & Campuses", "/platform/organizations", "⌂", "tenants", activePageKey),
+                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("Subscription & Plan", "/platform/subscriptions", "💳", "subscriptions", activePageKey),
                 Item("Analytics", "/analytics", "▥", "insights", activePageKey)
@@ -185,6 +187,7 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Daily Operations", new List<NavigationItem>
             {
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
+                Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -237,7 +240,7 @@ public class NavigationService : INavigationService
             {
                 Item("Platform", "/platform", "▦", "platform", activePageKey),
                 Item("Tenants", "/platform/organizations", "⌂", "tenants", activePageKey),
-                Item("Packages", "/platform/packages", "🏷", "packages", activePageKey),
+                Item("Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Subs", "/platform/subscriptions", "💳", "subscriptions", activePageKey)
             };
         }
@@ -248,8 +251,8 @@ public class NavigationService : INavigationService
             {
                 Item("Dashboard", "/organization/dashboard", "▦", "org-dashboard", activePageKey),
                 Item("Schools", "/platform/organizations", "⌂", "tenants", activePageKey),
-                Item("Reports", "/reports", "▧", "reports", activePageKey),
-                Item("Subs", "/platform/subscriptions", "💳", "subscriptions", activePageKey)
+                Item("Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Reports", "/reports", "▧", "reports", activePageKey)
             };
         }
 
@@ -286,7 +289,28 @@ public class NavigationService : INavigationService
             };
         }
 
-        // Default / Principal
+        if (user.IsInRole("SchoolAdmin"))
+        {
+            return new List<NavigationItem>
+            {
+                Item("Overview", "/dashboard", "▦", "overview", activePageKey),
+                Item("Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Academic", "/academic", "▥", "academic", activePageKey),
+                Item("Settings", "/settings", "⚙", "settings", activePageKey)
+            };
+        }
+
+        if (user.IsInRole("ManagementViewer"))
+        {
+            return new List<NavigationItem>
+            {
+                Item("Overview", "/dashboard", "▦", "overview", activePageKey),
+                Item("Analytics", "/analytics", "▥", "insights", activePageKey),
+                Item("Reports", "/reports", "▧", "reports", activePageKey)
+            };
+        }
+
+        // Default / Principal / SeniorCoordinator / AcademicHead
         return new List<NavigationItem>
         {
             Item("Overview", "/dashboard", "▦", "overview", activePageKey),

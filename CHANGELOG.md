@@ -3,7 +3,13 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.1 - TSK-601] - 2026-12-04 (Implemented — Awaiting Migration Authorization & Manual Acceptance)
+## [Phase 6.1 - TSK-601] - 2026-12-04 (InReview — Hotfix Implemented, Awaiting Product Owner Retest)
+
+### Manual Testing Hotfix (`P61-01`, `P61-02`, `P61-03`)
+- **Rubric Optional Notes (`Details.cshtml`, `P61-01`)**: Fixed `findResponseByCriterion` in `gatherPayloadForInstance`, `syncInstanceResponsesInMemory`, and `switchStudent` to match strictly by immutable `criterionId` GUID (falling back to `criterionCode` only when `criterionId` is absent), eliminating note shifting/overwriting on templates with duplicate criterion codes.
+- **Authoritative Full-Page Tier Actions (`ReviewEligibilityHelper.cs`, `AssessmentExecutionService.cs`, `AssessmentReviewService.cs`, `TaskContracts.cs`, `Details.cshtml`, `P61-02`)**: Consolidated supervisory, tier, no-self-approval, and separation-of-duties rules into `ReviewEligibilityHelper`; exposed `CanApprove`, `CanReturn`, and `CannotReviewReason` on `AssessmentInstanceDto`; updated `Details.cshtml` (`updateUIForStudentState` + modal guards) so Tier 1 reviewers see zero Approve/Return buttons or dialogs once an assessment advances to Tier 2.
+- **Reviewer Navigation (`NavigationService.cs`, `P61-03`)**: Added **Pending Reviews** (`/reviews`) to `PlatformAdmin`, `Owner`, and `SchoolAdmin` desktop/mobile navigation, and added explicit `ManagementViewer` mobile navigation excluding `/reviews` and `/assignments`.
+- **Verification**: Added `Phase61NavigationTests.cs` and `Phase61HotfixRegressionTests.cs`; verified clean Debug & Release builds (`0 warnings, 0 errors`), **62/62** Unit tests, **211/211** Integration tests across two consecutive runs, and Puppeteer browser verification (`P61-01`–`P61-03` + `320px–1280px`). Documented in `docs/EDUSCOPE_PHASE_6_1_MANUAL_TESTING_HOTFIX_REPORT.md`.
 
 ### Review & Multi-Tier Approval Workflow
 - **Domain & Schema (`DomainEnums.cs`, `TenancyEntities.cs`, `AssessmentEntities.cs`, `EduScopeDbContext.cs`, `20261203190722_Phase6MultiTierApproval`)**:

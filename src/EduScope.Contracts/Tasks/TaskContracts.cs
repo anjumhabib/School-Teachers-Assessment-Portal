@@ -298,6 +298,9 @@ public class AssessmentInstanceDto
     public int RequiredApprovalTiers { get; set; } = 1;
     public int CurrentApprovalTier { get; set; } = 1;
     public string ApprovalStatusLabel { get; set; } = string.Empty;
+    public bool CanApprove { get; set; }
+    public bool CanReturn { get; set; }
+    public string? CannotReviewReason { get; set; }
 
     public List<AssessmentResponseDto> Responses { get; set; } = new();
     public List<AssessmentApprovalHistoryDto> ApprovalHistory { get; set; } = new();

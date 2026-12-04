@@ -230,30 +230,10 @@ public class AssessmentReviewService : IAssessmentReviewService
 
         var criteriaTree = TaskCriterionTreeMapper.BuildCriteriaTree(criteria, responseMap);
 
-        var currentUserId = _tenantContext.UserId ?? Guid.Empty;
-        bool isSelfEvaluation = currentUserId != Guid.Empty && inst.EvaluatorUserId == currentUserId;
-        bool isPendingStatus = inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.UnderReview;
-        bool canActOnTier = CanActOnCurrentTier(inst, out var tierDeniedReason);
-        bool isSameTier1Approver = IsSameTier1ApproverInCurrentCycle(inst, currentUserId);
-        bool canApproveOrReturn = isPendingStatus && !isSelfEvaluation && canActOnTier && !isSameTier1Approver;
-
-        string? cannotReviewReason = null;
-        if (isSelfEvaluation)
-        {
-            cannotReviewReason = "Self-approval and self-return are prohibited. Another authorized supervisor must review this assessment.";
-        }
-        else if (!isPendingStatus)
-        {
-            cannotReviewReason = $"This assessment has status '{inst.Status}' and is not currently awaiting supervisory review.";
-        }
-        else if (!canActOnTier)
-        {
-            cannotReviewReason = tierDeniedReason;
-        }
-        else if (isSameTier1Approver)
-        {
-            cannotReviewReason = "Separation of duties: the Tier 1 reviewer cannot also perform the Tier 2 final approval.";
-        }
+        var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
+        bool isSelfEvaluation = eligibility.IsSelfEvaluation;
+        bool canApproveOrReturn = eligibility.CanApprove;
+        string? cannotReviewReason = eligibility.CannotReviewReason;
 
         var historyDtos = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
             .OrderBy(h => h.DecidedAtUtc)
@@ -671,6 +651,7 @@ public class AssessmentReviewService : IAssessmentReviewService
             }
         }
 
+        var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
         return new AssessmentInstanceDto
         {
             Id = inst.Id,
@@ -697,7 +678,10 @@ public class AssessmentReviewService : IAssessmentReviewService
             ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
             RequiredApprovalTiers = inst.RequiredApprovalTiers,
             CurrentApprovalTier = inst.CurrentApprovalTier,
-            ApprovalStatusLabel = GetApprovalStatusLabel(inst),
+            ApprovalStatusLabel = eligibility.ApprovalStatusLabel,
+            CanApprove = eligibility.CanApprove,
+            CanReturn = eligibility.CanReturn,
+            CannotReviewReason = eligibility.CannotReviewReason,
             Responses = respDtos,
             ApprovalHistory = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
                 .OrderBy(h => h.DecidedAtUtc)

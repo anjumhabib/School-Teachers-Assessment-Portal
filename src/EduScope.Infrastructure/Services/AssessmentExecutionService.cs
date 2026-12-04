@@ -262,6 +262,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         // Load linked AssessmentInstances with TemplateVersion and Criteria for accurate response mapping
         var instances = await _context.AssessmentInstances
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .Where(a => a.TaskOccurrenceId == occ.Id)
@@ -1497,6 +1498,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             }
         }
 
+        var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
         return new AssessmentInstanceDto
         {
             Id = inst.Id,
@@ -1523,7 +1525,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
             RequiredApprovalTiers = inst.RequiredApprovalTiers,
             CurrentApprovalTier = inst.CurrentApprovalTier,
-            ApprovalStatusLabel = GetApprovalStatusLabel(inst),
+            ApprovalStatusLabel = eligibility.ApprovalStatusLabel,
+            CanApprove = eligibility.CanApprove,
+            CanReturn = eligibility.CanReturn,
+            CannotReviewReason = eligibility.CannotReviewReason,
             Responses = respDtos
         };
     }
