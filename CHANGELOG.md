@@ -3,6 +3,24 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 6.2 - TSK-602] - 2026-12-05 (InReview — Awaiting Migration Authorization & Manual Acceptance)
+
+### Observation Release, Teacher Visibility, Acknowledgement & Feedback
+- **Domain & Migration (`DomainEnums.cs`, `TenancyEntities.cs`, `AssessmentEntities.cs`, `EduScopeDbContext.cs`, `20261205085216_Phase62ObservationReleaseAndFeedback`)**:
+  - Added `ObservationReleaseMode` (`AutoOnApproval` default, `ManualRelease` optional) on `School`.
+  - Added `IsReleased`, `ReleasedAtUtc`, `ReleasedByUserId`, `ReleasePolicySnapshot`, `AcknowledgedAtUtc`, `AcknowledgedByUserId`, and `TeacherReflectionNotes` (max 2000 chars) on `AssessmentInstance`.
+  - Added deterministic historical compatibility upgrade SQL preserving visibility of previously approved teacher observations without fabricating release timestamps or actors, and generated `docs/migrations/20261205085216_Phase62ObservationReleaseAndFeedback_Idempotent.sql`.
+- **Services & Auto-Release (`ObservationService.cs`, `AssessmentReviewService.cs`, `AssessmentExecutionService.cs`, `ReviewEligibilityHelper.cs`, `SchoolBranchService.cs`)**:
+  - Implemented `IObservationService` / `ObservationService` for teacher observation listing, detail retrieval, awaiting-release queue, manual release, and idempotent/immutable teacher acknowledgement with reflection notes and `AuditLog` tracking.
+  - Integrated release policy evaluation at final approval in `AssessmentReviewService.ApproveAssessmentAsync` (Single-Tier and Two-Tier Tier 2 only).
+  - Hardened `AssessmentExecutionService` so teachers cannot bypass `ManualRelease` via `/api/v1/assessments` or `/api/v1/tasks`.
+- **REST API & MVC UI (`SchoolsController.cs`, `ObservationsController.cs`, `SettingsController.cs`, `Views/Settings/Index.cshtml`, `Views/Observations/Index.cshtml`, `Views/Observations/Details.cshtml`, `NavigationService.cs`)**:
+  - Added `PUT /api/v1/schools/{id}/release-policy` and `/api/v1/observations` (`GET`, `GET /{id}`, `GET /awaiting-release`, `GET /supervisory`, `POST /{id}/release`, `POST /{id}/acknowledge`).
+  - Replaced placeholder `/observations` with plain-language **My Observations** (Teacher) and **Observations & Release** (Supervisor/Oversight), plus `/observations/{id}` reusing `_TaskCriterionItem.cshtml` in read-only mode with **Acknowledge Observation** and **My Reflection (Optional)**.
+- **Verification**:
+  - Added `Phase62ObservationReleaseUnitTests.cs` (5 tests), `Phase62ObservationReleaseIntegrationTests.cs` (9 comprehensive scenarios A–K including historical upgrade & `Task.WhenAll` concurrency), and `Phase62ObservationsWebTests.cs` (13 web/navigation tests).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **67/67** Unit tests, **234/234** Integration tests across two consecutive runs, real database-backed Puppeteer browser verification (`320px–1280px`), and protected databases strictly untouched.
+
 ## [Phase 6.1 - TSK-601] - 2026-12-05 (Done — Formally Accepted by Product Owner)
 
 ### Final Phase 6.1 Acceptance Fixes & Template Builder (`P61-04`, Oversight Policy, `TPL-01`..`TPL-04`)

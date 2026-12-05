@@ -186,3 +186,9 @@ public enum ApprovalDecision
     Approved = 1,
     Returned = 2
 }
+
+public enum ObservationReleaseMode
+{
+    AutoOnApproval = 1,
+    ManualRelease = 2
+}

@@ -569,6 +569,12 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<Guid?>("AcademicSessionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("AcknowledgedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("AcknowledgedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("ApprovalPolicySnapshot")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -612,6 +618,11 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsReleased")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime?>("LastModifiedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -629,6 +640,15 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<decimal?>("RawScoreEarned")
                         .HasPrecision(9, 2)
                         .HasColumnType("decimal(9,2)");
+
+                    b.Property<int?>("ReleasePolicySnapshot")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("RequiredApprovalTiers")
                         .ValueGeneratedOnAdd()
@@ -678,6 +698,10 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<Guid>("TaskOccurrenceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("TeacherReflectionNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<Guid>("TemplateVersionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -689,6 +713,8 @@ namespace EduScope.Infrastructure.Migrations
                     b.HasIndex("TaskOccurrenceId");
 
                     b.HasIndex("TemplateVersionId");
+
+                    b.HasIndex("TenantId", "TargetType", "Status", "IsReleased", "TargetId");
 
                     b.ToTable("AssessmentInstances");
                 });
@@ -2305,6 +2331,11 @@ namespace EduScope.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("ObservationReleaseMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");

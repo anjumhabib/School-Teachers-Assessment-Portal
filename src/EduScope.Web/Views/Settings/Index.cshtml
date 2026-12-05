@@ -3,6 +3,7 @@
     var schoolId = ViewBag.SchoolId as Guid?;
     var schoolName = ViewBag.SchoolName as string ?? "School";
     var approvalMode = ViewBag.ApprovalMode as string ?? "SingleTier";
+    var releaseMode = ViewBag.ObservationReleaseMode as string ?? "AutoOnApproval";
     var successMessage = ViewBag.SuccessMessage as string;
     var errorMessage = ViewBag.ErrorMessage as string;
 }
@@ -62,6 +63,41 @@
         <div class="divider"></div>
         <p class="subtle small">
             <b>Policy Snapshot Rule:</b> Changing the school approval policy applies to newly submitted assessments only. In-progress assessments retain the policy active when they entered the review workflow.
+        </p>
+    </div>
+
+    <div class="card card-pad" style="max-width:850px; margin-top:16px;">
+        <form method="post" action="/settings/release-policy">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
+            <div class="form-grid">
+                <div class="field">
+                    <label>Institution Name</label>
+                    <input class="input" value="@schoolName" readonly />
+                </div>
+                <div class="field">
+                    <label for="releaseModeSelect">Observation Release Policy</label>
+                    <select id="releaseModeSelect" name="observationReleaseMode" class="select">
+                        @if (releaseMode == "ManualRelease")
+                        {
+                            <option value="AutoOnApproval">Auto-Release on Final Approval (Default — Immediately visible to teacher)</option>
+                            <option value="ManualRelease" selected>Manual Release (Supervisor explicitly clicks Release to Teacher)</option>
+                        }
+                        else
+                        {
+                            <option value="AutoOnApproval" selected>Auto-Release on Final Approval (Default — Immediately visible to teacher)</option>
+                            <option value="ManualRelease">Manual Release (Supervisor explicitly clicks Release to Teacher)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                <button type="submit" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Release Policy</button>
+            </div>
+        </form>
+        <div class="divider"></div>
+        <p class="subtle small">
+            <b>Release Policy Rule:</b> Evaluated when an observation receives its final approval. Changing this setting does not retroactively release or hide already processed observations.
         </p>
     </div>
 </div>

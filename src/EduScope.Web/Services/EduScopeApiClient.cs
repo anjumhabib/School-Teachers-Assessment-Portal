@@ -3,6 +3,7 @@ using EduScope.Contracts.Academic;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Dashboard;
+using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
@@ -269,6 +270,23 @@ public class EduScopeApiClient : IEduScopeApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to update approval policy for school '{SchoolId}'", schoolId);
+            return ApiResponse<SchoolDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<SchoolDto>?> UpdateSchoolReleasePolicyAsync(Guid schoolId, string observationReleaseMode, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync(
+                $"/api/v1/schools/{schoolId}/release-policy",
+                new UpdateSchoolReleasePolicyRequest(observationReleaseMode),
+                cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update observation release policy for school '{SchoolId}'", schoolId);
             return ApiResponse<SchoolDto>.Fail(ex.Message);
         }
     }
@@ -1615,6 +1633,115 @@ public class EduScopeApiClient : IEduScopeApiClient
             _logger.LogError(ex, "Failed to get dashboard summary from API");
             return null;
         }
+    }
+
+    public async Task<IReadOnlyList<ObservationSummaryDto>> GetObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildObservationQueryUrl("/api/v1/observations", filter);
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<ObservationSummaryDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<ObservationSummaryDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch observations from API");
+            return Array.Empty<ObservationSummaryDto>();
+        }
+    }
+
+    public async Task<IReadOnlyList<ObservationSummaryDto>> GetAwaitingReleaseObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildObservationQueryUrl("/api/v1/observations/awaiting-release", filter);
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<ObservationSummaryDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<ObservationSummaryDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch awaiting-release observations from API");
+            return Array.Empty<ObservationSummaryDto>();
+        }
+    }
+
+    public async Task<IReadOnlyList<ObservationSummaryDto>> GetSupervisoryObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildObservationQueryUrl("/api/v1/observations/supervisory", filter);
+            var response = await _httpClient.GetFromJsonAsync<ApiResponse<IReadOnlyList<ObservationSummaryDto>>>(url, cancellationToken);
+            return response?.Success == true && response.Data != null ? response.Data : Array.Empty<ObservationSummaryDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch supervisory observations from API");
+            return Array.Empty<ObservationSummaryDto>();
+        }
+    }
+
+    public async Task<ApiResponse<ObservationDetailDto>?> GetObservationDetailAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/observations/{id}", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<ObservationDetailDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<ObservationDetailDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch observation detail '{Id}'", id);
+            return ApiResponse<ObservationDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<ObservationSummaryDto>?> ReleaseObservationAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/observations/{id}/release", null, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<ObservationSummaryDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<ObservationSummaryDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to release observation '{Id}'", id);
+            return ApiResponse<ObservationSummaryDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<ObservationDetailDto>?> AcknowledgeObservationAsync(Guid id, AcknowledgeObservationRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/observations/{id}/acknowledge", request, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<ObservationDetailDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<ObservationDetailDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to acknowledge observation '{Id}'", id);
+            return ApiResponse<ObservationDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    private static string BuildObservationQueryUrl(string basePath, ObservationFilter? filter)
+    {
+        if (filter == null) return basePath;
+        var query = new List<string>();
+        if (!string.IsNullOrWhiteSpace(filter.Status)) query.Add($"status={Uri.EscapeDataString(filter.Status)}");
+        if (filter.BranchId.HasValue) query.Add($"branchId={filter.BranchId.Value}");
+        if (!string.IsNullOrWhiteSpace(filter.Search)) query.Add($"search={Uri.EscapeDataString(filter.Search)}");
+        return query.Count > 0 ? $"{basePath}?{string.Join("&", query)}" : basePath;
     }
 
     #endregion

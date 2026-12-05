@@ -63,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<IAssignmentPlanService, AssignmentPlanService>();
         services.AddScoped<IAssessmentExecutionService, AssessmentExecutionService>();
         services.AddScoped<IAssessmentReviewService, AssessmentReviewService>();
+        services.AddScoped<IObservationService, ObservationService>();
         services.AddScoped<IDashboardService, DashboardService>();
 
         return services;

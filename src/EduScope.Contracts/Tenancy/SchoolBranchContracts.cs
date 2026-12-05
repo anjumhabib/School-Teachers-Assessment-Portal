@@ -9,11 +9,16 @@ public record SchoolDto(
     bool IsActive,
     int BranchCount,
     IReadOnlyList<BranchDto> Branches,
-    string ApprovalMode = "SingleTier"
+    string ApprovalMode = "SingleTier",
+    string ObservationReleaseMode = "AutoOnApproval"
 );
 
 public record UpdateSchoolApprovalPolicyRequest(
     string ApprovalMode
+);
+
+public record UpdateSchoolReleasePolicyRequest(
+    string ObservationReleaseMode
 );
 
 public record CreateSchoolRequest(

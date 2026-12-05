@@ -25,6 +25,7 @@ public class School : AuditableEntity, ITenantScopedEntity
     public string? LogoUrl { get; set; }
     public bool IsActive { get; set; } = true;
     public ApprovalMode ApprovalMode { get; set; } = ApprovalMode.SingleTier;
+    public ObservationReleaseMode ObservationReleaseMode { get; set; } = ObservationReleaseMode.AutoOnApproval;
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
 }

@@ -361,6 +361,25 @@ public class AssessmentReviewService : IAssessmentReviewService
             inst.ReviewRemarks = request.Remarks;
             inst.ReviewedByUserId = reviewerId;
             inst.ReviewedAtUtc = now;
+
+            // Phase 6.2: Evaluate school observation release policy at final approval
+            var school = await _context.Schools.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(s => s.Id == inst.SchoolId, ct);
+            var releaseMode = school?.ObservationReleaseMode ?? ObservationReleaseMode.AutoOnApproval;
+            inst.ReleasePolicySnapshot = releaseMode;
+
+            if (inst.TargetType == AssessmentTargetType.Teacher && releaseMode == ObservationReleaseMode.AutoOnApproval)
+            {
+                inst.IsReleased = true;
+                inst.ReleasedAtUtc = now;
+                inst.ReleasedByUserId = reviewerId;
+            }
+            else if (inst.TargetType == AssessmentTargetType.Teacher)
+            {
+                inst.IsReleased = false;
+                inst.ReleasedAtUtc = null;
+                inst.ReleasedByUserId = null;
+            }
         }
 
         var historyEntry = new AssessmentApprovalHistory

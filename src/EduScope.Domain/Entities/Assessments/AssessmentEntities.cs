@@ -45,6 +45,15 @@ public class AssessmentInstance : AuditableEntity, IBranchScopedEntity
     public int RequiredApprovalTiers { get; set; } = 1;
     public int CurrentApprovalTier { get; set; } = 1;
 
+    public bool IsReleased { get; set; }
+    public DateTime? ReleasedAtUtc { get; set; }
+    public Guid? ReleasedByUserId { get; set; }
+    public ObservationReleaseMode? ReleasePolicySnapshot { get; set; }
+
+    public DateTime? AcknowledgedAtUtc { get; set; }
+    public Guid? AcknowledgedByUserId { get; set; }
+    public string? TeacherReflectionNotes { get; set; }
+
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 
     public ICollection<AssessmentResponse> Responses { get; set; } = new List<AssessmentResponse>();

@@ -107,6 +107,30 @@ public class SchoolsController : ControllerBase
         }
     }
 
+    [HttpPut("{id:guid}/release-policy")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal")]
+    public async Task<IActionResult> UpdateSchoolReleasePolicy(Guid id, [FromBody] UpdateSchoolReleasePolicyRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var updated = await _schoolBranchService.UpdateSchoolReleasePolicyAsync(id, request, cancellationToken);
+            if (updated == null)
+            {
+                return NotFound(ApiResponse<object>.Fail($"School with ID '{id}' was not found."));
+            }
+
+            return Ok(ApiResponse<SchoolDto>.Ok(updated, $"School observation release policy updated to '{updated.ObservationReleaseMode}'."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
     [HttpDelete("{id}")]
     [Authorize(Roles = "PlatformAdmin,Owner")]
     public async Task<IActionResult> DeleteSchool(Guid id, CancellationToken cancellationToken)

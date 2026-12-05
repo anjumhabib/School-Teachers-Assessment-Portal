@@ -32,6 +32,7 @@ public class SettingsController : Controller
         ViewBag.SchoolId = activeSchool?.Id;
         ViewBag.SchoolName = activeSchool?.Name ?? "School";
         ViewBag.ApprovalMode = activeSchool?.ApprovalMode ?? "SingleTier";
+        ViewBag.ObservationReleaseMode = activeSchool?.ObservationReleaseMode ?? "AutoOnApproval";
         ViewBag.SuccessMessage = TempData["SuccessMessage"]?.ToString();
         ViewBag.ErrorMessage = TempData["ErrorMessage"]?.ToString();
         return View();
@@ -50,6 +51,23 @@ public class SettingsController : Controller
         else
         {
             TempData["ErrorMessage"] = result?.Message ?? "Unable to update approval policy.";
+        }
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost("release-policy")]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal")]
+    public async Task<IActionResult> UpdateReleasePolicy([FromForm] Guid schoolId, [FromForm] string observationReleaseMode, CancellationToken ct)
+    {
+        var result = await _apiClient.UpdateSchoolReleasePolicyAsync(schoolId, observationReleaseMode, ct);
+        if (result != null && result.Success)
+        {
+            TempData["SuccessMessage"] = $"Observation release policy updated to '{result.Data?.ObservationReleaseMode ?? observationReleaseMode}'.";
+        }
+        else
+        {
+            TempData["ErrorMessage"] = result?.Message ?? "Unable to update observation release policy.";
         }
         return RedirectToAction(nameof(Index));
     }

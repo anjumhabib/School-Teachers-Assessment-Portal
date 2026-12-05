@@ -1,6 +1,7 @@
 using EduScope.Contracts.Academic;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
+using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
@@ -40,6 +41,8 @@ public interface IEduScopeApiClient
     Task<SchoolDto?> GetSchoolByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ApiResponse<SchoolDto>?> CreateSchoolAsync(CreateSchoolRequest request, CancellationToken cancellationToken = default);
     Task<ApiResponse<SchoolDto>?> UpdateSchoolApprovalPolicyAsync(Guid schoolId, string approvalMode, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolDto>?>(null);
+    Task<ApiResponse<SchoolDto>?> UpdateSchoolReleasePolicyAsync(Guid schoolId, string observationReleaseMode, CancellationToken cancellationToken = default)
         => Task.FromResult<ApiResponse<SchoolDto>?>(null);
     Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default);
     Task<ApiResponse<BranchDto>?> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default);
@@ -154,4 +157,18 @@ public interface IEduScopeApiClient
     // Dashboard
     Task<DashboardSummaryDto?> GetDashboardSummaryAsync(CancellationToken cancellationToken = default)
         => Task.FromResult<DashboardSummaryDto?>(null);
+
+    // Phase 6.2 Observations Release & Teacher Feedback
+    Task<IReadOnlyList<ObservationSummaryDto>> GetObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ObservationSummaryDto>>(Array.Empty<ObservationSummaryDto>());
+    Task<IReadOnlyList<ObservationSummaryDto>> GetAwaitingReleaseObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ObservationSummaryDto>>(Array.Empty<ObservationSummaryDto>());
+    Task<IReadOnlyList<ObservationSummaryDto>> GetSupervisoryObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ObservationSummaryDto>>(Array.Empty<ObservationSummaryDto>());
+    Task<ApiResponse<ObservationDetailDto>?> GetObservationDetailAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<ObservationDetailDto>?>(null);
+    Task<ApiResponse<ObservationSummaryDto>?> ReleaseObservationAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<ObservationSummaryDto>?>(null);
+    Task<ApiResponse<ObservationDetailDto>?> AcknowledgeObservationAsync(Guid id, AcknowledgeObservationRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<ObservationDetailDto>?>(null);
 }
