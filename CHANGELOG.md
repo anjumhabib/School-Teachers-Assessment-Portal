@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.1 - TSK-601] - 2026-12-05 (InReview — Final Acceptance Fixes & Template Builder Improvements)
+## [Phase 6.1 - TSK-601] - 2026-12-05 (Done — Formally Accepted by Product Owner)
 
 ### Final Phase 6.1 Acceptance Fixes & Template Builder (`P61-04`, Oversight Policy, `TPL-01`..`TPL-04`)
 - **Return Attribution (`TaskContracts.cs`, `AssessmentExecutionService.cs`, `Details.cshtml`, `P61-04`)**: Populated `ReturnedByName` and `ReturnedByRole` from `AssessmentApprovalHistory`; updated `#callout-return-title` dynamically on load and student switch (using generic `"Returned for Correction"` when historical records lack approval history).

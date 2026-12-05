@@ -33,8 +33,9 @@
   - **Phase 5.5.3 (TSK-519) — Coordinator Task Queue & Pedagogical Rubric Simplification (`docs/EDUSCOPE_PHASE_5_5_3_COORDINATOR_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026 (`main` commit `ca65ebd`)**
   - **Phase 5.5.4 (TSK-520) — Principal Review Drawer & One-Click Approval Workflow (`docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
   - **Phase 5.5.5 (TSK-521) — Print Stylesheet & Clean Observation Sheets — Conditionally Accepted & Merged (`0456e171140122603585131fbaf2d796bce7b95d`); print refinements deferred under `PRINT-DEBT-01`..`PRINT-DEBT-04`**
-- **Active Milestone**: **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow** (**InReview — Hotfix Implemented & Fully Regression-Tested, Awaiting Product Owner Retest on `EduScopeDb_New`**)
-- **Queued Phase 6 Milestones**: `TSK-602` (Observation Release & Teacher Feedback) and `TSK-603` (Corrective Actions Tracker) — Product Owner decisions documented; implementation not yet started
+  - **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow + Template Builder Correctness (`docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`) — Done & Formally Accepted by Product Owner on December 5, 2026**
+- **Next Active Milestone**: **Phase 6.2 (`TSK-602`) — Observation Release, Teacher Visibility, Acknowledgement & Feedback** (not yet started)
+- **Queued Phase 6 Milestones**: `TSK-603` (Corrective Actions Tracker) — not yet started
 - **Overall Completion**: ~98.8%
 - **Last Updated**: 2026-12-05
 - **Test Suite Status**: Verified on `feature/phase-6-1-multi-tier-approval`: clean Debug & Release builds (`0 errors`); **62/62 Unit Tests (100% Green)**; **213/213 Integration Tests (100% Green across two consecutive full runs)**; Puppeteer browser verification passed for navigation (`PlatformAdmin`/`Principal`/`SeniorCoordinator`/`HOD`/`Coordinator`/`Teacher`), `P61-04` (HOD return attribution + collapsible full-page history + batch student isolation), Template Builder `TPL-01`–`TPL-04` (unchecked `Required`, `Informational`/`NoneGroup` dynamic rules, child `ParentId` preservation on edit, atomic rubric rearrangement), and `320px–1280px` zero horizontal overflow against disposable `EduScope_IT_P61_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` untouched by automated tests.
@@ -54,7 +55,7 @@
 ## Phase Execution Summary
 
 ### Phase 6.1: Review & Multi-Tier Approval Workflow (TSK-601)
-- **Status**: **InReview — Implemented, Migrated on `EduScopeDb_New`, & Regression-Tested (Awaiting Product Owner Final Acceptance)**
+- **Status**: **Done — Formally Accepted by Product Owner on December 5, 2026**
 - **Branch**: `feature/phase-6-1-multi-tier-approval` (branched from `main` `0456e171140122603585131fbaf2d796bce7b95d`)
 - **Deliverable**: `docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`
 - **Implemented Changes**:
