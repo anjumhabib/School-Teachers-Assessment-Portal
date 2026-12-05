@@ -222,11 +222,11 @@
                                             <a href="/observations/@item.AssessmentInstanceId" class="btn sm">View Feedback</a>
                                             @if (!item.IsReleased && item.CanRelease && Model.CanRelease)
                                             {
-                                                <form method="post" action="/observations/@item.AssessmentInstanceId/release" style="display:inline;">
-                                                    @Html.AntiForgeryToken()
-                                                    <input type="hidden" name="returnUrl" value="/observations?tab=@activeTab" />
-                                                    <button type="submit" class="btn sm primary">Release to Teacher</button>
-                                                </form>
+                                                <button type="button"
+                                                        class="btn sm primary js-open-release-modal"
+                                                        data-instance-id="@item.AssessmentInstanceId"
+                                                        data-title="@item.Title"
+                                                        data-teacher="@item.TeacherName">Release to Teacher</button>
                                             }
                                         </div>
                                     </td>
@@ -356,3 +356,79 @@
         }
     }
 </div>
+
+@if (showSupervisor && Model.CanRelease)
+{
+    <div id="release-confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="release-modal-title" hidden style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1200; align-items:center; justify-content:center; padding:16px;">
+        <div class="card card-pad" style="max-width:460px; width:100%; box-shadow:0 20px 40px rgba(0,0,0,0.2);">
+            <h3 id="release-modal-title" style="margin-bottom:8px;">Release Observation to Teacher?</h3>
+            <p class="subtle small" style="margin-bottom:12px;">
+                Once released, this observation and its feedback will become visible to the teacher.
+            </p>
+            <div class="callout" style="margin-bottom:14px;">
+                <div><strong>Observation:</strong> <span id="release-modal-obs-title"></span></div>
+                <div style="margin-top:4px;"><strong>Teacher:</strong> <span id="release-modal-teacher-name"></span></div>
+            </div>
+            <form id="release-confirm-form" method="post" action="">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="/observations?tab=@activeTab" />
+                <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="btn-release-cancel" class="btn sm">Cancel</button>
+                    <button type="submit" id="btn-release-confirm" class="btn sm primary">Confirm Release</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var modal = document.getElementById('release-confirm-modal');
+            var form = document.getElementById('release-confirm-form');
+            var titleEl = document.getElementById('release-modal-obs-title');
+            var teacherEl = document.getElementById('release-modal-teacher-name');
+            var cancelBtn = document.getElementById('btn-release-cancel');
+            var confirmBtn = document.getElementById('btn-release-confirm');
+            if (!modal || !form) return;
+
+            function openModal(id, title, teacher) {
+                form.action = '/observations/' + encodeURIComponent(id) + '/release';
+                titleEl.textContent = title || 'Observation';
+                teacherEl.textContent = teacher || 'Teacher';
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Confirm Release';
+                modal.hidden = false;
+                modal.style.display = 'flex';
+                cancelBtn.focus();
+            }
+
+            function closeModal() {
+                modal.hidden = true;
+                modal.style.display = 'none';
+                form.action = '';
+            }
+
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('.js-open-release-modal');
+                if (btn) {
+                    openModal(btn.getAttribute('data-instance-id'), btn.getAttribute('data-title'), btn.getAttribute('data-teacher'));
+                    return;
+                }
+                if (e.target === modal) {
+                    closeModal();
+                }
+            });
+
+            cancelBtn.addEventListener('click', closeModal);
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && !modal.hidden) {
+                    closeModal();
+                }
+            });
+
+            form.addEventListener('submit', function () {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = 'Releasing...';
+            });
+        })();
+    </script>
+}

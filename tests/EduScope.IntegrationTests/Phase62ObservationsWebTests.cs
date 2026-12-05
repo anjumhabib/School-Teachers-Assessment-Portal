@@ -130,7 +130,10 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
                     EvaluatorRemarks = "Strong student engagement.",
                     CriteriaTree = new List<TaskCriterionDto>
                     {
-                        new("CR-1", "Instructional Clarity", null, "Rating1To5", "Direct", 5, 1, true, 1, "4", 4m)
+                        new("GRP-1", "Pedagogical Delivery", null, "Informational", "NoneGroup", 0, 0, false, 1, Children: new List<TaskCriterionDto>
+                        {
+                            new("CR-1", "Instructional Clarity", "GRP-1", "Rating1To5", "Direct", 5, 1, true, 1, "4", 4m, Level: 1)
+                        })
                     }
                 }));
             }
@@ -261,6 +264,9 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
         var detailHtml = WebUtility.HtmlDecode(await detailResp.Content.ReadAsStringAsync());
 
         Assert.Contains("Acknowledge Observation", detailHtml);
+        Assert.Contains("Pedagogical Delivery", detailHtml);
+        Assert.Contains("Instructional Clarity", detailHtml);
+        Assert.DoesNotContain("btn-save-draft", detailHtml);
         Assert.Contains("I confirm that I have read this observation and its feedback.", detailHtml);
         Assert.Contains("My Reflection (Optional)", detailHtml);
         Assert.Contains("You may share your comments or planned improvements. Acknowledging does not mean you agree with every finding.", detailHtml);
@@ -277,6 +283,9 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
         Assert.Contains("Observations & Release", pHtml);
         Assert.Contains("Awaiting Release", pHtml);
         Assert.Contains("Release to Teacher", pHtml);
+        Assert.Contains("Release Observation to Teacher?", pHtml);
+        Assert.Contains("Confirm Release", pHtml);
+        Assert.Contains("id=\"release-confirm-modal\"", pHtml);
 
         var settingsResp = await principalClient.GetAsync("/settings");
         Assert.Equal(HttpStatusCode.OK, settingsResp.StatusCode);

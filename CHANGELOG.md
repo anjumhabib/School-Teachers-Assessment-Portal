@@ -3,7 +3,12 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.2 - TSK-602] - 2026-12-05 (InReview — Awaiting Migration Authorization & Manual Acceptance)
+## [Phase 6.2 - TSK-602] - 2026-12-05 (Hotfix Implemented — Awaiting Product Owner Retest)
+
+### Manual Acceptance Hotfix (View Feedback Partial Resolution & Release Confirmation Modal)
+- **Nested Rubric Partial Resolution (`Views/Tasks/_TaskCriterionItem.cshtml`)**: Updated both recursive `@await Html.PartialAsync("_TaskCriterionItem", ...)` calls (lines 49 and 258) to `"~/Views/Tasks/_TaskCriterionItem.cshtml"`, resolving `InvalidOperationException: The partial view '_TaskCriterionItem' was not found` when rendering `/observations/{id}` outside `TasksController`.
+- **Manual Release Confirmation Modal (`Views/Observations/Index.cshtml`)**: Replaced immediate form submission on **Release to Teacher** with an accessible `#release-confirm-modal` (**Release Observation to Teacher?**) displaying observation title, target teacher, explanation, **Cancel**, and **Confirm Release** (with Escape/backdrop cancel, anti-forgery token, and double-click submit guard).
+- **MT-62-01 Historical Observation Investigation**: Read-only SQL inspection of `EduScopeDb_New` confirmed 13 approved teacher records for `ayesha@greenfield.edu.pk` (10 historical with `IsReleased = 1`, `ReleasedAtUtc = NULL`, `ReleasedByUserId = NULL`; 3 newly approved) and 6 older `Subject Teacher` records with `NULL` `DomainUsers` mapping; `MT-62-01` is awaiting Product Owner retest with the fixed View Feedback page.
 
 ### Observation Release, Teacher Visibility, Acknowledgement & Feedback
 - **Domain & Migration (`DomainEnums.cs`, `TenancyEntities.cs`, `AssessmentEntities.cs`, `EduScopeDbContext.cs`, `20261205085216_Phase62ObservationReleaseAndFeedback`)**:
