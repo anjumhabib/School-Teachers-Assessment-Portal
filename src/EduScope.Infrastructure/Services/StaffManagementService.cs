@@ -304,6 +304,25 @@ public class StaffManagementService : IStaffManagementService
             throw new KeyNotFoundException($"Branch with ID {request.BranchId} not found in this organization.");
 
         var systemRole = ParseRole(request.Role);
+        var normalizedGrade = string.IsNullOrWhiteSpace(request.ScopedGrade) ? null : request.ScopedGrade.Trim();
+        var normalizedSection = string.IsNullOrWhiteSpace(request.ScopedSection) ? null : request.ScopedSection.Trim().ToUpperInvariant();
+        var normalizedSubject = string.IsNullOrWhiteSpace(request.ScopedSubject) ? null : request.ScopedSubject.Trim();
+
+        bool duplicateExists = await _context.UserScopeGrants.IgnoreQueryFilters()
+            .AnyAsync(g => g.UserId == request.UserId
+                        && g.TenantId == tenantId
+                        && g.BranchId == branch.Id
+                        && g.Role == systemRole
+                        && g.ScopedGrade == normalizedGrade
+                        && g.ScopedSection == normalizedSection
+                        && g.ScopedSubject == normalizedSubject
+                        && g.IsActive
+                        && !g.IsDeleted, cancellationToken);
+
+        if (duplicateExists)
+        {
+            throw new InvalidOperationException($"An identical active '{systemRole}' scope grant already exists for this user.");
+        }
 
         var grant = new UserScopeGrant
         {
@@ -312,9 +331,9 @@ public class StaffManagementService : IStaffManagementService
             SchoolId = branch.SchoolId,
             BranchId = branch.Id,
             Role = systemRole,
-            ScopedGrade = string.IsNullOrWhiteSpace(request.ScopedGrade) ? null : request.ScopedGrade.Trim(),
-            ScopedSection = string.IsNullOrWhiteSpace(request.ScopedSection) ? null : request.ScopedSection.Trim().ToUpperInvariant(),
-            ScopedSubject = string.IsNullOrWhiteSpace(request.ScopedSubject) ? null : request.ScopedSubject.Trim(),
+            ScopedGrade = normalizedGrade,
+            ScopedSection = normalizedSection,
+            ScopedSubject = normalizedSubject,
             EffectiveFromUtc = request.EffectiveFromUtc,
             EffectiveToUtc = request.EffectiveToUtc,
             IsActive = true

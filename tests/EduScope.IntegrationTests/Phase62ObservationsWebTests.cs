@@ -112,6 +112,10 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
             if (targetMethod.Name == nameof(IEduScopeApiClient.GetObservationDetailAsync))
             {
                 var id = (Guid)args![0]!;
+                if (id == Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"))
+                {
+                    return Task.FromResult<ApiResponse<ObservationDetailDto>?>(ApiResponse<ObservationDetailDto>.Fail("Observation was not found."));
+                }
                 return Task.FromResult<ApiResponse<ObservationDetailDto>?>(ApiResponse<ObservationDetailDto>.Ok(new ObservationDetailDto
                 {
                     AssessmentInstanceId = id,
@@ -299,5 +303,21 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
         var saHtml = WebUtility.HtmlDecode(await saResp.Content.ReadAsStringAsync());
         Assert.Contains("Awaiting Release", saHtml);
         Assert.DoesNotContain("Release to Teacher", saHtml);
+    }
+
+    [Fact]
+    public async Task NotFoundObservation_ReturnsFriendly404WithLayoutAndZeroDisclosure()
+    {
+        using var client = CreateAuthenticatedClient("Teacher");
+        var missingId = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        var resp = await client.GetAsync($"/observations/{missingId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+        var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
+        Assert.Contains("Observation Not Available", html);
+        Assert.Contains("This observation could not be found, or you do not have permission to view it.", html);
+        Assert.Contains("Back to My Observations", html);
+        Assert.DoesNotContain("Ayesha Malik", html);
+        Assert.DoesNotContain(missingId.ToString(), html);
     }
 }

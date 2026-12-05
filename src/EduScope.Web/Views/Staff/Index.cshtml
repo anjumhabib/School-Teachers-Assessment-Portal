@@ -188,7 +188,8 @@
         <form method="post" action="/staff/scopes" style="border-top:1px solid var(--line); padding-top:14px; margin-top:14px;">
             @Html.AntiForgeryToken()
             <input type="hidden" name="UserId" id="scope-user-id" />
-            <h4 style="margin-top:0; margin-bottom:8px;">+ Grant New Scope</h4>
+            <h4 style="margin-top:0; margin-bottom:4px;">+ Grant New Scope</h4>
+            <p class="subtle small" style="margin-top:0; margin-bottom:10px;">Adds a new scope grant. To change an existing grant's role, revoke it first and create a new one.</p>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
                 <div>
                     <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Branch / Campus *</label>
@@ -204,6 +205,7 @@
                     <select class="select" name="Role" style="width:100%;">
                         <option value="Coordinator" selected>Coordinator</option>
                         <option value="SeniorCoordinator">Senior Coordinator</option>
+                        <option value="HOD">HOD</option>
                         <option value="Teacher">Teacher</option>
                     </select>
                 </div>
@@ -253,11 +255,12 @@
                     container.innerHTML = '<p class="subtle small" style="text-align:center; padding:12px;">No active scope grants assigned yet.</p>';
                     return;
                 }
-                var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Branch</th><th>Grade</th><th>Subject</th><th>Action</th></tr></thead><tbody>';
+                var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Branch</th><th>Role</th><th>Grade</th><th>Subject</th><th>Action</th></tr></thead><tbody>';
                 grants.forEach(function(g) {
+                    var roleLabel = g.role || 'Coordinator';
                     var grade = g.scopedGrade || '<em>All Grades</em>';
                     var subject = g.scopedSubject || '<em>All Subjects</em>';
-                    html += '<tr><td>' + g.branchName + '</td><td>' + grade + '</td><td>' + subject + '</td>' +
+                    html += '<tr><td>' + g.branchName + '</td><td><span class="tag sm blue">' + roleLabel + '</span></td><td>' + grade + '</td><td>' + subject + '</td>' +
                         '<td><form method="post" action="/staff/scopes/delete" style="display:inline;" onsubmit="return confirm(\'Revoke this scope?\')">' +
                         '<input type="hidden" name="__RequestVerificationToken" value="' + document.querySelector('input[name="__RequestVerificationToken"]').value + '" />' +
                         '<input type="hidden" name="grantId" value="' + g.id + '" />' +

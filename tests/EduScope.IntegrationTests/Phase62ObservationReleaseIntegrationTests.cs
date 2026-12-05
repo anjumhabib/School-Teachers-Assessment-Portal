@@ -7,6 +7,7 @@ using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Staff;
+using EduScope.Contracts.Students;
 using EduScope.Contracts.Tasks;
 using EduScope.Contracts.Templates;
 using EduScope.Contracts.Tenancy;
@@ -819,5 +820,150 @@ public class Phase62ObservationReleaseIntegrationTests : IClassFixture<EduScopeA
         {
             await SetSchoolPoliciesAsync(principalToken, "SingleTier", "AutoOnApproval");
         }
+    }
+
+    [Fact]
+    public async Task P62_F01_TwoTierStudentBatch_TwoStudents_IndependentProgression_And_FarahNadiaEligibility()
+    {
+        var principalToken = await GetPrincipalTokenAsync();
+        var seniorToken = await GetSeniorCoordinatorTokenAsync();
+        var coordToken = await GetCoordinatorTokenAsync();
+        var teacherToken = await GetTeacherTokenAsync();
+
+        await SetSchoolPoliciesAsync(principalToken, "TwoTier", "AutoOnApproval");
+        try
+        {
+            var (studentTemplateId, criterionId) = await CreatePublishedTemplateAsync(principalToken, AssessmentTargetType.Student);
+            var staff = await SendGetAsync<List<StaffDto>>("/api/v1/staff", principalToken);
+            var coord = staff.First(s => s.Email == "sana@greenfield.edu.pk");
+            var branches = await SendGetAsync<List<BranchDto>>("/api/v1/branches", principalToken);
+            var branch = branches.First();
+            var grades = await SendGetAsync<List<GradeClassDto>>($"/api/v1/academic/grades?branchId={branch.Id}", principalToken);
+            var grade = grades.First();
+            var sections = await SendGetAsync<List<ClassSectionDto>>($"/api/v1/academic/sections?gradeClassId={grade.Id}", principalToken);
+            var section = sections.First();
+            var sessions = await SendGetAsync<List<AcademicSessionDto>>("/api/v1/academic/sessions", principalToken);
+            var currentSession = sessions.First(s => s.IsCurrent);
+            var stuTag = Guid.NewGuid().ToString("N")[..4].ToUpper();
+            foreach (var (roll, name) in new[] { ($"P62-A-{stuTag}", "Batch Student One"), ($"P62-B-{stuTag}", "Batch Student Two") })
+            {
+                (await SendPostAsync("/api/v1/students", principalToken, new CreateStudentRequest
+                {
+                    RollNumber = roll,
+                    FullName = name,
+                    AcademicSessionId = currentSession.Id,
+                    ClassSectionId = section.Id
+                })).EnsureSuccessStatusCode();
+            }
+
+            var createPlanResp = await SendPostAsync("/api/v1/assessment-assignments", principalToken, new CreateAssignmentPlanRequest
+            {
+                Title = $"P62F01 Batch {Guid.NewGuid():N}"[..30],
+                TemplateId = studentTemplateId,
+                BranchId = branch.Id,
+                AssigneeUserId = coord.UserId,
+                TargetType = "Student",
+                GradeClassId = grade.Id,
+                ClassSectionId = section.Id,
+                ExecutionMode = "PerStudent",
+                Frequency = "OneTime",
+                StartDate = SchoolDateTimeHelper.GetLocalToday(branch.TimeZoneId),
+                DueDaysOffset = 2,
+                GenerateImmediateOccurrence = true
+            });
+            createPlanResp.EnsureSuccessStatusCode();
+            var plan = (await createPlanResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+
+            var tasks = await SendGetAsync<List<TaskDto>>("/api/v1/tasks/my", coordToken);
+            var task = tasks.First(t => t.AssignmentPlanId == plan.Id);
+            var detail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{task.Id}/details", coordToken);
+            Assert.True(detail.AssessmentInstances.Count >= 2, "Expected at least 2 students in batch");
+
+            var s1 = detail.AssessmentInstances[0].Id;
+            var s2 = detail.AssessmentInstances[1].Id;
+
+            foreach (var sid in new[] { s1, s2 })
+            {
+                (await SendPostAsync($"/api/v1/assessments/{sid}/submit", coordToken, new SubmitAssessmentRequest
+                {
+                    EvaluatorRemarks = "Student batch submission",
+                    Responses = new List<SaveResponseInput>
+                    {
+                        new() { CriterionId = criterionId, NumericScore = 4, Remarks = "Good" }
+                    }
+                })).EnsureSuccessStatusCode();
+            }
+
+            // Tier 1: Farah eligible on /reviews and /tasks/{id}; Nadia ineligible
+            var farahReviews = await SendGetAsync<List<PendingReviewDto>>("/api/v1/assessment-reviews/pending", seniorToken);
+            Assert.Contains(farahReviews, r => r.AssessmentInstanceId == s1);
+            Assert.Contains(farahReviews, r => r.AssessmentInstanceId == s2);
+
+            var farahTaskDetail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{task.Id}/details", seniorToken);
+            Assert.True(farahTaskDetail.AssessmentInstances.First(i => i.Id == s1).CanApprove);
+            Assert.True(farahTaskDetail.AssessmentInstances.First(i => i.Id == s2).CanApprove);
+
+            var nadiaReviewsTier1 = await SendGetAsync<List<PendingReviewDto>>("/api/v1/assessment-reviews/pending", principalToken);
+            Assert.DoesNotContain(nadiaReviewsTier1, r => r.AssessmentInstanceId == s1);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/assessment-reviews/{s1}/approve", principalToken, new ApproveAssessmentRequest())).StatusCode);
+
+            // Farah approves Tier 1 for s1 ONLY -> s1 moves to Tier 2 (Farah read-only, Nadia eligible), s2 stays Tier 1
+            (await SendPostAsync($"/api/v1/assessment-reviews/{s1}/approve", seniorToken, new ApproveAssessmentRequest { Remarks = "Tier 1 s1" })).EnsureSuccessStatusCode();
+
+            var farahAfterS1 = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{task.Id}/details", seniorToken);
+            Assert.False(farahAfterS1.AssessmentInstances.First(i => i.Id == s1).CanApprove);
+            Assert.True(farahAfterS1.AssessmentInstances.First(i => i.Id == s2).CanApprove);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/assessment-reviews/{s1}/approve", seniorToken, new ApproveAssessmentRequest())).StatusCode);
+
+            // Nadia approves Tier 2 for s1; Farah approves Tier 1 for s2 -> Nadia approves Tier 2 for s2
+            (await SendPostAsync($"/api/v1/assessment-reviews/{s1}/approve", principalToken, new ApproveAssessmentRequest { Remarks = "Tier 2 s1" })).EnsureSuccessStatusCode();
+            (await SendPostAsync($"/api/v1/assessment-reviews/{s2}/approve", seniorToken, new ApproveAssessmentRequest { Remarks = "Tier 1 s2" })).EnsureSuccessStatusCode();
+            (await SendPostAsync($"/api/v1/assessment-reviews/{s2}/approve", principalToken, new ApproveAssessmentRequest { Remarks = "Tier 2 s2" })).EnsureSuccessStatusCode();
+
+            // Excluded from Teacher Observations
+            var teacherObs = await SendGetAsync<List<ObservationSummaryDto>>("/api/v1/observations", teacherToken);
+            Assert.DoesNotContain(teacherObs, o => o.AssessmentInstanceId == s1 || o.AssessmentInstanceId == s2);
+        }
+        finally
+        {
+            await SetSchoolPoliciesAsync(principalToken, "SingleTier", "AutoOnApproval");
+        }
+    }
+
+    [Fact]
+    public async Task P62_F03_StaffScopeGrant_AddsTeacherGrantWithoutModifyingExisting_And_RejectsDuplicate()
+    {
+        var principalToken = await GetPrincipalTokenAsync();
+        var staff = await SendGetAsync<List<StaffDto>>("/api/v1/staff", principalToken);
+        var kamran = staff.First(s => s.Email == "kamran@greenfield.edu.pk");
+        var branches = await SendGetAsync<List<BranchDto>>("/api/v1/branches", principalToken);
+        var branch = branches.First();
+
+        var beforeGrants = await SendGetAsync<List<UserScopeGrantDto>>($"/api/v1/staff/{kamran.UserId}/scopes", principalToken);
+
+        var addResp = await SendPostAsync($"/api/v1/staff/{kamran.UserId}/scopes", principalToken, new CreateScopeGrantRequest
+        {
+            UserId = kamran.UserId,
+            BranchId = branch.Id,
+            Role = "Teacher"
+        });
+        addResp.EnsureSuccessStatusCode();
+
+        var afterGrants = await SendGetAsync<List<UserScopeGrantDto>>($"/api/v1/staff/{kamran.UserId}/scopes", principalToken);
+        Assert.Equal(beforeGrants.Count + 1, afterGrants.Count);
+        Assert.Contains(afterGrants, g => g.Role == "Teacher" && g.BranchId == branch.Id);
+        foreach (var prev in beforeGrants)
+        {
+            Assert.Contains(afterGrants, g => g.Id == prev.Id && g.Role == prev.Role);
+        }
+
+        // Duplicate identical grant is rejected clearly
+        var dupResp = await SendPostAsync($"/api/v1/staff/{kamran.UserId}/scopes", principalToken, new CreateScopeGrantRequest
+        {
+            UserId = kamran.UserId,
+            BranchId = branch.Id,
+            Role = "Teacher"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, dupResp.StatusCode);
     }
 }

@@ -105,7 +105,9 @@ public class ObservationsController : Controller
         var response = await _apiClient.GetObservationDetailAsync(id, ct);
         if (response == null || !response.Success || response.Data == null)
         {
-            return NotFound();
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            ViewBag.Title = "Observation Not Available — EduScope";
+            return View("NotFound");
         }
 
         ViewBag.Title = $"{response.Data.Title} — Observation Feedback";

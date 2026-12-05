@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Phase 6.2 - TSK-602] - 2026-12-05 (Hotfix Implemented — Awaiting Product Owner Retest)
 
+### P62-F01 / P62-F02 / P62-F03 Remediation
+- **Friendly 404 (`ObservationsController.cs`, `Views/Observations/NotFound.cshtml`)**: Replaced generic browser 404 on `/observations/{id}` with the EduScope layout **Observation Not Available** view (`HTTP 404`, `"This observation could not be found, or you do not have permission to view it."`, **Back to My Observations** link, zero info disclosure).
+- **Staff Scope Grants UI & Validation (`Views/Staff/Index.cshtml`, `StaffManagementService.cs`)**: Added the missing **Role** column to the Active Scope Rules table, added `HOD` to `Role in Scope`, added revoke-and-recreate guidance under **+ Grant New Scope**, and added duplicate active scope grant validation (`InvalidOperationException` / `400 BadRequest`).
+- **P62-F01 Investigation & Regression Test (`Phase62ObservationReleaseIntegrationTests.cs`)**: Verified `EduScopeDb_New` student batch instances (`Hamza Ali`, `Adan Saeed`) genuinely passed Tier 1 (`Farah Iqbal`) and Tier 2 (`Nadia Siddiqui`); added `P62_F01_TwoTierStudentBatch_TwoStudents_IndependentProgression_And_FarahNadiaEligibility` and `P62_F03_StaffScopeGrant_AddsTeacherGrantWithoutModifyingExisting_And_RejectsDuplicate`.
+
 ### Manual Acceptance Hotfix (View Feedback Partial Resolution & Release Confirmation Modal)
 - **Nested Rubric Partial Resolution (`Views/Tasks/_TaskCriterionItem.cshtml`)**: Updated both recursive `@await Html.PartialAsync("_TaskCriterionItem", ...)` calls (lines 49 and 258) to `"~/Views/Tasks/_TaskCriterionItem.cshtml"`, resolving `InvalidOperationException: The partial view '_TaskCriterionItem' was not found` when rendering `/observations/{id}` outside `TasksController`.
 - **Manual Release Confirmation Modal (`Views/Observations/Index.cshtml`)**: Replaced immediate form submission on **Release to Teacher** with an accessible `#release-confirm-modal` (**Release Observation to Teacher?**) displaying observation title, target teacher, explanation, **Cancel**, and **Confirm Release** (with Escape/backdrop cancel, anti-forgery token, and double-click submit guard).
