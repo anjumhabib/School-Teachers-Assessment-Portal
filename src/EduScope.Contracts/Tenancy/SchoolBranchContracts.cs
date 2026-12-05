@@ -8,7 +8,12 @@ public record SchoolDto(
     string? LogoUrl,
     bool IsActive,
     int BranchCount,
-    IReadOnlyList<BranchDto> Branches
+    IReadOnlyList<BranchDto> Branches,
+    string ApprovalMode = "SingleTier"
+);
+
+public record UpdateSchoolApprovalPolicyRequest(
+    string ApprovalMode
 );
 
 public record CreateSchoolRequest(

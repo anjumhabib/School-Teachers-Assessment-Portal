@@ -48,6 +48,15 @@
         ?? Model.AssessmentInstances.FirstOrDefault();
     var primaryInstanceId = primaryInstance?.Id ?? Guid.Empty;
     var primaryStatus = primaryInstance?.Status ?? task.Status;
+    var primaryTiers = primaryInstance?.RequiredApprovalTiers ?? 1;
+    var primaryTier = primaryInstance?.CurrentApprovalTier ?? 1;
+    var primaryStatusLabel = !string.IsNullOrWhiteSpace(primaryInstance?.ApprovalStatusLabel)
+        ? primaryInstance!.ApprovalStatusLabel
+        : (primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "Submitted — Awaiting Review" : primaryStatus);
+    var primaryCanApprove = primaryInstance?.CanApprove ?? false;
+    var primaryCanReturn = primaryInstance?.CanReturn ?? false;
+    var canActOnPrimaryTier = primaryCanApprove || primaryCanReturn;
+    var primaryApproveBtnLabel = primaryTiers == 2 && primaryTier == 1 ? "✓ Approve Tier 1 →" : "✓ Approve Assessment";
     var isBatchStudentMode = task.ExecutionMode == "PerStudent" ||
                              task.ExecutionMode == "Batch" ||
                              task.TargetType == "Student" ||
@@ -100,12 +109,12 @@
             <a href="/tasks" class="btn">← Back to My Tasks</a>
             @if (isSupervisor)
             {
-                <div id="supervisor-actions-bar" style="display:@(primaryStatus == "Submitted" || primaryStatus == "UnderReview" ? "inline-flex" : "none"); gap:8px; flex-wrap:wrap;">
-                    <button type="button" id="btn-supervisor-return" class="btn" style="border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
+                <div id="supervisor-actions-bar" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "inline-flex" : "none"); gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="btn-supervisor-return" class="btn" style="display:@(primaryCanReturn ? "inline-flex" : "none"); border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
                         ⚑ Return for Revision
                     </button>
-                    <button type="button" id="btn-supervisor-approve" class="btn primary" style="background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
-                        ✓ Approve Assessment
+                    <button type="button" id="btn-supervisor-approve" class="btn primary" style="display:@(primaryCanApprove ? "inline-flex" : "none"); background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
+                        @primaryApproveBtnLabel
                     </button>
                 </div>
             }
@@ -164,19 +173,24 @@
     <div id="action-alert" style="display:none; margin-bottom:16px;"></div>
 
     <!-- Supervisor Review Action Callout Banner -->
-    <div id="callout-supervisor-review" class="callout" style="display:@(isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+    <div id="callout-supervisor-review" class="callout" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
         <div>
-            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Ready for Supervisory Review &amp; Approval</div>
+            <div id="callout-supervisor-review-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
             <div>Evaluation for <strong id="callout-student-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong> has been submitted by <strong>@task.AssigneeName</strong> and is ready for your quality review.</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn sm" style="border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
+            <button type="button" id="btn-callout-return" class="btn sm" style="display:@(primaryCanReturn ? "inline-flex" : "none"); border-color:var(--red); color:var(--red);" onclick="openSupervisorReturnModal()">
                 ⚑ Return for Revision
             </button>
-            <button type="button" class="btn sm primary" style="background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
-                ✓ Approve Evaluation
+            <button type="button" id="btn-callout-approve" class="btn sm primary" style="display:@(primaryCanApprove ? "inline-flex" : "none"); background:var(--green); border-color:var(--green);" onclick="openSupervisorApproveModal()">
+                @primaryApproveBtnLabel
             </button>
         </div>
+    </div>
+
+    <div id="callout-supervisor-readonly-tier" class="callout" style="display:@(isSupervisor && !canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
+        <div id="callout-readonly-tier-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">👁 @primaryStatusLabel (Read-Only Supervisory View)</div>
+        <div id="callout-readonly-tier-reason">@(primaryInstance?.CannotReviewReason ?? "This submission is currently assigned to another approval tier or cannot be reviewed by the submitting evaluator.")</div>
     </div>
 
     <!-- Supervisor Monitoring Mode Callout (when draft/in-progress) -->
@@ -186,22 +200,36 @@
     </div>
 
     <!-- Returned for Revision Callout -->
+    @{
+        var initialReturnTitle = !string.IsNullOrWhiteSpace(primaryInstance?.ReturnedByName)
+            ? $"⚑ Returned for Correction by {primaryInstance!.ReturnedByName}{(!string.IsNullOrWhiteSpace(primaryInstance.ReturnedByRole) ? $" ({primaryInstance.ReturnedByRole})" : "")}"
+            : "⚑ Returned for Correction";
+    }
     <div id="callout-returned" class="callout" style="display:@(primaryStatus == "Returned" ? "block" : "none"); background:#fff4f4; border-left:4px solid var(--red); color:#bf4351; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⚑ Returned for Correction by Principal</div>
+        <div id="callout-return-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">@initialReturnTitle</div>
         <div>Return Reason: <strong id="callout-return-reason">@(primaryInstance?.ReturnReason ?? task.ReturnReason ?? task.Remarks ?? "Please review and revise the assessment before resubmitting.")</strong></div>
     </div>
 
     <!-- Evaluator Submitted Waiting Callout -->
     <div id="callout-submitted" class="callout" style="display:@(!isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ Submitted — Awaiting Review</div>
-        <div>This assessment has been submitted and is awaiting Principal review and approval.</div>
+        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
+        <div>This assessment has been submitted and is awaiting supervisory review.</div>
     </div>
 
     <!-- Approved Finalized Callout -->
     <div id="callout-approved" class="callout" style="display:@(primaryStatus == "Approved" ? "block" : "none"); background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:20px;">
         <div style="font-weight:700; font-size:15px; margin-bottom:4px;">✓ Approved &amp; Finalized</div>
-        <div>This evaluation has been approved by the Principal. Scores are locked and included in reports.</div>
+        <div>This evaluation has been approved and finalized. Scores are locked and included in reports.</div>
     </div>
+
+    <!-- Collapsible Full-Page Review & Approval History -->
+    <details id="fullpage-approval-history-card" class="card card-pad" style="margin-bottom:20px;">
+        <summary style="cursor:pointer; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+            <span>📜 Review &amp; Approval History (<span id="fullpage-history-count">@(primaryInstance?.ApprovalHistory?.Count ?? 0)</span>)</span>
+            <span class="small subtle">Click to expand / collapse</span>
+        </summary>
+        <div id="fullpage-approval-history-list" style="margin-top:12px;"></div>
+    </details>
 
     @if (isBatchStudentMode)
     {
@@ -533,6 +561,31 @@
                 id: '@inst.Id',
                 targetName: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.TargetDisplayName))',
                 status: '@inst.Status',
+                requiredApprovalTiers: @inst.RequiredApprovalTiers,
+                currentApprovalTier: @inst.CurrentApprovalTier,
+                approvalStatusLabel: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.ApprovalStatusLabel ?? ""))',
+                canApprove: @(inst.CanApprove ? "true" : "false"),
+                canReturn: @(inst.CanReturn ? "true" : "false"),
+                cannotReviewReason: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.CannotReviewReason ?? ""))',
+                returnedByName: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.ReturnedByName ?? ""))',
+                returnedByRole: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.ReturnedByRole ?? ""))',
+                approvalHistory: [
+                    @if (inst.ApprovalHistory != null)
+                    {
+                        foreach (var h in inst.ApprovalHistory)
+                        {
+                            var localDt = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(h.DecidedAtUtc, DateTimeKind.Utc), EduScope.Application.Common.Helpers.SchoolDateTimeHelper.ResolveTimeZone());
+                            <text>{
+                                approvalTier: @h.ApprovalTier,
+                                reviewerName: '@Html.Raw(JavaScriptEncoder.Default.Encode(h.ReviewerName))',
+                                reviewerRole: '@Html.Raw(JavaScriptEncoder.Default.Encode(h.ReviewerRole))',
+                                decision: '@h.Decision',
+                                remarks: '@Html.Raw(JavaScriptEncoder.Default.Encode(h.Remarks ?? ""))',
+                                decidedAtLocal: '@localDt.ToString("MMM dd, yyyy hh:mm tt")'
+                            },</text>
+                        }
+                    }
+                ],
                 score: @(inst.NormalizedPercentage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"),
                 remarks: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.EvaluatorRemarks ?? ""))',
                 returnReason: '@Html.Raw(JavaScriptEncoder.Default.Encode(inst.ReturnReason ?? ""))',
@@ -593,12 +646,29 @@
         }
     }
 
+    function findResponseByCriterion(responses, c) {
+        if (!responses || !responses.length) return null;
+        if (c && c.id) {
+            var cid = c.id.toLowerCase();
+            var byId = responses.find(function(r) { return r.criterionId && r.criterionId.toLowerCase() === cid; });
+            if (byId) return byId;
+        }
+        if (c && c.code) {
+            var ccode = c.code.toLowerCase();
+            return responses.find(function(r) {
+                return (!r.criterionId || !c.id) && r.criterionCode && r.criterionCode.toLowerCase() === ccode;
+            }) || null;
+        }
+        return null;
+    }
+
     function openSupervisorApproveModal() {
+        var curInst = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
+        if (!curInst || !curInst.canApprove) return;
         var modal = document.getElementById('modal-supervisor-approve');
         var form = document.getElementById('form-supervisor-approve');
         if (form) form.action = '/tasks/' + encodeURIComponent(taskId) + '/assessments/' + encodeURIComponent(activeInstanceId) + '/approve';
         var tText = document.getElementById('modal-approve-target-text');
-        var curInst = instances.find(function(i) { return i.id === activeInstanceId; });
         if (tText && curInst) tText.innerHTML = 'Target: <strong>' + curInst.targetName + '</strong>';
         if (modal) modal.style.display = 'flex';
     }
@@ -609,11 +679,12 @@
     }
 
     function openSupervisorReturnModal() {
+        var curInst = instances.find(function(i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); });
+        if (!curInst || !curInst.canReturn) return;
         var modal = document.getElementById('modal-supervisor-return');
         var form = document.getElementById('form-supervisor-return');
         if (form) form.action = '/tasks/' + encodeURIComponent(taskId) + '/assessments/' + encodeURIComponent(activeInstanceId) + '/return';
         var tText = document.getElementById('modal-return-target-text');
-        var curInst = instances.find(function(i) { return i.id === activeInstanceId; });
         if (tText && curInst) tText.innerHTML = 'Target: <strong>' + curInst.targetName + '</strong>';
         var inp = document.getElementById('supervisor-return-reason-input');
         if (inp) inp.value = '';
@@ -645,9 +716,10 @@
         }
     }
 
-    function updateUIForStudentState(status, studentName, returnReason) {
+    function updateUIForStudentState(status, studentName, returnReason, inst) {
         var supBar = document.getElementById('supervisor-actions-bar');
         var supCallout = document.getElementById('callout-supervisor-review');
+        var roTierCallout = document.getElementById('callout-supervisor-readonly-tier');
         var monCallout = document.getElementById('callout-monitoring');
         var retCallout = document.getElementById('callout-returned');
         var subCallout = document.getElementById('callout-submitted');
@@ -680,6 +752,45 @@
         }
 
         var isStudentEditable = isEvaluator && isEditableStatus(status);
+        var canApproveInst = !!(inst && inst.canApprove);
+        var canReturnInst = !!(inst && inst.canReturn);
+        var canActSup = isPendingReview && (canApproveInst || canReturnInst);
+        var approveBtnLabel = (inst && inst.requiredApprovalTiers === 2 && inst.currentApprovalTier === 1)
+            ? '✓ Approve Tier 1 →'
+            : '✓ Approve Assessment';
+
+        var btnSupApp = document.getElementById('btn-supervisor-approve');
+        var btnSupRet = document.getElementById('btn-supervisor-return');
+        var btnCallApp = document.getElementById('btn-callout-approve');
+        var btnCallRet = document.getElementById('btn-callout-return');
+        if (btnSupApp) { btnSupApp.textContent = approveBtnLabel; btnSupApp.style.display = canApproveInst ? 'inline-flex' : 'none'; }
+        if (btnSupRet) { btnSupRet.style.display = canReturnInst ? 'inline-flex' : 'none'; }
+        if (btnCallApp) { btnCallApp.textContent = approveBtnLabel; btnCallApp.style.display = canApproveInst ? 'inline-flex' : 'none'; }
+        if (btnCallRet) { btnCallRet.style.display = canReturnInst ? 'inline-flex' : 'none'; }
+
+        var supReviewTitle = document.getElementById('callout-supervisor-review-title');
+        if (supReviewTitle && inst && inst.approvalStatusLabel) {
+            supReviewTitle.textContent = '⏳ ' + inst.approvalStatusLabel;
+        }
+        var roTitle = document.getElementById('callout-readonly-tier-title');
+        if (roTitle && inst && inst.approvalStatusLabel) {
+            roTitle.textContent = '👁 ' + inst.approvalStatusLabel + ' (Read-Only Supervisory View)';
+        }
+        var roReason = document.getElementById('callout-readonly-tier-reason');
+        if (roReason && inst) {
+            roReason.textContent = inst.cannotReviewReason || 'This submission is currently assigned to another approval tier or cannot be reviewed by the submitting evaluator.';
+        }
+
+        var retTitleEl = document.getElementById('callout-return-title');
+        if (retTitleEl) {
+            if (inst && inst.returnedByName && inst.returnedByName.trim().length > 0) {
+                var rolePart = inst.returnedByRole && inst.returnedByRole.trim().length > 0 ? ' (' + inst.returnedByRole + ')' : '';
+                retTitleEl.textContent = '⚑ Returned for Correction by ' + inst.returnedByName + rolePart;
+            } else {
+                retTitleEl.textContent = '⚑ Returned for Correction';
+            }
+        }
+        renderFullPageApprovalHistory(inst);
 
         if (isStudentEditable) {
             if (stickyBar) stickyBar.style.display = 'flex';
@@ -687,6 +798,7 @@
             if (btnSub) btnSub.style.display = 'inline-flex';
             if (supBar) supBar.style.display = 'none';
             if (supCallout) supCallout.style.display = 'none';
+            if (roTierCallout) roTierCallout.style.display = 'none';
             if (subCallout) subCallout.style.display = 'none';
             if (appCallout) appCallout.style.display = 'none';
             if (monCallout) monCallout.style.display = 'none';
@@ -699,8 +811,9 @@
             if (btnSub) btnSub.style.display = 'none';
 
             if (isSupervisor) {
-                if (supBar) supBar.style.display = isPendingReview ? 'inline-flex' : 'none';
-                if (supCallout) supCallout.style.display = isPendingReview ? 'flex' : 'none';
+                if (supBar) supBar.style.display = canActSup ? 'inline-flex' : 'none';
+                if (supCallout) supCallout.style.display = canActSup ? 'flex' : 'none';
+                if (roTierCallout) roTierCallout.style.display = (isPendingReview && !canActSup) ? 'block' : 'none';
                 if (appCallout) appCallout.style.display = isApproved ? 'block' : 'none';
                 if (retCallout) retCallout.style.display = isReturned ? 'block' : 'none';
                 if (monCallout) monCallout.style.display = isDraft ? 'block' : 'none';
@@ -708,6 +821,7 @@
             } else {
                 if (supBar) supBar.style.display = 'none';
                 if (supCallout) supCallout.style.display = 'none';
+                if (roTierCallout) roTierCallout.style.display = 'none';
                 if (subCallout) subCallout.style.display = isPendingReview ? 'block' : 'none';
                 if (appCallout) appCallout.style.display = isApproved ? 'block' : 'none';
                 if (retCallout) retCallout.style.display = isReturned ? 'block' : 'none';
@@ -716,6 +830,44 @@
 
             setFormEditable(false);
         }
+    }
+
+    function renderFullPageApprovalHistory(inst) {
+        var listEl = document.getElementById('fullpage-approval-history-list');
+        var countEl = document.getElementById('fullpage-history-count');
+        if (!listEl) return;
+        var hist = (inst && inst.approvalHistory) ? inst.approvalHistory : [];
+        if (countEl) countEl.textContent = hist.length;
+
+        if (hist.length === 0) {
+            listEl.innerHTML = '<div class="small subtle">No supervisory review or approval decisions recorded yet for this assessment.</div>';
+            return;
+        }
+
+        var totalTiers = (inst && inst.requiredApprovalTiers) ? inst.requiredApprovalTiers : 1;
+        listEl.innerHTML = hist.map(function (h) {
+            var badgeCls = h.decision === 'Approved' ? 'green' : 'red';
+            var tierLabel = totalTiers === 2 ? ('Tier ' + (h.approvalTier || 1)) : 'Single-Tier';
+            var rolePart = h.reviewerRole ? ' (' + escapeHtmlStr(h.reviewerRole) + ')' : '';
+            var remHtml = h.remarks && h.remarks.trim().length > 0
+                ? '<div class="small" style="margin-top:4px;">' + escapeHtmlStr(h.remarks) + '</div>'
+                : '';
+            return '<div style="padding:8px 0; border-bottom:1px solid #e5e7eb;">' +
+                '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">' +
+                '<span><span class="tag sm ' + badgeCls + '">' + escapeHtmlStr(h.decision) + '</span> <strong>' + escapeHtmlStr(tierLabel) + '</strong> · ' + escapeHtmlStr(h.reviewerName || 'Reviewer') + rolePart + '</span>' +
+                '<span class="small subtle">' + escapeHtmlStr(h.decidedAtLocal || '') + '</span>' +
+                '</div>' + remHtml + '</div>';
+        }).join('');
+    }
+
+    function escapeHtmlStr(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function showAlert(msg, isError) {
@@ -886,10 +1038,7 @@
             var naReason = isNa ? (document.getElementById('na-reason-' + id)?.value?.trim() || '') : null;
             var remInp = document.getElementById('remarks_' + id);
             var remarks = remInp ? remInp.value.trim() : null;
-            var existingResp = inst ? inst.responses.find(function(er) {
-                return (c.id && er.criterionId && er.criterionId.toLowerCase() === c.id.toLowerCase()) ||
-                       (c.code && er.criterionCode && er.criterionCode.toLowerCase() === c.code.toLowerCase());
-            }) : null;
+            var existingResp = inst ? findResponseByCriterion(inst.responses, c) : null;
 
             var val = inp ? (inp.value !== undefined ? inp.value.trim() : '') : '';
             var num = null;
@@ -1049,10 +1198,7 @@
         if (!inst) return;
         inst.remarks = payload.remarks;
         payload.responses.forEach(function(r) {
-            var existing = inst.responses.find(function(er) {
-                return (r.criterionId && er.criterionId && er.criterionId.toLowerCase() === r.criterionId.toLowerCase()) ||
-                       (r.criterionCode && er.criterionCode && er.criterionCode.toLowerCase() === r.criterionCode.toLowerCase());
-            });
+            var existing = findResponseByCriterion(inst.responses, { id: r.criterionId, code: r.criterionCode });
             if (existing) {
                 existing.numericScore = r.numericScore;
                 existing.stringValue = r.stringValue;
@@ -1153,7 +1299,7 @@
             return;
         }
 
-        if (!confirm('Submit this assessment for Principal review? Once submitted, editing is locked unless returned for correction.')) return;
+        if (!confirm('Submit this assessment for supervisory review? Once submitted, editing is locked unless returned for correction.')) return;
 
         isSubmitting = true;
         setActionButtonsBusy(true, 'submit');
@@ -1241,10 +1387,7 @@
             criteriaMeta.filter(function(c) { return !c.isHeading; }).forEach(function(c) {
                 clearCriterionError(c.id);
 
-                var r = targetInstResolved.responses.find(function(resp) {
-                    return (c.id && resp.criterionId && resp.criterionId.toLowerCase() === c.id.toLowerCase()) ||
-                           (c.code && resp.criterionCode && resp.criterionCode.toLowerCase() === c.code.toLowerCase());
-                });
+                var r = findResponseByCriterion(targetInstResolved.responses, c);
 
                 var val = r ? (r.stringValue !== null && r.stringValue !== undefined && r.stringValue !== '' ? r.stringValue : (r.numericScore !== null && r.numericScore !== undefined ? r.numericScore.toString() : '')) : '';
                 var inp = document.getElementById('input_' + c.id);
@@ -1303,7 +1446,7 @@
         }
 
         var targetReturnReason = targetInstResolved ? targetInstResolved.returnReason : '';
-        updateUIForStudentState(resolvedStatus, studentName, targetReturnReason);
+        updateUIForStudentState(resolvedStatus, studentName, targetReturnReason, targetInstResolved);
     }
 
     async function saveAllStudentDrafts() {

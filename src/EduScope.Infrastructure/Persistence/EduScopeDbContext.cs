@@ -11,6 +11,7 @@ using EduScope.Domain.Entities.Subscriptions;
 using EduScope.Domain.Entities.Tasks;
 using EduScope.Domain.Entities.Templates;
 using EduScope.Domain.Entities.Tenancy;
+using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,7 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
     // Assessments
     public DbSet<AssessmentInstance> AssessmentInstances => Set<AssessmentInstance>();
     public DbSet<AssessmentResponse> AssessmentResponses => Set<AssessmentResponse>();
+    public DbSet<AssessmentApprovalHistory> AssessmentApprovalHistories => Set<AssessmentApprovalHistory>();
 
     // Quality & Forms
     public DbSet<TeacherForm> TeacherForms => Set<TeacherForm>();
@@ -102,6 +104,7 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.HasIndex(s => new { s.TenantId, s.Code }).IsUnique();
             b.Property(s => s.Name).HasMaxLength(200).IsRequired();
             b.Property(s => s.Code).HasMaxLength(50).IsRequired();
+            b.Property(s => s.ApprovalMode).HasDefaultValue(ApprovalMode.SingleTier);
             b.HasOne(s => s.Tenant)
                 .WithMany(t => t.Schools)
                 .HasForeignKey(s => s.TenantId)
@@ -175,6 +178,20 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.Property(p => p.RawScoreEarned).HasPrecision(9, 2);
             b.Property(p => p.MaxScorePossible).HasPrecision(9, 2);
             b.Property(p => p.NormalizedPercentage).HasPrecision(5, 2);
+            b.Property(p => p.ApprovalPolicySnapshot).HasDefaultValue(ApprovalMode.SingleTier);
+            b.Property(p => p.RequiredApprovalTiers).HasDefaultValue(1);
+            b.Property(p => p.CurrentApprovalTier).HasDefaultValue(1);
+        });
+
+        modelBuilder.Entity<AssessmentApprovalHistory>(b =>
+        {
+            b.HasIndex(h => new { h.AssessmentInstanceId, h.DecidedAtUtc });
+            b.Property(h => h.ReviewerName).HasMaxLength(200);
+            b.Property(h => h.ReviewerRole).HasMaxLength(100);
+            b.HasOne(h => h.AssessmentInstance)
+                .WithMany(a => a.ApprovalHistory)
+                .HasForeignKey(h => h.AssessmentInstanceId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AssessmentResponse>(b =>

@@ -504,6 +504,62 @@ namespace EduScope.Infrastructure.Migrations
                     b.ToTable("TeacherSubjectMappings");
                 });
 
+            modelBuilder.Entity("EduScope.Domain.Entities.Assessments.AssessmentApprovalHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ApprovalTier")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("AssessmentInstanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("DecidedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Decision")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NextStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NextTier")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PreviousStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PreviousTier")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReviewerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ReviewerRole")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("ReviewerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssessmentInstanceId", "DecidedAtUtc");
+
+                    b.ToTable("AssessmentApprovalHistories");
+                });
+
             modelBuilder.Entity("EduScope.Domain.Entities.Assessments.AssessmentInstance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -512,6 +568,11 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.Property<Guid?>("AcademicSessionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ApprovalPolicySnapshot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<DateTime?>("ApprovedAtUtc")
                         .HasColumnType("datetime2");
@@ -530,6 +591,11 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CurrentApprovalTier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("datetime2");
@@ -563,6 +629,11 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<decimal?>("RawScoreEarned")
                         .HasPrecision(9, 2)
                         .HasColumnType("decimal(9,2)");
+
+                    b.Property<int>("RequiredApprovalTiers")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("ReturnReason")
                         .HasColumnType("nvarchar(max)");
@@ -2193,6 +2264,11 @@ namespace EduScope.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("ApprovalMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -2596,6 +2672,17 @@ namespace EduScope.Infrastructure.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("EduScope.Domain.Entities.Assessments.AssessmentApprovalHistory", b =>
+                {
+                    b.HasOne("EduScope.Domain.Entities.Assessments.AssessmentInstance", "AssessmentInstance")
+                        .WithMany("ApprovalHistory")
+                        .HasForeignKey("AssessmentInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AssessmentInstance");
+                });
+
             modelBuilder.Entity("EduScope.Domain.Entities.Assessments.AssessmentInstance", b =>
                 {
                     b.HasOne("EduScope.Domain.Entities.Tasks.TaskOccurrence", "TaskOccurrence")
@@ -2944,6 +3031,8 @@ namespace EduScope.Infrastructure.Migrations
 
             modelBuilder.Entity("EduScope.Domain.Entities.Assessments.AssessmentInstance", b =>
                 {
+                    b.Navigation("ApprovalHistory");
+
                     b.Navigation("Responses");
                 });
 

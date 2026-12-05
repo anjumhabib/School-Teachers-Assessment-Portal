@@ -241,7 +241,7 @@ public class Phase552SimplifiedAssignmentIntegrationTests : IClassFixture<EduSco
             TemplateId = Guid.NewGuid(),
             AssigneeUserId = Guid.NewGuid(),
             Frequency = "OneTime",
-            StartDate = DateTime.UtcNow.Date
+            StartDate = SchoolDateTimeHelper.GetLocalToday("Pakistan Standard Time")
         };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-assignments");

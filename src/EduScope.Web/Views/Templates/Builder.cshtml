@@ -29,6 +29,12 @@
                 <button type="button" class="btn secondary" onclick="openAddCriterionModal(null, 'Root Criterion')">
                     + Add Root Criterion
                 </button>
+                @if (Model?.Criteria != null && Model.Criteria.Count > 0)
+                {
+                    <button type="button" id="btn-rearrange-rubric" class="btn secondary" onclick="openRearrangeMode()">
+                        ⇄ Rearrange Rubric
+                    </button>
+                }
                 <button type="button" class="btn primary" onclick="document.getElementById('modal-publish-version').style.display = 'flex';">
                     ✓ Publish Version @Model?.VersionNumber
                 </button>
@@ -133,12 +139,31 @@
             }
             else
             {
-                <div class="criteria-tree-container">
+                <div id="criteria-tree-container" class="criteria-tree-container">
                     @foreach (var rootCriterion in Model.Criteria)
                     {
                         @await Html.PartialAsync("_CriterionNode", rootCriterion, new ViewDataDictionary(ViewData) { { "IsDraft", isDraft }, { "TemplateId", template?.Id }, { "VersionId", Model.Id } })
                     }
                 </div>
+
+                @if (isDraft)
+                {
+                    <div id="rearrange-rubric-panel" hidden>
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px; padding:10px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:6px;">
+                            <div>
+                                <strong>Rearrange Rubric</strong>
+                                <div class="small subtle">Drag rows to reorder or drop onto a row to nest inside it, or use ↑ ↓ → ← buttons for keyboard/touch control.</div>
+                            </div>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <button type="button" id="btn-rearrange-undo" class="btn sm secondary" onclick="undoRearrange()" disabled>↩ Undo</button>
+                                <button type="button" id="btn-rearrange-cancel" class="btn sm secondary" onclick="cancelRearrangeMode()">Cancel</button>
+                                <button type="button" id="btn-rearrange-save" class="btn sm primary" onclick="saveRearrangedHierarchy()">✓ Save Arrangement</button>
+                            </div>
+                        </div>
+                        <div id="rearrange-feedback" class="callout red" style="display:none; margin-bottom:12px;"></div>
+                        <div id="rearrange-tree-list" role="tree" aria-label="Rearrange rubric criteria"></div>
+                    </div>
+                }
             }
         </div>
     </div>
@@ -179,7 +204,7 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
                 <div class="form-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Response Type *</label>
-                    <select name="ResponseType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <select id="add-crit-response-type" name="ResponseType" class="form-control" onchange="applyScoringModeRules('add')" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
                         <option value="Rating1To5">Rating (1–5 Stars / Rubric Scale)</option>
                         <option value="YesNo">Yes / No Switch</option>
                         <option value="NumericMarks">Numeric Marks / Score</option>
@@ -188,6 +213,7 @@
                         <option value="MultipleChoice">Multiple Selection</option>
                         <option value="ShortText">Short Text</option>
                         <option value="LongText">Long Text / Narrative Remarks</option>
+                        <option value="RemarksOnly">Remarks / Qualitative Note</option>
                         <option value="Date">Date Picker</option>
                         <option value="EvidenceUpload">Evidence Attachment (File/Photo)</option>
                         <option value="Informational">Informational Text (Unanswered Heading)</option>
@@ -195,7 +221,7 @@
                 </div>
                 <div class="form-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Scoring Mode *</label>
-                    <select name="ScoringMode" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <select id="add-crit-scoring-mode" name="ScoringMode" class="form-control" onchange="applyScoringModeRules('add')" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
                         <option value="Direct">Direct (Scored directly)</option>
                         <option value="Derived">Derived (Calculated from children)</option>
                         <option value="Hybrid">Hybrid (Direct score + Child aggregate)</option>
@@ -204,14 +230,20 @@
                 </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px;">
-                <div class="form-group">
-                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Max Score</label>
-                    <input type="number" step="0.5" name="MaxScore" value="5.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+            <div id="add-scoring-mode-hint" class="small" style="display:none; margin-bottom:10px; padding:8px 10px; border-radius:4px; background:#eff6ff; color:#1e40af;"></div>
+
+            <div id="add-scoring-fields-wrap" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                <div class="form-group" id="add-min-score-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Min Score</label>
+                    <input type="number" step="0.5" id="add-crit-min-score" name="MinScore" value="0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
                 </div>
-                <div class="form-group">
+                <div class="form-group" id="add-max-score-group">
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Max Score</label>
+                    <input type="number" step="0.5" id="add-crit-max-score" name="MaxScore" value="5.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                </div>
+                <div class="form-group" id="add-weight-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Weight</label>
-                    <input type="number" step="0.1" name="Weight" value="1.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
+                    <input type="number" step="0.1" id="add-crit-weight" name="Weight" value="1.0" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
                 </div>
                 <div class="form-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Display Order</label>
@@ -219,31 +251,37 @@
                 </div>
             </div>
 
-            <div style="margin-bottom: 16px; border: 1px solid var(--border); border-radius: 4px; padding: 12px; background: #fafafa;">
+            <div id="add-rules-wrap" style="margin-bottom: 16px; border: 1px solid var(--border); border-radius: 4px; padding: 12px; background: #fafafa;">
                 <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px;">Behavioral Options & Permissions</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px;">
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="IsRequired" value="true" checked />
+                        <input type="checkbox" id="add-crit-required" name="IsRequired" value="true" checked />
+                        <input type="hidden" name="IsRequired" value="false" />
                         <span>Required field</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="AllowNotApplicable" value="true" />
+                        <input type="checkbox" id="add-crit-na" name="AllowNotApplicable" value="true" />
+                        <input type="hidden" name="AllowNotApplicable" value="false" />
                         <span>Allow N/A (Not Applicable)</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="AllowRemarks" value="true" checked />
+                        <input type="checkbox" id="add-crit-remarks" name="AllowRemarks" value="true" checked />
+                        <input type="hidden" name="AllowRemarks" value="false" />
                         <span>Allow Evaluator Remarks</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="RequireRemarks" value="true" />
+                        <input type="checkbox" id="add-crit-req-remarks" name="RequireRemarks" value="true" />
+                        <input type="hidden" name="RequireRemarks" value="false" />
                         <span>Mandatory Remarks</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="AllowEvidence" value="true" />
+                        <input type="checkbox" id="add-crit-evidence" name="AllowEvidence" value="true" />
+                        <input type="hidden" name="AllowEvidence" value="false" />
                         <span>Allow Evidence Attachment</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <input type="checkbox" name="RequireEvidence" value="true" />
+                        <input type="checkbox" id="add-crit-req-evidence" name="RequireEvidence" value="true" />
+                        <input type="hidden" name="RequireEvidence" value="false" />
                         <span>Mandatory Evidence</span>
                     </label>
                 </div>
@@ -287,12 +325,13 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
                 <div class="form-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Response Type *</label>
-                    <select id="edit-crit-response-type" name="ResponseType" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <select id="edit-crit-response-type" name="ResponseType" class="form-control" onchange="applyScoringModeRules('edit')" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
                         <option value="Rating1To5">Rating (1 to 5 Stars)</option>
                         <option value="YesNo">Yes / No</option>
                         <option value="NumericMarks">Numeric Marks</option>
                         <option value="Percentage">Percentage (0-100%)</option>
                         <option value="Choice">Multiple Choice Dropdown</option>
+                        <option value="MultipleChoice">Multiple Selection</option>
                         <option value="ShortText">Short Text Response</option>
                         <option value="LongText">Long Text / Narrative</option>
                         <option value="RemarksOnly">Remarks / Qualitative Note</option>
@@ -303,7 +342,7 @@
                 </div>
                 <div class="form-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Scoring Mode *</label>
-                    <select id="edit-crit-scoring-mode" name="ScoringMode" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
+                    <select id="edit-crit-scoring-mode" name="ScoringMode" class="form-control" onchange="applyScoringModeRules('edit')" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;">
                         <option value="Direct">Direct Score Entry</option>
                         <option value="Derived">Derived from Children</option>
                         <option value="Hybrid">Hybrid (Direct + Children)</option>
@@ -312,46 +351,54 @@
                 </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 16px;">
-                <div class="form-group">
+            <div id="edit-scoring-mode-hint" class="small" style="display:none; margin-bottom:10px; padding:8px 10px; border-radius:4px; background:#eff6ff; color:#1e40af;"></div>
+
+            <div id="edit-scoring-fields-wrap" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+                <div class="form-group" id="edit-min-score-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Min Score</label>
                     <input type="number" step="0.5" id="edit-crit-min-score" name="MinScore" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
                 </div>
-                <div class="form-group">
+                <div class="form-group" id="edit-max-score-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Max Score</label>
                     <input type="number" step="0.5" id="edit-crit-max-score" name="MaxScore" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
                 </div>
-                <div class="form-group">
+                <div class="form-group" id="edit-weight-group">
                     <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Weight</label>
                     <input type="number" step="0.1" id="edit-crit-weight" name="Weight" class="form-control" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px;" />
                 </div>
             </div>
 
-            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 16px;">
+            <div id="edit-rules-wrap" style="background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 16px;">
                 <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--text);">Rules & Evidence Controls</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px;">
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-required" name="IsRequired" value="true" />
+                        <input type="hidden" name="IsRequired" value="false" />
                         <span>Mandatory Question</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-na" name="AllowNotApplicable" value="true" />
+                        <input type="hidden" name="AllowNotApplicable" value="false" />
                         <span>Allow N/A (Not Applicable)</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-remarks" name="AllowRemarks" value="true" />
+                        <input type="hidden" name="AllowRemarks" value="false" />
                         <span>Allow Remarks Field</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-req-remarks" name="RequireRemarks" value="true" />
+                        <input type="hidden" name="RequireRemarks" value="false" />
                         <span>Mandatory Remarks</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-evidence" name="AllowEvidence" value="true" />
+                        <input type="hidden" name="AllowEvidence" value="false" />
                         <span>Allow Evidence Attachment</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                         <input type="checkbox" id="edit-crit-req-evidence" name="RequireEvidence" value="true" />
+                        <input type="hidden" name="RequireEvidence" value="false" />
                         <span>Mandatory Evidence</span>
                     </label>
                 </div>
@@ -394,10 +441,103 @@
 </div>
 
 <script>
+    const INITIAL_CRITERIA_TREE = @Html.Raw((System.Text.Json.JsonSerializer.Serialize(
+        Model?.Criteria ?? new List<EduScope.Contracts.Templates.TemplateCriterionDto>(),
+        new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }
+    )).Replace("</", "<\\/"));
+
+    function applyScoringModeRules(prefix) {
+        const respEl = document.getElementById(`${prefix}-crit-response-type`);
+        const modeEl = document.getElementById(`${prefix}-crit-scoring-mode`);
+        const hintEl = document.getElementById(`${prefix}-scoring-mode-hint`);
+        const minGroup = document.getElementById(`${prefix}-min-score-group`);
+        const maxGroup = document.getElementById(`${prefix}-max-score-group`);
+        const weightGroup = document.getElementById(`${prefix}-weight-group`);
+        const minEl = document.getElementById(`${prefix}-crit-min-score`);
+        const maxEl = document.getElementById(`${prefix}-crit-max-score`);
+        const weightEl = document.getElementById(`${prefix}-crit-weight`);
+        const reqEl = document.getElementById(`${prefix}-crit-required`);
+        const naEl = document.getElementById(`${prefix}-crit-na`);
+        const reqRemEl = document.getElementById(`${prefix}-crit-req-remarks`);
+        const reqEvEl = document.getElementById(`${prefix}-crit-req-evidence`);
+        if (!respEl || !modeEl) return;
+
+        if (respEl.value === 'Informational' && modeEl.value !== 'NoneGroup') {
+            modeEl.value = 'NoneGroup';
+        }
+
+        const mode = modeEl.value;
+        const isNoneGroup = mode === 'NoneGroup' || respEl.value === 'Informational';
+        const isDerived = mode === 'Derived';
+
+        if (minGroup) minGroup.style.display = (isNoneGroup || isDerived) ? 'none' : '';
+        if (maxGroup) maxGroup.style.display = (isNoneGroup || isDerived) ? 'none' : '';
+        if (weightGroup) weightGroup.style.display = isNoneGroup ? 'none' : '';
+
+        if (minEl) minEl.disabled = (isNoneGroup || isDerived);
+        if (maxEl) maxEl.disabled = (isNoneGroup || isDerived);
+        if (weightEl) weightEl.disabled = isNoneGroup;
+
+        if (reqEl) {
+            reqEl.disabled = (isNoneGroup || isDerived);
+            if (isNoneGroup || isDerived) reqEl.checked = false;
+        }
+        if (naEl) {
+            naEl.disabled = isNoneGroup;
+            if (isNoneGroup) naEl.checked = false;
+        }
+        if (reqRemEl) {
+            reqRemEl.disabled = isNoneGroup;
+            if (isNoneGroup) reqRemEl.checked = false;
+        }
+        if (reqEvEl) {
+            reqEvEl.disabled = isNoneGroup;
+            if (isNoneGroup) reqEvEl.checked = false;
+        }
+
+        if (hintEl) {
+            if (isNoneGroup) {
+                hintEl.textContent = 'Header / Informational group: no direct score, weight, or required response.';
+            } else if (isDerived) {
+                hintEl.textContent = 'Derived from child criteria: weight applies to parent rollup; direct min/max disabled.';
+            } else if (mode === 'Hybrid') {
+                hintEl.textContent = 'Hybrid: combines direct score and child rollup using configured weight.';
+            } else {
+                hintEl.textContent = 'Direct scoring: evaluator enters a score within Min–Max range.';
+            }
+        }
+    }
+
     function openAddCriterionModal(parentId, parentLabel) {
         document.getElementById('add-parent-id').value = parentId || '';
         document.getElementById('add-parent-label').textContent = parentLabel || 'Root Level';
         document.getElementById('modal-add-title').textContent = parentId ? 'Add Sub-Criterion' : 'Add Root Criterion';
+
+        const respEl = document.getElementById('add-crit-response-type');
+        const modeEl = document.getElementById('add-crit-scoring-mode');
+        const minEl = document.getElementById('add-crit-min-score');
+        const maxEl = document.getElementById('add-crit-max-score');
+        const weightEl = document.getElementById('add-crit-weight');
+        if (respEl) respEl.value = 'Rating1To5';
+        if (modeEl) modeEl.value = 'Direct';
+        if (minEl) minEl.value = '0';
+        if (maxEl) maxEl.value = '5';
+        if (weightEl) weightEl.value = '1';
+
+        const reqEl = document.getElementById('add-crit-required');
+        const naEl = document.getElementById('add-crit-na');
+        const remEl = document.getElementById('add-crit-remarks');
+        const reqRemEl = document.getElementById('add-crit-req-remarks');
+        const evEl = document.getElementById('add-crit-evidence');
+        const reqEvEl = document.getElementById('add-crit-req-evidence');
+        if (reqEl) reqEl.checked = true;
+        if (naEl) naEl.checked = false;
+        if (remEl) remEl.checked = true;
+        if (reqRemEl) reqRemEl.checked = false;
+        if (evEl) evEl.checked = false;
+        if (reqEvEl) reqEvEl.checked = false;
+
+        applyScoringModeRules('add');
         document.getElementById('modal-add-criterion').style.display = 'flex';
     }
 
@@ -435,7 +575,316 @@
         document.getElementById('edit-crit-evidence').checked = evidence;
         document.getElementById('edit-crit-req-evidence').checked = reqEvidence;
 
+        applyScoringModeRules('edit');
         document.getElementById('modal-edit-title').textContent = `Edit Criterion ${code || ''}`;
         document.getElementById('modal-edit-criterion').style.display = 'flex';
+    }
+
+    // --- Rearrange Rubric (Drag-and-Drop + Keyboard/Button Fallback) ---
+    let rearrangeNodes = [];
+    let rearrangeHistory = [];
+    let draggedCriterionId = null;
+
+    function flattenCriteriaTree(nodes, parentId, out) {
+        if (!Array.isArray(nodes)) return;
+        const sorted = [...nodes].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+        sorted.forEach((n, idx) => {
+            out.push({
+                id: n.id,
+                parentId: parentId || null,
+                code: n.code || '',
+                title: n.title || '',
+                responseType: n.responseType || '',
+                scoringMode: n.scoringMode || '',
+                displayOrder: idx + 1
+            });
+            if (Array.isArray(n.children) && n.children.length > 0) {
+                flattenCriteriaTree(n.children, n.id, out);
+            }
+        });
+    }
+
+    function normalizeOrders(list) {
+        const groups = new Map();
+        list.forEach(n => {
+            const key = n.parentId || 'ROOT';
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(n);
+        });
+        groups.forEach(items => {
+            items.sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+            items.forEach((item, i) => { item.displayOrder = i + 1; });
+        });
+    }
+
+    function pushRearrangeHistory() {
+        rearrangeHistory.push(JSON.parse(JSON.stringify(rearrangeNodes)));
+        const undoBtn = document.getElementById('btn-rearrange-undo');
+        if (undoBtn) undoBtn.disabled = rearrangeHistory.length === 0;
+    }
+
+    function isDescendant(candidateId, ancestorId) {
+        if (!candidateId || !ancestorId) return false;
+        let cur = rearrangeNodes.find(x => x.id === candidateId);
+        const visited = new Set();
+        while (cur && cur.parentId) {
+            if (cur.parentId === ancestorId) return true;
+            if (visited.has(cur.parentId)) break;
+            visited.add(cur.parentId);
+            cur = rearrangeNodes.find(x => x.id === cur.parentId);
+        }
+        return false;
+    }
+
+    function getSiblings(parentId) {
+        return rearrangeNodes
+            .filter(x => (x.parentId || null) === (parentId || null))
+            .sort((a, b) => a.displayOrder - b.displayOrder);
+    }
+
+    function openRearrangeMode() {
+        rearrangeNodes = [];
+        flattenCriteriaTree(INITIAL_CRITERIA_TREE, null, rearrangeNodes);
+        normalizeOrders(rearrangeNodes);
+        rearrangeHistory = [];
+        const undoBtn = document.getElementById('btn-rearrange-undo');
+        if (undoBtn) undoBtn.disabled = true;
+
+        const panel = document.getElementById('rearrange-rubric-panel');
+        const treeView = document.getElementById('rubric-tree-container');
+        if (panel) {
+            panel.hidden = false;
+            panel.style.display = '';
+        }
+        if (treeView) treeView.style.display = 'none';
+        renderRearrangeTree();
+    }
+
+    function cancelRearrangeMode() {
+        const panel = document.getElementById('rearrange-rubric-panel');
+        const treeView = document.getElementById('rubric-tree-container');
+        if (panel) {
+            panel.hidden = true;
+            panel.style.display = 'none';
+        }
+        if (treeView) treeView.style.display = '';
+    }
+
+    function undoRearrange() {
+        if (rearrangeHistory.length === 0) return;
+        rearrangeNodes = rearrangeHistory.pop();
+        const undoBtn = document.getElementById('btn-rearrange-undo');
+        if (undoBtn) undoBtn.disabled = rearrangeHistory.length === 0;
+        renderRearrangeTree();
+    }
+
+    function moveNodeUp(id) {
+        const node = rearrangeNodes.find(x => x.id === id);
+        if (!node) return;
+        const sibs = getSiblings(node.parentId);
+        const idx = sibs.findIndex(x => x.id === id);
+        if (idx <= 0) return;
+        pushRearrangeHistory();
+        const prev = sibs[idx - 1];
+        const tmp = node.displayOrder;
+        node.displayOrder = prev.displayOrder;
+        prev.displayOrder = tmp;
+        normalizeOrders(rearrangeNodes);
+        renderRearrangeTree();
+    }
+
+    function moveNodeDown(id) {
+        const node = rearrangeNodes.find(x => x.id === id);
+        if (!node) return;
+        const sibs = getSiblings(node.parentId);
+        const idx = sibs.findIndex(x => x.id === id);
+        if (idx < 0 || idx >= sibs.length - 1) return;
+        pushRearrangeHistory();
+        const next = sibs[idx + 1];
+        const tmp = node.displayOrder;
+        node.displayOrder = next.displayOrder;
+        next.displayOrder = tmp;
+        normalizeOrders(rearrangeNodes);
+        renderRearrangeTree();
+    }
+
+    function indentNode(id) {
+        const node = rearrangeNodes.find(x => x.id === id);
+        if (!node) return;
+        const sibs = getSiblings(node.parentId);
+        const idx = sibs.findIndex(x => x.id === id);
+        if (idx <= 0) return;
+        const newParent = sibs[idx - 1];
+        if (isDescendant(newParent.id, node.id)) return;
+        pushRearrangeHistory();
+        node.parentId = newParent.id;
+        node.displayOrder = getSiblings(newParent.id).length + 1;
+        normalizeOrders(rearrangeNodes);
+        renderRearrangeTree();
+    }
+
+    function outdentNode(id) {
+        const node = rearrangeNodes.find(x => x.id === id);
+        if (!node || !node.parentId) return;
+        const oldParent = rearrangeNodes.find(x => x.id === node.parentId);
+        if (!oldParent) return;
+        pushRearrangeHistory();
+        node.parentId = oldParent.parentId || null;
+        node.displayOrder = oldParent.displayOrder + 0.5;
+        const targetSibs = getSiblings(node.parentId);
+        targetSibs.forEach((s, i) => { s.displayOrder = i + 1; });
+        normalizeOrders(rearrangeNodes);
+        renderRearrangeTree();
+    }
+
+    function reparentAndReorder(sourceId, targetId, position) {
+        if (!sourceId || !targetId || sourceId === targetId) return;
+        if (isDescendant(targetId, sourceId)) return;
+        const src = rearrangeNodes.find(x => x.id === sourceId);
+        const tgt = rearrangeNodes.find(x => x.id === targetId);
+        if (!src || !tgt) return;
+
+        pushRearrangeHistory();
+        if (position === 'inside') {
+            src.parentId = tgt.id;
+            src.displayOrder = getSiblings(tgt.id).length + 1;
+        } else {
+            src.parentId = tgt.parentId || null;
+            const sibs = getSiblings(src.parentId).filter(x => x.id !== src.id);
+            const tgtIdx = sibs.findIndex(x => x.id === tgt.id);
+            const insertAt = position === 'before' ? Math.max(0, tgtIdx) : tgtIdx + 1;
+            sibs.splice(insertAt, 0, src);
+            sibs.forEach((s, i) => { s.displayOrder = i + 1; });
+        }
+        normalizeOrders(rearrangeNodes);
+        renderRearrangeTree();
+    }
+
+    function renderRearrangeTree() {
+        const container = document.getElementById('rearrange-tree-list');
+        if (!container) return;
+        container.innerHTML = '';
+
+        function renderLevel(parentId, depth) {
+            const sibs = getSiblings(parentId);
+            sibs.forEach((node, idx) => {
+                const row = document.createElement('div');
+                row.className = 'rearrange-node-row';
+                row.draggable = true;
+                row.dataset.criterionId = node.id;
+                row.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;margin-bottom:6px;margin-left:${depth * 24}px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;cursor:grab;`;
+
+                const left = document.createElement('div');
+                left.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;';
+                left.innerHTML = `<span style="color:#64748b;font-weight:700;" aria-hidden="true">⋮⋮</span>`
+                    + (node.code ? `<span class="badge badge-neutral">${escapeHtml(node.code)}</span>` : '')
+                    + `<strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.title)}</strong>`
+                    + `<span class="badge badge-info">${escapeHtml(node.scoringMode)}</span>`;
+
+                const actions = document.createElement('div');
+                actions.style.cssText = 'display:flex;align-items:center;gap:4px;flex-shrink:0;';
+
+                const btnUp = makeTreeBtn('↑', 'Move Up', idx === 0, () => moveNodeUp(node.id));
+                const btnDown = makeTreeBtn('↓', 'Move Down', idx === sibs.length - 1, () => moveNodeDown(node.id));
+                const btnIndent = makeTreeBtn('→', 'Indent into previous sibling', idx === 0, () => indentNode(node.id));
+                const btnOutdent = makeTreeBtn('←', 'Outdent to parent level', !node.parentId, () => outdentNode(node.id));
+                actions.append(btnUp, btnDown, btnIndent, btnOutdent);
+
+                row.append(left, actions);
+
+                row.addEventListener('dragstart', e => {
+                    draggedCriterionId = node.id;
+                    row.style.opacity = '0.5';
+                    if (e.dataTransfer) {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', node.id);
+                    }
+                });
+                row.addEventListener('dragend', () => {
+                    row.style.opacity = '1';
+                    draggedCriterionId = null;
+                });
+                row.addEventListener('dragover', e => {
+                    e.preventDefault();
+                    if (!draggedCriterionId || draggedCriterionId === node.id || isDescendant(node.id, draggedCriterionId)) return;
+                    const rect = row.getBoundingClientRect();
+                    const relY = e.clientY - rect.top;
+                    row.style.borderTop = relY < rect.height * 0.25 ? '2px solid #2563eb' : '1px solid #cbd5e1';
+                    row.style.borderBottom = relY > rect.height * 0.75 ? '2px solid #2563eb' : '1px solid #cbd5e1';
+                    row.style.background = (relY >= rect.height * 0.25 && relY <= rect.height * 0.75) ? '#eff6ff' : '#fff';
+                });
+                row.addEventListener('dragleave', () => {
+                    row.style.borderTop = '1px solid #cbd5e1';
+                    row.style.borderBottom = '1px solid #cbd5e1';
+                    row.style.background = '#fff';
+                });
+                row.addEventListener('drop', e => {
+                    e.preventDefault();
+                    row.style.borderTop = '1px solid #cbd5e1';
+                    row.style.borderBottom = '1px solid #cbd5e1';
+                    row.style.background = '#fff';
+                    const srcId = draggedCriterionId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+                    if (!srcId || srcId === node.id) return;
+                    const rect = row.getBoundingClientRect();
+                    const relY = e.clientY - rect.top;
+                    const pos = relY < rect.height * 0.25 ? 'before' : (relY > rect.height * 0.75 ? 'after' : 'inside');
+                    reparentAndReorder(srcId, node.id, pos);
+                });
+
+                container.appendChild(row);
+                renderLevel(node.id, depth + 1);
+            });
+        }
+
+        renderLevel(null, 0);
+    }
+
+    function makeTreeBtn(label, title, disabled, onClick) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-xs btn-outline';
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute('aria-label', title);
+        b.disabled = !!disabled;
+        b.addEventListener('click', onClick);
+        return b;
+    }
+
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    async function saveRearrangedHierarchy() {
+        const saveBtn = document.getElementById('btn-rearrange-save');
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+            const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+            const payload = {
+                nodes: rearrangeNodes.map(n => ({
+                    criterionId: n.id,
+                    parentId: n.parentId || null,
+                    displayOrder: n.displayOrder
+                }))
+            };
+            const resp = await fetch(`/templates/@template?.Id/versions/@Model?.Id/hierarchy`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
+                },
+                body: JSON.stringify(payload)
+            });
+            if (!resp.ok) {
+                const errText = await resp.text();
+                alert(errText || 'Failed to save rubric arrangement.');
+                if (saveBtn) saveBtn.disabled = false;
+                return;
+            }
+            window.location.reload();
+        } catch (err) {
+            alert('Error saving rubric arrangement: ' + (err?.message || err));
+            if (saveBtn) saveBtn.disabled = false;
+        }
     }
 </script>

@@ -74,7 +74,9 @@ public class ReviewsController : Controller
 
         if (response != null && response.Success)
         {
-            const string okMsg = "Assessment successfully approved and finalized.";
+            var okMsg = string.Equals(response.Data?.Status, "UnderReview", StringComparison.OrdinalIgnoreCase)
+                ? "Tier 1 review approved. Assessment forwarded to Principal for final approval."
+                : "Assessment successfully approved and finalized.";
             if (isAjax)
             {
                 return Ok(new { success = true, message = okMsg, data = response.Data });

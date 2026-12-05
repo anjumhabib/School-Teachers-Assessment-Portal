@@ -247,6 +247,23 @@ public class TemplatesController : Controller
         return RedirectToAction(nameof(Builder), new { id, versionId });
     }
 
+    [HttpPost("{id:guid}/versions/{versionId:guid}/hierarchy")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveHierarchy(
+        Guid id,
+        Guid versionId,
+        [FromBody] SaveTemplateHierarchyRequest request,
+        CancellationToken ct)
+    {
+        var response = await _apiClient.SaveTemplateHierarchyAsync(id, versionId, request, ct);
+        if (response != null && response.Success)
+        {
+            return Ok(new { success = true, message = "Rubric arrangement saved successfully.", data = response.Data });
+        }
+        return BadRequest(new { success = false, message = response?.Message ?? "Failed to save rubric arrangement." });
+    }
+
     [HttpPost("{id}/publish")]
     [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
     [ValidateAntiForgeryToken]

@@ -24,6 +24,7 @@ public class School : AuditableEntity, ITenantScopedEntity
     public string Code { get; set; } = string.Empty;
     public string? LogoUrl { get; set; }
     public bool IsActive { get; set; } = true;
+    public ApprovalMode ApprovalMode { get; set; } = ApprovalMode.SingleTier;
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
 }
