@@ -35,10 +35,12 @@
   - **Phase 5.5.5 (TSK-521) — Print Stylesheet & Clean Observation Sheets — Conditionally Accepted & Merged (`0456e171140122603585131fbaf2d796bce7b95d`); print refinements deferred under `PRINT-DEBT-01`..`PRINT-DEBT-04`**
   - **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow + Template Builder Correctness (`docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`) — Done & Formally Accepted by Product Owner on December 5, 2026**
   - **Phase 6.2 (TSK-602) — Observation Release, Teacher Visibility, Acknowledgement & Feedback (`docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`) — Done & Formally Accepted by Product Owner on December 6, 2026**
-- **Next Active Milestone**: **`TSK-603` (Corrective Actions Tracker)** — `NotStarted` (and high-priority deferred `STAFF-DEBT-01` Staff Management enhancement awaiting scheduling)
-- **Overall Completion**: ~99.2%
+- **InReview**:
+  - **Phase 6.3 (TSK-603) — Corrective Actions Tracker (`docs/EDUSCOPE_PHASE_6_3_CORRECTIVE_ACTIONS_TRACKER_COMPLETION_REPORT.md`) — InReview: Awaiting Product Owner Migration Authorization and Manual Acceptance**
+- **Next Active Milestone**: **`TSK-603` Product Owner Migration Authorization & Manual Acceptance** (followed by `TSK-701` Reporting Engine & deferred `STAFF-DEBT-01`)
+- **Overall Completion**: ~99.5%
 - **Last Updated**: 2026-12-06
-- **Test Suite Status**: Verified on `feature/phase-6-2-observation-release-feedback` and merged `main`: clean Debug & Release builds (`0 errors, 0 warnings`); **67/67 Unit Tests (100% Green)**; **238/238 Integration Tests (100% Green)**; real database-backed Puppeteer browser verification passed across `320px–1280px` against disposable `EduScope_IT_P62_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched by automated tests.
+- **Test Suite Status**: Verified on `feature/phase-6-3-corrective-actions-tracker`: clean Debug & Release builds (`0 errors, 0 warnings`); **70/70 Unit Tests (100% Green)**; **247/247 Integration Tests (100% Green across 2 consecutive runs)**; 14/14 headless Chrome CDP browser checks passing across `320px–1280px` against disposable `EduScope_IT_P63_Browser` (dropped after verification). `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched.
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects). Phase 5.5.4 (TSK-520) formally accepted by Product Owner on 3 December 2026 (`MT-554-01`–`MT-554-07`, `MT-554-08` after hotfix, and `MT-554-09`: ALL PASS; `HT-554-01`–`HT-554-05` covered by final hotfix confirmation; physical-device keyboard testing noted as unverified nonblocking follow-up).**
 
 ---
@@ -54,6 +56,17 @@
 ---
 
 ## Phase Execution Summary
+
+### Phase 6.3: Corrective Actions Tracker (TSK-603)
+- **Status**: **InReview — Awaiting Product Owner Migration Authorization and Manual Acceptance**
+- **Branch**: `feature/phase-6-3-corrective-actions-tracker` (branched from `main` `5985a40434efb377c263049b1d34c0489697cdfe`)
+- **Deliverable**: `docs/EDUSCOPE_PHASE_6_3_CORRECTIVE_ACTIONS_TRACKER_COMPLETION_REPORT.md`
+- **Implemented Changes**:
+  1. **Domain & Migration**: Extended `CorrectiveAction` (`AssessmentInstanceId`, `CriterionId`, `ExpectedOutcome`, `SubmittedForVerificationAtUtc`, `VerifiedAtUtc`, `VerifiedByUserId`, `VerifiedByName`, `ClosureRemarks`, `LastReturnReason`, `WasClosedLate`, `RowVersion`), added `ActionStatus.ReturnedForWork` / `Cancelled` and `CorrectiveActionUpdateType`, added append-only `CorrectiveActionUpdate` and `CorrectiveActionHistory`, and generated EF Core migration `20261206170811_Phase63CorrectiveActionsTracker` + idempotent SQL script `docs/migrations/20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql` (NOT applied to `EduScopeDb_New`).
+  2. **Service & Lifecycle**: Implemented `ICorrectiveActionService` / `CorrectiveActionService` with deterministic state transitions, school-local timezone due date & overdue calculation, concurrency checks, `AuditLog` entries, teacher observation release privacy isolation, and student assessment linkage.
+  3. **REST API & Evidence Security**: Added `/api/v1/corrective-actions/*` endpoints including action-scoped evidence download (`/api/v1/corrective-actions/{id}/evidence/{fileId}`) backed by `IFileStorageService`.
+  4. **MVC UI & Integration**: Replaced static placeholder `/corrective-actions` with live board, KPI cards, filters, Create modal, `/corrective-actions/{id}` detail & timeline view, and **Create Improvement Action** links from approved `/observations/{id}` and `/tasks/{id}` supervisor views.
+- **Verification**: Debug & Release builds clean (`0 warnings, 0 errors`), `70/70` Unit tests, `247/247` Integration tests (2 consecutive runs), and `14/14` headless Chrome CDP browser checks passing. `EduScopeDb_New` untouched (`20261205085216_Phase62ObservationReleaseAndFeedback`).
 
 ### Phase 6.2: Observation Release, Teacher Visibility, Acknowledgement & Feedback (TSK-602)
 - **Status**: **Done — Formally Accepted by Product Owner on December 6, 2026**

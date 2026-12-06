@@ -3,6 +3,7 @@ using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
+using EduScope.Contracts.Quality;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
 using EduScope.Contracts.Subscriptions;
@@ -171,4 +172,40 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<ObservationSummaryDto>?>(null);
     Task<ApiResponse<ObservationDetailDto>?> AcknowledgeObservationAsync(Guid id, AcknowledgeObservationRequest request, CancellationToken cancellationToken = default)
         => Task.FromResult<ApiResponse<ObservationDetailDto>?>(null);
+
+    // Phase 6.3 Corrective Actions Tracker
+    Task<CorrectiveActionBoardDto?> GetCorrectiveActionsBoardAsync(CorrectiveActionFilter? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<CorrectiveActionBoardDto?>(null);
+    Task<IReadOnlyList<CorrectiveActionSummaryDto>> GetMyCorrectiveActionsAsync(CorrectiveActionFilter? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CorrectiveActionSummaryDto>>(Array.Empty<CorrectiveActionSummaryDto>());
+    Task<IReadOnlyList<CorrectiveActionSummaryDto>> GetCorrectiveActionsByAssessmentAsync(Guid assessmentInstanceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CorrectiveActionSummaryDto>>(Array.Empty<CorrectiveActionSummaryDto>());
+    Task<IReadOnlyList<CorrectiveActionAssigneeOptionDto>> GetEligibleCorrectiveActionAssigneesAsync(Guid? branchId = null, Guid? assessmentInstanceId = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<CorrectiveActionAssigneeOptionDto>>(Array.Empty<CorrectiveActionAssigneeOptionDto>());
+    Task<ApiResponse<CorrectiveActionDetailDto>?> GetCorrectiveActionDetailAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> CreateCorrectiveActionAsync(CreateCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> UpdateCorrectiveActionAsync(Guid id, UpdateCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> AssignCorrectiveActionAsync(Guid id, AssignCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> StartCorrectiveActionAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> AddCorrectiveActionUpdateAsync(Guid id, AddCorrectiveActionUpdateRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> SubmitCorrectiveActionAsync(Guid id, SubmitCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> VerifyCorrectiveActionAsync(Guid id, VerifyCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> ReturnCorrectiveActionAsync(Guid id, ReturnCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> ReopenCorrectiveActionAsync(Guid id, ReopenCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<CorrectiveActionDetailDto>?> CancelCorrectiveActionAsync(Guid id, CancelCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionDetailDto>?>(null);
+    Task<ApiResponse<EduScope.Contracts.Storage.FileUploadResponseDto>?> UploadAttachmentAsync(Stream fileStream, string fileName, string contentType, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<EduScope.Contracts.Storage.FileUploadResponseDto>?>(null);
+    Task<(byte[] bytes, string contentType, string fileName)?> DownloadCorrectiveActionEvidenceAsync(Guid correctiveActionId, Guid fileId, CancellationToken cancellationToken = default)
+        => Task.FromResult<(byte[] bytes, string contentType, string fileName)?>(null);
 }

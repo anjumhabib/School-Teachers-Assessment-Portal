@@ -1,0 +1,493 @@
+@model EduScope.Web.Models.CorrectiveActionDetailsViewModel
+@{
+    var a = Model.Action;
+    var priorityTag = a.Priority switch
+    {
+        "Critical" => "red",
+        "High" => "red",
+        "Medium" => "amber",
+        _ => ""
+    };
+    var statusTag = a.Status switch
+    {
+        "Open" => "amber",
+        "InProgress" => "blue",
+        "UnderReview" => "purple",
+        "ReturnedForWork" => "red",
+        "Closed" or "Resolved" => "green",
+        _ => ""
+    };
+}
+
+<div id="view-corrective-action-details" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Corrective Action Details</div>
+            <h1>@a.Title</h1>
+            <p class="lead">
+                Assigned to <strong>@a.AssignedToName</strong> ·
+                Created by <strong>@a.CreatedByName</strong> ·
+                @a.SchoolName (@a.BranchName)
+            </p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <a href="/corrective-actions" class="btn sm">← Back to Actions</a>
+            @if (a.CanViewSourceAssessment && !string.IsNullOrWhiteSpace(a.SourceAssessmentUrl))
+            {
+                <a href="@a.SourceAssessmentUrl" class="btn sm">View Source Assessment</a>
+            }
+            @if (a.CanStart && a.Status == "Open")
+            {
+                <form method="post" action="/corrective-actions/@a.Id/start" style="display:inline;">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" id="btn-start-work" class="btn sm primary">Start Work</button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div id="ca-detail-success" class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div id="ca-detail-error" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @Model.ErrorMessage
+        </div>
+    }
+
+    @if (a.Status == "ReturnedForWork" && !string.IsNullOrWhiteSpace(a.LastReturnReason))
+    {
+        <div id="ca-return-callout" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#991b1b; margin-bottom:16px;">
+            <div style="font-weight:700; margin-bottom:4px;">Returned for More Work</div>
+            <div style="white-space:pre-wrap;">@a.LastReturnReason</div>
+        </div>
+    }
+
+    <!-- Summary Cards -->
+    <div class="grid cols4" style="margin-bottom:16px;">
+        <div class="card card-pad">
+            <div class="subtle small">Current Status</div>
+            <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span id="ca-status-badge" class="tag @statusTag">@a.StatusLabel</span>
+                @if (a.IsOverdue)
+                {
+                    <span class="tag red">Overdue</span>
+                }
+                else if (a.WasClosedLate)
+                {
+                    <span class="tag amber">Closed Late</span>
+                }
+            </div>
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Priority</div>
+            <div style="margin-top:6px;">
+                <span class="tag @priorityTag">@a.Priority</span>
+            </div>
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Due Date</div>
+            <div style="font-weight:600; margin-top:6px;">@a.DueDate.ToString("MMM d, yyyy")</div>
+            @if (a.IsDueSoon)
+            {
+                <div class="subtle small" style="color:var(--amber);">Due soon</div>
+            }
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Verification</div>
+            <div style="margin-top:6px;">
+                @if (a.VerifiedAtLocal.HasValue)
+                {
+                    <div style="font-weight:600; color:var(--green);">Verified by @a.VerifiedByName</div>
+                    <div class="subtle small">@a.VerifiedAtLocal.Value.ToString("MMM d, yyyy h:mm tt")</div>
+                }
+                else if (a.Status == "UnderReview")
+                {
+                    <span class="tag purple">Pending Supervisor Check</span>
+                }
+                else
+                {
+                    <span class="subtle">Not yet verified</span>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Details -->
+    <div class="card card-pad" style="margin-bottom:16px;">
+        <h3 style="margin-bottom:10px;">What Needs Improvement</h3>
+        <p style="white-space:pre-wrap; margin:0 0 12px 0;">@a.Description</p>
+        @if (!string.IsNullOrWhiteSpace(a.ExpectedOutcome))
+        {
+            <div style="padding-top:12px; border-top:1px solid var(--line);">
+                <div class="subtle small" style="font-weight:600; margin-bottom:4px;">Expected Outcome / Instructions</div>
+                <p style="white-space:pre-wrap; margin:0;">@a.ExpectedOutcome</p>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(a.CriterionTitle))
+        {
+            <div style="padding-top:12px; margin-top:12px; border-top:1px solid var(--line);">
+                <span class="subtle small">Linked Rubric Criterion: </span><strong>@a.CriterionTitle</strong>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(a.ClosureRemarks))
+        {
+            <div style="padding-top:12px; margin-top:12px; border-top:1px solid var(--line);">
+                <div class="subtle small" style="font-weight:600; margin-bottom:4px;">Closure Remarks</div>
+                <p style="white-space:pre-wrap; margin:0;">@a.ClosureRemarks</p>
+            </div>
+        }
+    </div>
+
+    <!-- Responsible Staff Workflow -->
+    @if (a.CanAddUpdate || a.CanSubmitForVerification)
+    {
+        <div class="grid cols2" style="margin-bottom:16px; gap:16px;">
+            @if (a.CanAddUpdate)
+            {
+                <div class="card card-pad">
+                    <h3 style="margin-bottom:10px;">Add Progress Update</h3>
+                    <form method="post" action="/corrective-actions/@a.Id/updates" enctype="multipart/form-data">
+                        @Html.AntiForgeryToken()
+                        <div style="margin-bottom:10px;">
+                            <label for="update-notes" class="label">Progress Notes</label>
+                            <textarea id="update-notes" name="notes" class="form-textarea" rows="3" maxlength="2000" placeholder="Share progress, steps taken, or notes..."></textarea>
+                        </div>
+                        <div style="margin-bottom:12px;">
+                            <label for="update-file" class="label">Attach Evidence (Optional)</label>
+                            <input id="update-file" name="evidenceFile" type="file" class="input" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.txt" />
+                        </div>
+                        <button type="submit" id="btn-add-update" class="btn sm primary">Save Progress Update</button>
+                    </form>
+                </div>
+            }
+
+            @if (a.CanSubmitForVerification)
+            {
+                <div class="card card-pad">
+                    <h3 style="margin-bottom:10px;">Submit for Verification</h3>
+                    <p class="subtle small" style="margin-bottom:10px;">When you have completed the improvement action, submit it for supervisor verification.</p>
+                    <form method="post" action="/corrective-actions/@a.Id/submit" enctype="multipart/form-data">
+                        @Html.AntiForgeryToken()
+                        <div style="margin-bottom:10px;">
+                            <label for="submit-notes" class="label">Completion Summary</label>
+                            <textarea id="submit-notes" name="notes" class="form-textarea" rows="3" maxlength="2000" placeholder="Summarize what was completed..."></textarea>
+                        </div>
+                        <div style="margin-bottom:12px;">
+                            <label for="submit-file" class="label">Completion Evidence (Optional)</label>
+                            <input id="submit-file" name="evidenceFile" type="file" class="input" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.txt" />
+                        </div>
+                        <button type="submit" id="btn-submit-verification" class="btn sm primary">Submit for Verification</button>
+                    </form>
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Supervisor Decision & Management Controls -->
+    @if (a.CanVerifyAndClose || a.CanReturnForWork || a.CanReopen || a.CanReassign || a.CanEditDetails || a.CanCancel)
+    {
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:12px;">Supervisor Actions</h3>
+            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                @if (a.CanVerifyAndClose)
+                {
+                    <button type="button" id="btn-open-verify" class="btn sm primary" onclick="openCaDialog('verify-dialog')">✓ Verify &amp; Close</button>
+                }
+                @if (a.CanReturnForWork)
+                {
+                    <button type="button" id="btn-open-return" class="btn sm" style="border-color:var(--red); color:var(--red);" onclick="openCaDialog('return-dialog')">⚑ Return for More Work</button>
+                }
+                @if (a.CanReopen)
+                {
+                    <button type="button" id="btn-open-reopen" class="btn sm" onclick="openCaDialog('reopen-dialog')">↺ Reopen Action</button>
+                }
+                @if (a.CanReassign)
+                {
+                    <button type="button" id="btn-open-reassign" class="btn sm" onclick="openCaDialog('reassign-dialog')">⇄ Reassign</button>
+                }
+                @if (a.CanEditDetails)
+                {
+                    <button type="button" id="btn-open-edit" class="btn sm" onclick="openCaDialog('edit-dialog')">✎ Edit Details</button>
+                }
+                @if (a.CanCancel)
+                {
+                    <button type="button" id="btn-open-cancel" class="btn sm" style="color:var(--muted);" onclick="openCaDialog('cancel-dialog')">✕ Cancel Action</button>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Evidence Attachments -->
+    @if (a.EvidenceFiles.Count > 0)
+    {
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:10px;">Evidence Attachments (@a.EvidenceFiles.Count)</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                @foreach (var ev in a.EvidenceFiles)
+                {
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; background:var(--bg-soft, #f8fafc); border-radius:8px;">
+                        <div>
+                            <strong>@ev.FileName</strong>
+                            <div class="subtle small">Uploaded by @ev.UploadedByName · @ev.UploadedAtLocal.ToString("MMM d, yyyy h:mm tt")</div>
+                        </div>
+                        <a href="@ev.DownloadUrl" class="btn sm">Download</a>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Progress Updates & History Timeline -->
+    <div class="grid cols2" style="gap:16px;">
+        <div class="card card-pad">
+            <h3 style="margin-bottom:10px;">Progress Updates (@a.Updates.Count)</h3>
+            @if (a.Updates.Count == 0)
+            {
+                <p class="subtle">No progress updates posted yet.</p>
+            }
+            else
+            {
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                    @foreach (var u in a.Updates)
+                    {
+                        <div style="padding-bottom:10px; border-bottom:1px solid var(--line);">
+                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                <strong>@u.AuthorName <span class="subtle small">(@u.AuthorRole)</span></strong>
+                                <span class="tag">@u.UpdateTypeLabel</span>
+                            </div>
+                            <div class="subtle small" style="margin:2px 0 6px 0;">@u.CreatedAtLocal.ToString("MMM d, yyyy h:mm tt")</div>
+                            <div style="white-space:pre-wrap;">@u.Notes</div>
+                            @if (u.EvidenceFileId.HasValue && !string.IsNullOrWhiteSpace(u.EvidenceDownloadUrl))
+                            {
+                                <div style="margin-top:6px;">
+                                    <a href="@u.EvidenceDownloadUrl" class="btn sm">📎 @(u.EvidenceFileName ?? "Download Evidence")</a>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="card card-pad">
+            <h3 style="margin-bottom:10px;">Status &amp; Audit History (@a.History.Count)</h3>
+            @if (a.History.Count == 0)
+            {
+                <p class="subtle">No history events recorded.</p>
+            }
+            else
+            {
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                    @foreach (var h in a.History)
+                    {
+                        <div style="padding-bottom:10px; border-bottom:1px solid var(--line);">
+                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                <strong>@h.EventLabel</strong>
+                                <span class="tag">@h.NewStatusLabel</span>
+                            </div>
+                            <div class="subtle small">@h.ActorName (@h.ActorRole) · @h.OccurredAtLocal.ToString("MMM d, yyyy h:mm tt")</div>
+                            @if (!string.IsNullOrWhiteSpace(h.Remarks))
+                            {
+                                <div class="small" style="margin-top:4px; white-space:pre-wrap;">@h.Remarks</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Supervisor Dialogs -->
+@if (a.CanVerifyAndClose)
+{
+    <div id="verify-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="verify-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="verify-dialog-title" style="margin:0;">Verify &amp; Close Action</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('verify-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/verify">
+                @Html.AntiForgeryToken()
+                <div class="modal-b">
+                    <p>Confirm that the improvement action has been satisfactorily completed.</p>
+                    <label for="verify-remarks" class="label">Closure Remarks (Optional)</label>
+                    <textarea id="verify-remarks" name="remarks" class="form-textarea" rows="3" maxlength="2000" placeholder="Optional verification notes..."></textarea>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('verify-dialog')">Cancel</button>
+                    <button type="submit" id="btn-confirm-verify" class="btn primary">Verify &amp; Close</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (a.CanReturnForWork)
+{
+    <div id="return-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="return-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="return-dialog-title" style="margin:0;">Return for More Work</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('return-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/return">
+                @Html.AntiForgeryToken()
+                <div class="modal-b">
+                    <label for="return-reason" class="label">What still needs to be addressed? <span style="color:var(--red);">*</span></label>
+                    <textarea id="return-reason" name="reason" class="form-textarea" rows="3" required maxlength="2000" placeholder="Explain what additional work or evidence is required..."></textarea>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('return-dialog')">Cancel</button>
+                    <button type="submit" id="btn-confirm-return" class="btn primary" style="background:var(--red); border-color:var(--red);">Return for More Work</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (a.CanReopen)
+{
+    <div id="reopen-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="reopen-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="reopen-dialog-title" style="margin:0;">Reopen Corrective Action</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('reopen-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/reopen">
+                @Html.AntiForgeryToken()
+                <div class="modal-b">
+                    <label for="reopen-reason" class="label">Reason for Reopening <span style="color:var(--red);">*</span></label>
+                    <textarea id="reopen-reason" name="reason" class="form-textarea" rows="3" required maxlength="2000" placeholder="Explain why this closed action needs follow-up..."></textarea>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('reopen-dialog')">Cancel</button>
+                    <button type="submit" id="btn-confirm-reopen" class="btn primary">Reopen Action</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (a.CanReassign)
+{
+    <div id="reassign-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="reassign-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="reassign-dialog-title" style="margin:0;">Reassign Corrective Action</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('reassign-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/assign">
+                @Html.AntiForgeryToken()
+                <div class="modal-b" style="display:flex; flex-direction:column; gap:12px;">
+                    <div>
+                        <label for="reassign-user" class="label">New Assignee <span style="color:var(--red);">*</span></label>
+                        <select id="reassign-user" name="assignedToUserId" class="input" required>
+                            @foreach (var opt in Model.EligibleAssignees)
+                            {
+                                <option value="@opt.UserId" selected="@(opt.UserId == a.AssignedToUserId)">@opt.DisplayLabel</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="reassign-reason" class="label">Reason (Optional)</label>
+                        <textarea id="reassign-reason" name="reason" class="form-textarea" rows="2" maxlength="500"></textarea>
+                    </div>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('reassign-dialog')">Cancel</button>
+                    <button type="submit" class="btn primary">Save Assignment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (a.CanEditDetails)
+{
+    <div id="edit-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="edit-dialog-title" style="margin:0;">Edit Action Details</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('edit-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/update">
+                @Html.AntiForgeryToken()
+                <div class="modal-b" style="display:flex; flex-direction:column; gap:12px;">
+                    <div>
+                        <label for="edit-title" class="label">Action Title <span style="color:var(--red);">*</span></label>
+                        <input id="edit-title" name="title" type="text" class="input" required maxlength="250" value="@a.Title" />
+                    </div>
+                    <div>
+                        <label for="edit-description" class="label">What needs improvement? <span style="color:var(--red);">*</span></label>
+                        <textarea id="edit-description" name="description" class="form-textarea" rows="3" required maxlength="2000">@a.Description</textarea>
+                    </div>
+                    <div class="grid cols2" style="gap:12px;">
+                        <div>
+                            <label for="edit-priority" class="label">Priority</label>
+                            <select id="edit-priority" name="priority" class="input">
+                                <option value="Low" selected="@(a.Priority == "Low")">Low</option>
+                                <option value="Medium" selected="@(a.Priority == "Medium")">Medium</option>
+                                <option value="High" selected="@(a.Priority == "High")">High</option>
+                                <option value="Critical" selected="@(a.Priority == "Critical")">Critical</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="edit-duedate" class="label">Due Date <span style="color:var(--red);">*</span></label>
+                            <input id="edit-duedate" name="dueDate" type="date" class="input" required value="@a.DueDate.ToString("yyyy-MM-dd")" />
+                        </div>
+                    </div>
+                    <div>
+                        <label for="edit-expected" class="label">Expected Outcome</label>
+                        <textarea id="edit-expected" name="expectedOutcome" class="form-textarea" rows="2" maxlength="2000">@a.ExpectedOutcome</textarea>
+                    </div>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('edit-dialog')">Cancel</button>
+                    <button type="submit" class="btn primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (a.CanCancel)
+{
+    <div id="cancel-dialog" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="cancel-dialog-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="cancel-dialog-title" style="margin:0;">Cancel Corrective Action</h3>
+                <button type="button" class="btn sm" onclick="closeCaDialog('cancel-dialog')">✕</button>
+            </div>
+            <form method="post" action="/corrective-actions/@a.Id/cancel">
+                @Html.AntiForgeryToken()
+                <div class="modal-b">
+                    <label for="cancel-reason" class="label">Reason for Cancellation <span style="color:var(--red);">*</span></label>
+                    <textarea id="cancel-reason" name="reason" class="form-textarea" rows="3" required maxlength="2000" placeholder="Explain why this corrective action is being cancelled..."></textarea>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCaDialog('cancel-dialog')">Back</button>
+                    <button type="submit" class="btn primary" style="background:var(--red); border-color:var(--red);">Cancel Action</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        function openCaDialog(id) {
+            var el = document.getElementById(id);
+            if (el) el.style.display = 'flex';
+        }
+        function closeCaDialog(id) {
+            var el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        }
+    </script>
+}

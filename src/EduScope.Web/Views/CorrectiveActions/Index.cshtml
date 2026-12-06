@@ -1,94 +1,343 @@
+@model EduScope.Web.Models.CorrectiveActionsIndexViewModel
 @{
-    ViewData["Title"] = "Corrective Actions & Follow-ups — EduScope";
+    var board = Model.Board;
+    var activeTab = Model.ActiveTab;
+    bool isTeacherOnly = !board.IsSupervisorView && User.IsInRole("Teacher");
+    string pageTitle = isTeacherOnly ? "My Improvement Actions" : "Corrective Actions";
 }
 
-<!-- Module 13: Corrective Actions -->
-<div id="view-actions" class="module-view">
+<div id="view-corrective-actions" class="module-view">
     <div class="page-head">
         <div>
             <div class="eyebrow">Continuous Quality Improvement</div>
-            <h1>Corrective Actions</h1>
-            <p class="lead">Track observation findings, assigned improvements, responsible teachers, deadlines and resolution audits.</p>
+            <h1>@pageTitle</h1>
+            <p class="lead">
+                @if (isTeacherOnly)
+                {
+                    <span>Track your assigned improvement actions, post progress updates, attach evidence, and submit completed work for verification.</span>
+                }
+                else
+                {
+                    <span>Assign improvement actions from approved observations and assessments, monitor progress, and verify completion.</span>
+                }
+            </p>
         </div>
-        <div class="actions">
-            <button class="btn primary" onclick="EduScope.openModal('New Corrective Action', '<div class=\'callout\'><b>Scheduled for Phase 6</b><br>Corrective action tracking, remedial plans, and resolution auditing will be activated in Phase 6 (Review &amp; Remediation).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
-                + New Corrective Action <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:10px; margin-left:4px;">Phase 6</span>
-            </button>
+        @if (board.CanCreate)
+        {
+            <div class="actions">
+                <button type="button" id="btn-open-create-action" class="btn primary" onclick="openCreateActionModal()">
+                    + Create Action
+                </button>
+            </div>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div id="ca-success-alert" class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div id="ca-error-alert" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @Model.ErrorMessage
+        </div>
+    }
+
+    @if (board.IsReadOnlyOversight)
+    {
+        <div class="callout" style="margin-bottom:16px;">
+            <b>Read-Only Oversight:</b> You can monitor corrective actions across your authorized scope. Creation and verification are restricted to academic supervisors.
+        </div>
+    }
+
+    <!-- Authoritative Summary KPI Cards -->
+    <div class="grid cols4" style="margin-bottom:16px;">
+        <a href="/corrective-actions?tab=open" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+            <div class="subtle small">Open Actions</div>
+            <div style="font-size:24px; font-weight:700; margin-top:4px; color:var(--ink);">@(board.OpenCount + board.InProgressCount + board.ReturnedCount)</div>
+            <div class="subtle small">Open, in progress &amp; returned</div>
+        </a>
+        <a href="/corrective-actions?tab=overdue" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+            <div class="subtle small">Overdue</div>
+            <div style="font-size:24px; font-weight:700; margin-top:4px; color:@(board.OverdueCount > 0 ? "var(--red)" : "var(--ink)");">@board.OverdueCount</div>
+            <div class="subtle small">Due soon: @board.DueSoonCount</div>
+        </a>
+        <a href="/corrective-actions?tab=awaiting_verification" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+            <div class="subtle small">Awaiting Verification</div>
+            <div style="font-size:24px; font-weight:700; margin-top:4px; color:@(board.AwaitingVerificationCount > 0 ? "var(--purple)" : "var(--ink)");">@board.AwaitingVerificationCount</div>
+            <div class="subtle small">Ready for supervisor review</div>
+        </a>
+        <a href="/corrective-actions?tab=closed" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+            <div class="subtle small">Completed</div>
+            <div style="font-size:24px; font-weight:700; margin-top:4px; color:var(--green);">@board.CompletedCount</div>
+            <div class="subtle small">Verified &amp; closed</div>
+        </a>
+    </div>
+
+    <!-- Filters & Search -->
+    <div class="card card-pad" style="margin-bottom:16px;">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center;">
+            <div class="tab-bar" style="display:flex; flex-wrap:wrap; gap:6px;">
+                <a href="/corrective-actions?tab=all" class="btn sm @(activeTab == "all" ? "primary" : "")">All (@board.TotalCount)</a>
+                @if (board.IsSupervisorView)
+                {
+                    <a href="/corrective-actions?tab=assigned_to_me" class="btn sm @(activeTab == "assigned_to_me" ? "primary" : "")">Assigned to Me</a>
+                }
+                <a href="/corrective-actions?tab=in_progress" class="btn sm @(activeTab == "in_progress" ? "primary" : "")">In Progress (@board.InProgressCount)</a>
+                <a href="/corrective-actions?tab=awaiting_verification" class="btn sm @(activeTab == "awaiting_verification" ? "primary" : "")">Awaiting Verification (@board.AwaitingVerificationCount)</a>
+                <a href="/corrective-actions?tab=returned" class="btn sm @(activeTab == "returned" ? "primary" : "")">Returned for More Work (@board.ReturnedCount)</a>
+                <a href="/corrective-actions?tab=overdue" class="btn sm @(activeTab == "overdue" ? "primary" : "")">Overdue (@board.OverdueCount)</a>
+                <a href="/corrective-actions?tab=closed" class="btn sm @(activeTab == "closed" ? "primary" : "")">Closed (@board.CompletedCount)</a>
+            </div>
+            <form method="get" action="/corrective-actions" style="display:flex; gap:8px; flex-wrap:wrap; max-width:100%;">
+                <input type="hidden" name="tab" value="@activeTab" />
+                @if (Model.AssessmentInstanceId.HasValue && !Model.OpenCreateModalOnLoad)
+                {
+                    <input type="hidden" name="assessmentInstanceId" value="@Model.AssessmentInstanceId" />
+                }
+                <select name="priority" class="input" style="max-width:130px;">
+                    <option value="">All Priorities</option>
+                    <option value="Critical" selected="@(Model.PriorityFilter == "Critical")">Critical</option>
+                    <option value="High" selected="@(Model.PriorityFilter == "High")">High</option>
+                    <option value="Medium" selected="@(Model.PriorityFilter == "Medium")">Medium</option>
+                    <option value="Low" selected="@(Model.PriorityFilter == "Low")">Low</option>
+                </select>
+                <select name="sortBy" class="input" style="max-width:150px;">
+                    <option value="due_date" selected="@(Model.SortBy == "due_date" || string.IsNullOrEmpty(Model.SortBy))">Sort: Due Date</option>
+                    <option value="priority" selected="@(Model.SortBy == "priority")">Sort: Priority</option>
+                    <option value="updated" selected="@(Model.SortBy == "updated")">Sort: Last Updated</option>
+                    <option value="status" selected="@(Model.SortBy == "status")">Sort: Status</option>
+                </select>
+                <input type="search" name="search" value="@Model.Search" class="input" placeholder="Search title, staff, or assessment..." style="width:100%; max-width:240px;" />
+                <button type="submit" class="btn sm">Filter</button>
+            </form>
         </div>
     </div>
-    <div class="grid cols3" style="margin-bottom:18px">
-        <div class="card metric">
-            <div class="mi">⚑</div>
-            <div class="k">Open Actions</div>
-            <div class="v">1</div>
-            <div class="sub">Requires remedial plan</div>
+
+    <!-- Corrective Actions List -->
+    @if (board.Items.Count == 0)
+    {
+        <div class="card card-pad" style="text-align:center; padding:36px 20px;">
+            <div style="font-size:28px; margin-bottom:8px;">⚑</div>
+            <h3>No Corrective Actions Found</h3>
+            <p class="subtle">
+                @if (board.CanCreate)
+                {
+                    <span>There are no corrective actions matching your current filter. Click <strong>+ Create Action</strong> to assign an improvement action.</span>
+                }
+                else
+                {
+                    <span>You do not have any improvement actions in this view right now.</span>
+                }
+            </p>
         </div>
-        <div class="card metric">
-            <div class="mi">↗</div>
-            <div class="k">In Progress</div>
-            <div class="v">1</div>
-            <div class="sub">Under active implementation</div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="table-wrap">
+                <table class="tbl">
+                    <thead>
+                        <tr>
+                            <th>Action</th>
+                            <th>Source Assessment</th>
+                            <th>Assigned To</th>
+                            <th>Priority</th>
+                            <th>Due Date</th>
+                            <th>Status</th>
+                            <th>Last Update</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in board.Items)
+                        {
+                            var priorityTag = item.Priority switch
+                            {
+                                "Critical" => "red",
+                                "High" => "red",
+                                "Medium" => "amber",
+                                _ => ""
+                            };
+                            var statusTag = item.Status switch
+                            {
+                                "Open" => "amber",
+                                "InProgress" => "blue",
+                                "UnderReview" => "purple",
+                                "ReturnedForWork" => "red",
+                                "Closed" or "Resolved" => "green",
+                                _ => ""
+                            };
+                            var lastUpdate = item.LastModifiedAtLocal ?? item.CreatedAtLocal;
+
+                            <tr>
+                                <td>
+                                    <div class="name">
+                                        <a href="/corrective-actions/@item.Id" style="color:inherit; text-decoration:none;">@item.Title</a>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(item.CriterionTitle))
+                                    {
+                                        <div class="line2">Criterion: @item.CriterionTitle</div>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(item.SourceAssessmentTitle))
+                                    {
+                                        <div>@item.SourceAssessmentTitle</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.SourceTargetName))
+                                        {
+                                            <div class="line2">@item.SourceTargetName</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="subtle">General Follow-up</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div>@item.AssignedToName</div>
+                                    <div class="line2">@item.BranchName</div>
+                                </td>
+                                <td><span class="tag @priorityTag">@item.Priority</span></td>
+                                <td>
+                                    <div>@item.DueDate.ToString("MMM d, yyyy")</div>
+                                    @if (item.IsOverdue)
+                                    {
+                                        <span class="tag red" style="margin-top:4px;">Overdue</span>
+                                    }
+                                    else if (item.IsDueSoon)
+                                    {
+                                        <span class="tag amber" style="margin-top:4px;">Due Soon</span>
+                                    }
+                                    else if (item.WasClosedLate)
+                                    {
+                                        <span class="tag amber" style="margin-top:4px;">Closed Late</span>
+                                    }
+                                </td>
+                                <td><span class="tag @statusTag">@item.StatusLabel</span></td>
+                                <td>
+                                    <div class="small">@lastUpdate.ToString("MMM d, yyyy")</div>
+                                    <div class="line2">@item.UpdatesCount update(s) · @item.EvidenceCount file(s)</div>
+                                </td>
+                                <td>
+                                    <a href="/corrective-actions/@item.Id" class="btn sm primary">View Action</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
-        <div class="card metric">
-            <div class="mi">✓</div>
-            <div class="k">Resolved</div>
-            <div class="v">1</div>
-            <div class="sub">Verified and closed</div>
-        </div>
-    </div>
-    <div class="card">
-        <div class="table-wrap">
-            <table class="tbl">
-                <thead>
-                    <tr>
-                        <th>Action Required</th>
-                        <th>Responsible Teacher</th>
-                        <th>Action Owner</th>
-                        <th>Due Date</th>
-                        <th>Priority</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td>
-                            <div class="name">Improve notebook checking consistency</div>
-                            <div class="line2">CA-01 · Linked to Notebook Inspection</div>
-                        </td>
-                        <td>Hina Tariq</td>
-                        <td>Sana Fatima</td>
-                        <td>In 5 days</td>
-                        <td><span class="tag red">High</span></td>
-                        <td><span class="tag red">Open</span></td>
-                        <td><button class="btn sm" onclick="EduScope.showToast('CA-01: Progress note updated.')">Update</button></td>
-                    </tr>
-                    <tr>
-                        <td>
-                            <div class="name">Update lesson plan learning activities</div>
-                            <div class="line2">CA-02 · Linked to Lesson Plan Review</div>
-                        </td>
-                        <td>Bilal Ahmed</td>
-                        <td>Farah Iqbal</td>
-                        <td>In 7 days</td>
-                        <td><span class="tag amber">Medium</span></td>
-                        <td><span class="tag blue">In Progress</span></td>
-                        <td><button class="btn sm" onclick="EduScope.showToast('CA-02: Progress note updated.')">Update</button></td>
-                    </tr>
-                    <tr>
-                        <td>
-                            <div class="name">Share best practices for student engagement</div>
-                            <div class="line2">CA-03 · Linked to Classroom Observation</div>
-                        </td>
-                        <td>Ayesha Malik</td>
-                        <td>Sana Fatima</td>
-                        <td>Yesterday</td>
-                        <td><span class="tag">Low</span></td>
-                        <td><span class="tag green">Resolved</span></td>
-                        <td><button class="btn sm" onclick="EduScope.showToast('CA-03: Resolution audit verified.')">View</button></td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
+    }
 </div>
+
+@if (board.CanCreate)
+{
+    <!-- Create Corrective Action Modal -->
+    <div id="create-action-modal" class="modal-cover" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="create-action-modal-title">
+        <div class="modal">
+            <div class="modal-h">
+                <h3 id="create-action-modal-title" style="margin:0;">Create Improvement Action</h3>
+                <button type="button" class="btn sm" onclick="closeCreateActionModal()" aria-label="Close modal">✕</button>
+            </div>
+            <form id="create-action-form" method="post" action="/corrective-actions/create">
+                @Html.AntiForgeryToken()
+                @if (Model.AssessmentInstanceId.HasValue)
+                {
+                    <input type="hidden" name="assessmentInstanceId" value="@Model.AssessmentInstanceId" />
+                }
+                @if (Model.CriterionId.HasValue)
+                {
+                    <input type="hidden" name="criterionId" value="@Model.CriterionId" />
+                }
+                <div class="modal-b" style="display:flex; flex-direction:column; gap:14px;">
+                    @if (!string.IsNullOrWhiteSpace(Model.SourceAssessmentTitle))
+                    {
+                        <div class="callout" style="margin:0;">
+                            <b>Linked Assessment:</b> @Model.SourceAssessmentTitle
+                        </div>
+                    }
+                    <div>
+                        <label for="ca-title" class="label">Action Title <span style="color:var(--red);">*</span></label>
+                        <input id="ca-title" name="title" type="text" class="input" required maxlength="250" placeholder="e.g., Improve weekly lesson planning" />
+                    </div>
+                    <div>
+                        <label for="ca-description" class="label">What needs improvement? <span style="color:var(--red);">*</span></label>
+                        <textarea id="ca-description" name="description" class="form-textarea" rows="3" required maxlength="2000" placeholder="Describe the observation finding and what needs to change..."></textarea>
+                    </div>
+                    <div class="grid cols2" style="gap:12px;">
+                        <div>
+                            <label for="ca-assignee" class="label">Assigned To <span style="color:var(--red);">*</span></label>
+                            <select id="ca-assignee" name="assignedToUserId" class="input" required>
+                                <option value="">Select staff member...</option>
+                                @foreach (var opt in Model.EligibleAssignees)
+                                {
+                                    <option value="@opt.UserId">@opt.DisplayLabel</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="ca-priority" class="label">Priority</label>
+                            <select id="ca-priority" name="priority" class="input">
+                                <option value="Low">Low</option>
+                                <option value="Medium" selected>Medium</option>
+                                <option value="High">High</option>
+                                <option value="Critical">Critical</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="ca-duedate" class="label">Due Date <span style="color:var(--red);">*</span></label>
+                        <input id="ca-duedate" name="dueDate" type="date" class="input" required min="@Model.MinDueDate" value="@Model.DefaultDueDate" />
+                    </div>
+                    <div>
+                        <label for="ca-expected" class="label">Expected Outcome / Instructions</label>
+                        <textarea id="ca-expected" name="expectedOutcome" class="form-textarea" rows="3" maxlength="2000" placeholder="What evidence or outcome should be submitted when complete?"></textarea>
+                    </div>
+                </div>
+                <div class="modal-f">
+                    <button type="button" class="btn" onclick="closeCreateActionModal()">Cancel</button>
+                    <button type="submit" id="btn-submit-create-action" class="btn primary">Create Action</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        function openCreateActionModal() {
+            var modal = document.getElementById('create-action-modal');
+            if (modal) {
+                modal.style.display = 'flex';
+                var titleInput = document.getElementById('ca-title');
+                if (titleInput) titleInput.focus();
+            }
+        }
+
+        function closeCreateActionModal() {
+            var modal = document.getElementById('create-action-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        (function () {
+            var form = document.getElementById('create-action-form');
+            var btn = document.getElementById('btn-submit-create-action');
+            if (form && btn) {
+                form.addEventListener('submit', function () {
+                    if (form.checkValidity()) {
+                        btn.disabled = true;
+                        btn.textContent = 'Creating Action...';
+                    }
+                });
+            }
+
+            @if (Model.OpenCreateModalOnLoad)
+            {
+                <text>openCreateActionModal();</text>
+            }
+        })();
+    </script>
+}

@@ -53,6 +53,7 @@ public class NavigationService : INavigationService
                 Item("Schools & Campuses", "/platform/organizations", "⌂", "tenants", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("Subscription & Plan", "/platform/subscriptions", "💳", "subscriptions", activePageKey),
                 Item("Analytics", "/analytics", "▥", "insights", activePageKey)
@@ -77,6 +78,7 @@ public class NavigationService : INavigationService
                 Item("Assign Assessments", "/assignments", "⇄", "assignments", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey)
@@ -174,7 +176,7 @@ public class NavigationService : INavigationService
             {
                 Item("My Assigned Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("My Observations", "/observations", "◈", "observations", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey)
+                Item("My Improvement Actions", "/corrective-actions", "⚑", "actions", activePageKey)
             }));
 
             sections.Add(new NavigationSection("Intelligence", new List<NavigationItem>
@@ -193,6 +195,7 @@ public class NavigationService : INavigationService
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -267,7 +270,7 @@ public class NavigationService : INavigationService
             {
                 Item("Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
-                Item("Actions", "/corrective-actions", "⚑", "actions", activePageKey),
+                Item("My Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Alerts", "/notifications", "♧", "notifications", activePageKey)
             };
         }

@@ -4,6 +4,29 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [Phase 6.3] - Corrective Actions Tracker (TSK-603) (2026-12-06)
+
+### Added
+- **Domain & Migration**:
+  - Extended `CorrectiveAction` with `AssessmentInstanceId`, `CriterionId`, `ExpectedOutcome`, `SubmittedForVerificationAtUtc`, `VerifiedAtUtc`, `VerifiedByUserId`, `VerifiedByName`, `ClosureRemarks`, `LastReturnReason`, `WasClosedLate`, and `RowVersion`.
+  - Extended `ActionStatus` (`ReturnedForWork = 6`, `Cancelled = 7`) and added `CorrectiveActionUpdateType`, `CorrectiveActionUpdate`, and `CorrectiveActionHistory`.
+  - Generated EF Core migration `20261206170811_Phase63CorrectiveActionsTracker` and idempotent SQL script `docs/migrations/20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql` (not applied to `EduScopeDb_New`).
+- **Application Service & REST API**:
+  - Implemented `ICorrectiveActionService` / `CorrectiveActionService` with deterministic lifecycle state machine, school-local timezone due date & overdue derivation, concurrency protection, `AuditLog` entries, teacher observation release privacy isolation, and student assessment linkage.
+  - Added `/api/v1/corrective-actions/*` endpoints in `CorrectiveActionsController`, including action-scoped evidence download (`/api/v1/corrective-actions/{id}/evidence/{fileId}`).
+- **MVC UI & Integration**:
+  - Replaced placeholder `/corrective-actions` with live board, authoritative KPI cards, role-aware filters, Create modal, and `/corrective-actions/{id}` detail/timeline/evidence workspace.
+  - Added **Create Improvement Action** links on approved `/observations/{id}` and `/tasks/{id}` supervisor views, and updated `NavigationService` for Teacher (`My Improvement Actions`) and oversight roles (`Owner`, `SchoolAdmin`).
+
+### Verified
+- Debug & Release builds: **0 Errors, 0 Warnings**.
+- Unit Tests: **70/70 Passed**.
+- Integration Tests: **247/247 Passed** across 2 consecutive runs against isolated disposable `EduScope_IT_*` databases.
+- Browser Verification: **14/14** headless Chrome CDP checks passed across `320px–1280px` against disposable `EduScope_IT_P63_Browser` (dropped after test).
+- Protected Databases (`EduScopeDb`, `EduScopeDb_New`, `EduScope_IT_20261130_074913_77806c05`): Strictly untouched.
+
+---
+
 ## [Unreleased] - Phase 5 Manual Testing Failures Investigation & Hotfix (2026-11-19)
 
 ### Fixed & Resolved

@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<IAssessmentExecutionService, AssessmentExecutionService>();
         services.AddScoped<IAssessmentReviewService, AssessmentReviewService>();
         services.AddScoped<IObservationService, ObservationService>();
+        services.AddScoped<ICorrectiveActionService, CorrectiveActionService>();
         services.AddScoped<IDashboardService, DashboardService>();
 
         return services;

@@ -117,6 +117,11 @@
                         @primaryApproveBtnLabel
                     </button>
                 </div>
+                @if (primaryStatus == "Approved" && primaryInstanceId != Guid.Empty && (User.IsInRole("Principal") || User.IsInRole("VicePrincipal") || User.IsInRole("AcademicHead") || User.IsInRole("SeniorCoordinator") || User.IsInRole("HOD") || User.IsInRole("HeadOfDepartment")))
+                {
+                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId&createForInstanceId=@primaryInstanceId" id="btn-task-create-action" class="btn sm primary">⚑ Create Improvement Action</a>
+                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId" class="btn sm">Corrective Actions</a>
+                }
             }
         </div>
     </div>

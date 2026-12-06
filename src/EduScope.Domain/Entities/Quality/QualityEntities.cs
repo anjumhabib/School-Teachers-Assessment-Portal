@@ -1,4 +1,5 @@
 using EduScope.Domain.Common;
+using EduScope.Domain.Entities.Assessments;
 using EduScope.Domain.Entities.Templates;
 using EduScope.Domain.Enums;
 
@@ -79,8 +80,15 @@ public class CorrectiveAction : AuditableEntity, IBranchScopedEntity
     public Guid SchoolId { get; set; }
     public Guid BranchId { get; set; }
 
+    public Guid? AssessmentInstanceId { get; set; }
+    public AssessmentInstance? AssessmentInstance { get; set; }
+
+    public Guid? CriterionId { get; set; }
+    public TemplateCriterion? Criterion { get; set; }
+
     public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public string? ExpectedOutcome { get; set; }
 
     public Guid AssignedToUserId { get; set; }
     public string AssignedToName { get; set; } = string.Empty;
@@ -92,9 +100,59 @@ public class CorrectiveAction : AuditableEntity, IBranchScopedEntity
     public ActionStatus Status { get; set; } = ActionStatus.Open;
 
     public DateTime DueDate { get; set; }
+    public DateTime? SubmittedForVerificationAtUtc { get; set; }
     public DateTime? ResolvedAtUtc { get; set; }
+    public DateTime? VerifiedAtUtc { get; set; }
+    public Guid? VerifiedByUserId { get; set; }
+    public string? VerifiedByName { get; set; }
     public DateTime? ClosedAtUtc { get; set; }
     public Guid? ClosedByUserId { get; set; }
+    public string? ClosureRemarks { get; set; }
+    public string? LastReturnReason { get; set; }
+    public bool WasClosedLate { get; set; }
 
     public string? LinkedItemReference { get; set; } // e.g. "T-1006"
+
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
+    public ICollection<CorrectiveActionUpdate> Updates { get; set; } = new List<CorrectiveActionUpdate>();
+    public ICollection<CorrectiveActionHistory> History { get; set; } = new List<CorrectiveActionHistory>();
+}
+
+public class CorrectiveActionUpdate : BaseEntity, ITenantScopedEntity
+{
+    public Guid TenantId { get; set; }
+    public Guid CorrectiveActionId { get; set; }
+    public CorrectiveAction? CorrectiveAction { get; set; }
+
+    public Guid AuthorUserId { get; set; }
+    public string AuthorName { get; set; } = string.Empty;
+    public string AuthorRole { get; set; } = string.Empty;
+
+    public CorrectiveActionUpdateType UpdateType { get; set; } = CorrectiveActionUpdateType.ProgressNote;
+    public string Notes { get; set; } = string.Empty;
+
+    public Guid? EvidenceFileId { get; set; }
+    public string? EvidenceFileName { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class CorrectiveActionHistory : BaseEntity, ITenantScopedEntity
+{
+    public Guid TenantId { get; set; }
+    public Guid CorrectiveActionId { get; set; }
+    public CorrectiveAction? CorrectiveAction { get; set; }
+
+    public Guid ActorUserId { get; set; }
+    public string ActorName { get; set; } = string.Empty;
+    public string ActorRole { get; set; } = string.Empty;
+
+    public string EventType { get; set; } = string.Empty;
+    public ActionStatus? PreviousStatus { get; set; }
+    public ActionStatus NewStatus { get; set; }
+    public string? Remarks { get; set; }
+    public Guid? EvidenceFileId { get; set; }
+
+    public DateTime OccurredAtUtc { get; set; } = DateTime.UtcNow;
 }

@@ -38,6 +38,11 @@
                     <button type="submit" id="btn-release-observation" class="btn sm primary">Release to Teacher</button>
                 </form>
             }
+            @if (Model.IsSupervisorView && Model.CanRelease)
+            {
+                <a href="/corrective-actions?assessmentInstanceId=@Model.AssessmentInstanceId&createForInstanceId=@Model.AssessmentInstanceId" id="btn-create-improvement-action" class="btn sm primary">⚑ Create Improvement Action</a>
+                <a href="/corrective-actions?assessmentInstanceId=@Model.AssessmentInstanceId" class="btn sm">Corrective Actions</a>
+            }
         </div>
     </div>
 

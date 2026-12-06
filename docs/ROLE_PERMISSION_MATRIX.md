@@ -119,3 +119,17 @@ When a user has multiple assigned roles, the landing page is resolved using the 
 - **Administrative Oversight (`Owner`, `SchoolAdmin`, `PlatformAdmin` with explicit tenant/branch context) & `Coordinator`**:
   - `Owner`, `SchoolAdmin`, and `PlatformAdmin` (in support context) have **read-only** observation oversight (`CanRelease = false`, `403 Forbidden` on `POST /release`).
   - `Coordinator` has no automatic observation release authority (`403 Forbidden` on `/awaiting-release` and `/release`).
+
+### Phase 6.3 Corrective Actions Tracker Policy (`/corrective-actions`, `/api/v1/corrective-actions/*`)
+
+- **Teacher**:
+  - Views **only** own assigned actions (`AssignedToUserId == CurrentUserId`). Actions linked to an unreleased `Teacher` observation (`IsReleased == false`) are hidden from lists, counts, and detail/evidence endpoints (`404 Not Found`) until the parent observation is released.
+  - Can `Start Work`, `Add Progress Update`, attach evidence, and `Submit for Verification` on own visible actions.
+  - Cannot create, assign/reassign, verify/close, return, reopen, or cancel (`403 Forbidden`).
+- **Coordinator**:
+  - Views and works on own assigned actions (`Start`, `Add Update`, `Submit`).
+  - Cannot self-verify or create/close other staff actions unless holding an explicit academic supervisory role (`403 Forbidden`).
+- **Academic Supervisors (`Principal`, `AcademicHead` school-scoped; `SeniorCoordinator`, `HOD` branch-scoped)**:
+  - May create actions (from approved assessments or branch-scoped), assign/reassign to active in-scope staff, edit non-closed details, `Verify & Close` (prohibited on self-assigned actions), `Return for More Work` (mandatory reason), `Reopen` (mandatory reason), and `Cancel` (mandatory reason).
+- **Administrative Oversight (`Owner`, `SchoolAdmin`, `PlatformAdmin` in tenant/support context)**:
+  - **Read-only** oversight (`CanCreate = false`, `CanVerifyAndClose = false`, `403 Forbidden` on creation/verification/return/reopen/cancel).
