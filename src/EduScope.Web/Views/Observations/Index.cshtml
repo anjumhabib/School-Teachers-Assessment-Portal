@@ -1,52 +1,434 @@
+@model EduScope.Web.Models.ObservationsIndexViewModel
 @{
-    ViewData["Title"] = "Teacher Released Observations — EduScope";
+    var activeTab = Model.ActiveTab;
+    bool showSupervisor = Model.IsSupervisorMode;
+    bool isMultiRoleWithTeacher = showSupervisor && Model.HasTeacherRole;
+
+    var displayedTeacher = activeTab switch
+    {
+        "new" or "awaiting_acknowledgement" => Model.TeacherObservations.Where(o => !o.IsAcknowledged).ToList(),
+        "acknowledged" => Model.TeacherObservations.Where(o => o.IsAcknowledged).ToList(),
+        _ => Model.TeacherObservations.ToList()
+    };
+
+    var displayedSupervisory = activeTab switch
+    {
+        "awaiting_release" => Model.AwaitingReleaseObservations.ToList(),
+        "released" => Model.SupervisoryObservations.Where(o => o.IsReleased).ToList(),
+        "acknowledged" => Model.SupervisoryObservations.Where(o => o.IsReleased && o.IsAcknowledged).ToList(),
+        _ => Model.SupervisoryObservations.ToList()
+    };
 }
 
-<!-- Module 06: My Observations -->
 <div id="view-observations" class="module-view">
     <div class="page-head">
         <div>
             <div class="eyebrow">Academic Feedback</div>
-            <h1>My Observations</h1>
-            <p class="lead">Approved coordinator feedback, evaluations and commendations released to the teacher.</p>
+            @if (showSupervisor && activeTab != "my")
+            {
+                <h1>Observations &amp; Release</h1>
+                <p class="lead">Release approved classroom observations to teachers and monitor acknowledgement status.</p>
+            }
+            else
+            {
+                <h1>My Observations</h1>
+                <p class="lead">View feedback from your classroom observations and acknowledge when you have read it.</p>
+            }
         </div>
     </div>
-    <div class="grid cols2">
-        <div class="card card-pad">
-            <div class="item-head">
-                <b>Lesson Plan Review</b>
-                <span class="tag green">Released</span>
-            </div>
-            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
-            <div class="stat-line">
-                <span>Assessment Score</span>
-                <strong style="color:var(--green); font-size:16px">95%</strong>
-            </div>
-            <div class="callout" style="margin:12px 0">
-                "Excellent alignment with learning goals. Activity transitions were smooth and differentiated tasks accommodated varied student abilities."
-            </div>
-            <div class="actions" style="margin-top:14px">
-                <a href="/tasks/T-1003" class="btn sm">View Details →</a>
-                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged and saved to file.')">Acknowledge</button>
+
+    @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+    {
+        <div id="obs-success-alert" class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @Model.SuccessMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div id="obs-error-alert" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @Model.ErrorMessage
+        </div>
+    }
+
+    @if (showSupervisor)
+    {
+        <div class="grid cols4" style="margin-bottom:16px;">
+            <a href="/observations?tab=awaiting_release" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Awaiting Release</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:@(Model.AwaitingReleaseCount > 0 ? "var(--amber)" : "var(--ink)");">@Model.AwaitingReleaseCount</div>
+            </a>
+            <a href="/observations?tab=released" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Released</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:var(--green);">@Model.ReleasedSupervisoryCount</div>
+            </a>
+            <a href="/observations?tab=acknowledged" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Acknowledged</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:var(--accent);">@Model.AcknowledgedSupervisoryCount</div>
+            </a>
+            <a href="/observations?tab=all" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Total Approved</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px;">@Model.SupervisoryObservations.Count</div>
+            </a>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center;">
+                <div class="tab-bar" style="display:flex; flex-wrap:wrap; gap:6px;">
+                    <a href="/observations?tab=awaiting_release" class="btn sm @(activeTab == "awaiting_release" ? "primary" : "")">Awaiting Release (@Model.AwaitingReleaseCount)</a>
+                    <a href="/observations?tab=released" class="btn sm @(activeTab == "released" ? "primary" : "")">Released (@Model.ReleasedSupervisoryCount)</a>
+                    <a href="/observations?tab=acknowledged" class="btn sm @(activeTab == "acknowledged" ? "primary" : "")">Acknowledged (@Model.AcknowledgedSupervisoryCount)</a>
+                    <a href="/observations?tab=all" class="btn sm @(activeTab == "all" ? "primary" : "")">All Observations (@Model.SupervisoryObservations.Count)</a>
+                    @if (isMultiRoleWithTeacher)
+                    {
+                        <a href="/observations?tab=my" class="btn sm @(activeTab == "my" ? "primary" : "")">My Observations (@Model.TotalTeacherCount)</a>
+                    }
+                </div>
+                <form method="get" action="/observations" style="display:flex; gap:8px; flex-wrap:wrap; max-width:100%;">
+                    <input type="hidden" name="tab" value="@activeTab" />
+                    <input type="search" name="search" value="@Model.Search" class="input" placeholder="Search teacher, rubric, or campus..." style="width:100%; max-width:260px;" />
+                    <button type="submit" class="btn sm">Filter</button>
+                </form>
             </div>
         </div>
-        <div class="card card-pad">
-            <div class="item-head">
-                <b>Classroom Observation</b>
-                <span class="tag green">Released</span>
+
+        @if (activeTab == "my" && isMultiRoleWithTeacher)
+        {
+            @if (Model.TeacherObservations.Count == 0)
+            {
+                <div class="card card-pad" style="text-align:center; padding:36px 20px;">
+                    <div style="font-size:28px; margin-bottom:8px;">◈</div>
+                    <h3>No Observations Available Yet</h3>
+                    <p class="subtle">Approved classroom observations released to you will appear here.</p>
+                </div>
+            }
+            else
+            {
+                <div class="grid cols2">
+                    @foreach (var item in Model.TeacherObservations)
+                    {
+                        <div class="card card-pad">
+                            <div class="item-head" style="gap:8px; flex-wrap:wrap;">
+                                <b>@item.Title</b>
+                                @if (item.IsAcknowledged)
+                                {
+                                    <span class="tag green">Acknowledged</span>
+                                }
+                                else
+                                {
+                                    <span class="tag blue">New Feedback</span>
+                                }
+                            </div>
+                            <p class="subtle small" style="margin-top:4px;">@item.SchoolName · @item.BranchName · @item.ObservationLocalDate.ToString("MMM d, yyyy")</p>
+                            <p class="subtle small">Evaluator: @item.EvaluatorName</p>
+                            <div class="actions" style="margin-top:12px;">
+                                <a href="/observations/@item.AssessmentInstanceId" class="btn sm primary">View Feedback</a>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else if (displayedSupervisory.Count == 0)
+        {
+            <div class="card card-pad" style="text-align:center; padding:36px 20px;">
+                <div style="font-size:28px; margin-bottom:8px;">◈</div>
+                <h3>@(activeTab == "awaiting_release" ? "No Observations Awaiting Release" : "No Observations Found")</h3>
+                <p class="subtle">@(activeTab == "awaiting_release" ? "All approved teacher observations have already been released." : "Approved teacher observations will appear here once finalized.")</p>
             </div>
-            <p class="subtle small">Grade 7-A · English · Evaluator: Sana Fatima</p>
-            <div class="stat-line">
-                <span>Assessment Score</span>
-                <strong style="color:var(--green); font-size:16px">88%</strong>
+        }
+        else
+        {
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Assessment</th>
+                                <th>Teacher</th>
+                                <th>School / Campus</th>
+                                <th>Approval Date</th>
+                                <th>Final Score</th>
+                                <th>Release Status</th>
+                                <th>Acknowledgement</th>
+                                <th style="text-align:right;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in displayedSupervisory)
+                            {
+                                <tr>
+                                    <td>
+                                        <div style="font-weight:600;">@item.Title</div>
+                                        <div class="subtle small">@item.TemplateName</div>
+                                    </td>
+                                    <td>@item.TeacherName</td>
+                                    <td>
+                                        <div>@item.SchoolName</div>
+                                        <div class="subtle small">@item.BranchName</div>
+                                    </td>
+                                    <td>@(item.ApprovedAtLocal?.ToString("MMM d, yyyy h:mm tt") ?? item.ObservationLocalDate.ToString("MMM d, yyyy"))</td>
+                                    <td>
+                                        @if (item.NormalizedPercentage.HasValue)
+                                        {
+                                            <strong>@item.NormalizedPercentage.Value.ToString("0.#")%</strong>
+                                        }
+                                        else
+                                        {
+                                            <span class="subtle small">Qualitative</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (item.IsReleased)
+                                        {
+                                            <span class="tag green">Released</span>
+                                            @if (item.ReleasedAtLocal.HasValue)
+                                            {
+                                                <div class="subtle small" style="margin-top:4px;">@item.ReleasedAtLocal.Value.ToString("MMM d, yyyy")</div>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.ReleasedByName))
+                                            {
+                                                <div class="subtle small">By @item.ReleasedByName</div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="tag amber">Awaiting Release</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (!item.IsReleased)
+                                        {
+                                            <span class="subtle small">Pending release</span>
+                                        }
+                                        else if (item.IsAcknowledged)
+                                        {
+                                            <span class="tag green">Acknowledged</span>
+                                            @if (item.AcknowledgedAtLocal.HasValue)
+                                            {
+                                                <div class="subtle small" style="margin-top:4px;">@item.AcknowledgedAtLocal.Value.ToString("MMM d, yyyy")</div>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.TeacherReflectionNotes))
+                                            {
+                                                <div class="subtle small">Reflection submitted</div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="tag">Awaiting Acknowledgement</span>
+                                        }
+                                    </td>
+                                    <td style="text-align:right;">
+                                        <div style="display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                                            <a href="/observations/@item.AssessmentInstanceId" class="btn sm">View Feedback</a>
+                                            @if (!item.IsReleased && item.CanRelease && Model.CanRelease)
+                                            {
+                                                <button type="button"
+                                                        class="btn sm primary js-open-release-modal"
+                                                        data-instance-id="@item.AssessmentInstanceId"
+                                                        data-title="@item.Title"
+                                                        data-teacher="@item.TeacherName">Release to Teacher</button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="callout" style="margin:12px 0">
-                "Active student participation throughout the lesson. Recommend increasing wait time after asking higher-order analytical questions."
-            </div>
-            <div class="actions" style="margin-top:14px">
-                <a href="/tasks/T-1001" class="btn sm">View Details →</a>
-                <button class="btn sm green" onclick="EduScope.showToast('Observation feedback acknowledged and saved to file.')">Acknowledge</button>
+        }
+    }
+    else
+    {
+        <div class="grid cols4" style="margin-bottom:16px;">
+            <a href="/observations?tab=all" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">All Observations</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px;">@Model.TotalTeacherCount</div>
+            </a>
+            <a href="/observations?tab=new" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">New Feedback</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:@(Model.UnacknowledgedTeacherCount > 0 ? "var(--accent)" : "var(--ink)");">@Model.UnacknowledgedTeacherCount</div>
+            </a>
+            <a href="/observations?tab=awaiting_acknowledgement" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Awaiting Acknowledgement</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:@(Model.UnacknowledgedTeacherCount > 0 ? "var(--amber)" : "var(--ink)");">@Model.UnacknowledgedTeacherCount</div>
+            </a>
+            <a href="/observations?tab=acknowledged" class="card card-pad kpi-card" style="text-decoration:none; color:inherit;">
+                <div class="subtle small">Acknowledged</div>
+                <div style="font-size:24px; font-weight:700; margin-top:4px; color:var(--green);">@Model.AcknowledgedTeacherCount</div>
+            </a>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center;">
+                <div class="tab-bar" style="display:flex; flex-wrap:wrap; gap:6px;">
+                    <a href="/observations?tab=all" class="btn sm @(activeTab == "all" ? "primary" : "")">All Observations (@Model.TotalTeacherCount)</a>
+                    <a href="/observations?tab=new" class="btn sm @(activeTab == "new" ? "primary" : "")">New Feedback (@Model.UnacknowledgedTeacherCount)</a>
+                    <a href="/observations?tab=awaiting_acknowledgement" class="btn sm @(activeTab == "awaiting_acknowledgement" ? "primary" : "")">Awaiting Acknowledgement (@Model.UnacknowledgedTeacherCount)</a>
+                    <a href="/observations?tab=acknowledged" class="btn sm @(activeTab == "acknowledged" ? "primary" : "")">Acknowledged (@Model.AcknowledgedTeacherCount)</a>
+                </div>
+                <form method="get" action="/observations" style="display:flex; gap:8px; flex-wrap:wrap; max-width:100%;">
+                    <input type="hidden" name="tab" value="@activeTab" />
+                    <input type="search" name="search" value="@Model.Search" class="input" placeholder="Search observations..." style="width:100%; max-width:240px;" />
+                    <button type="submit" class="btn sm">Filter</button>
+                </form>
             </div>
         </div>
-    </div>
+
+        @if (displayedTeacher.Count == 0)
+        {
+            <div class="card card-pad" style="text-align:center; padding:40px 20px;">
+                <div style="font-size:28px; margin-bottom:8px;">◈</div>
+                <h3>No Observations Found</h3>
+                <p class="subtle">
+                    @if (Model.TotalTeacherCount == 0)
+                    {
+                        <span>You do not have any released classroom observations yet. Once an observation is approved and released, it will appear here.</span>
+                    }
+                    else
+                    {
+                        <span>No observations match the selected filter.</span>
+                    }
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="grid cols2">
+                @foreach (var item in displayedTeacher)
+                {
+                    <div class="card card-pad">
+                        <div class="item-head" style="gap:8px; flex-wrap:wrap;">
+                            <b>@item.Title</b>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <span class="tag green">Released</span>
+                                @if (item.IsAcknowledged)
+                                {
+                                    <span class="tag blue">Acknowledged</span>
+                                }
+                                else
+                                {
+                                    <span class="tag amber">New Feedback</span>
+                                }
+                            </div>
+                        </div>
+
+                        <p class="subtle small" style="margin-top:6px;">
+                            @item.SchoolName · @item.BranchName · @item.ObservationLocalDate.ToString("MMM d, yyyy")
+                        </p>
+                        <p class="subtle small">Evaluator: <strong>@item.EvaluatorName</strong></p>
+
+                        <div class="stat-line" style="margin-top:10px;">
+                            <span>Final Score</span>
+                            @if (item.NormalizedPercentage.HasValue)
+                            {
+                                <strong style="color:var(--green); font-size:16px;">@item.NormalizedPercentage.Value.ToString("0.#")%</strong>
+                            }
+                            else
+                            {
+                                <span class="subtle small">Qualitative Feedback</span>
+                            }
+                        </div>
+
+                        <div class="stat-line">
+                            <span>Acknowledgement Status</span>
+                            @if (item.IsAcknowledged)
+                            {
+                                <span class="subtle small">Acknowledged @(item.AcknowledgedAtLocal?.ToString("MMM d, yyyy") ?? "")</span>
+                            }
+                            else
+                            {
+                                <span class="subtle small" style="color:var(--amber); font-weight:600;">Awaiting Acknowledgement</span>
+                            }
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(item.EvaluatorRemarks))
+                        {
+                            <div class="callout" style="margin:12px 0; white-space:pre-wrap;">@item.EvaluatorRemarks</div>
+                        }
+
+                        <div class="actions" style="margin-top:14px;">
+                            <a href="/observations/@item.AssessmentInstanceId" class="btn sm primary">View Feedback</a>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
 </div>
+
+@if (showSupervisor && Model.CanRelease)
+{
+    <div id="release-confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="release-modal-title" hidden style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1200; align-items:center; justify-content:center; padding:16px;">
+        <div class="card card-pad" style="max-width:460px; width:100%; box-shadow:0 20px 40px rgba(0,0,0,0.2);">
+            <h3 id="release-modal-title" style="margin-bottom:8px;">Release Observation to Teacher?</h3>
+            <p class="subtle small" style="margin-bottom:12px;">
+                Once released, this observation and its feedback will become visible to the teacher.
+            </p>
+            <div class="callout" style="margin-bottom:14px;">
+                <div><strong>Observation:</strong> <span id="release-modal-obs-title"></span></div>
+                <div style="margin-top:4px;"><strong>Teacher:</strong> <span id="release-modal-teacher-name"></span></div>
+            </div>
+            <form id="release-confirm-form" method="post" action="">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="/observations?tab=@activeTab" />
+                <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="btn-release-cancel" class="btn sm">Cancel</button>
+                    <button type="submit" id="btn-release-confirm" class="btn sm primary">Confirm Release</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var modal = document.getElementById('release-confirm-modal');
+            var form = document.getElementById('release-confirm-form');
+            var titleEl = document.getElementById('release-modal-obs-title');
+            var teacherEl = document.getElementById('release-modal-teacher-name');
+            var cancelBtn = document.getElementById('btn-release-cancel');
+            var confirmBtn = document.getElementById('btn-release-confirm');
+            if (!modal || !form) return;
+
+            function openModal(id, title, teacher) {
+                form.action = '/observations/' + encodeURIComponent(id) + '/release';
+                titleEl.textContent = title || 'Observation';
+                teacherEl.textContent = teacher || 'Teacher';
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Confirm Release';
+                modal.hidden = false;
+                modal.style.display = 'flex';
+                cancelBtn.focus();
+            }
+
+            function closeModal() {
+                modal.hidden = true;
+                modal.style.display = 'none';
+                form.action = '';
+            }
+
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('.js-open-release-modal');
+                if (btn) {
+                    openModal(btn.getAttribute('data-instance-id'), btn.getAttribute('data-title'), btn.getAttribute('data-teacher'));
+                    return;
+                }
+                if (e.target === modal) {
+                    closeModal();
+                }
+            });
+
+            cancelBtn.addEventListener('click', closeModal);
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && !modal.hidden) {
+                    closeModal();
+                }
+            });
+
+            form.addEventListener('submit', function () {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = 'Releasing...';
+            });
+        })();
+    </script>
+}

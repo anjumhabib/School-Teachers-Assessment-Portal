@@ -106,3 +106,16 @@ When a user has multiple assigned roles, the landing page is resolved using the 
 - **Read-Only Oversight Roles**:
   - `PlatformAdmin` (requires explicit tenant/branch support context on `/reviews`), `Owner`, and `SchoolAdmin` have **read-only oversight** (`CanApprove = false`, `CanReturn = false`, `403 Forbidden` on `POST /api/v1/assessment-reviews/{id}/approve` and `/return` unless the user also holds an explicit academic reviewer role).
   - Sidebar/mobile label: **Review Oversight** (`/reviews`).
+
+### Phase 6.2 Observation Release, Visibility & Acknowledgement Policy
+
+- **Teacher (`/observations`, `/observations/{id}`)**:
+  - Views **only** own `Approved`, `IsReleased = true`, `TargetType = Teacher` observations. Student batch assessments and unreleased `ManualRelease` observations are excluded (`404 Not Found` on direct GUID access).
+  - Can acknowledge own released observations (`POST /api/v1/observations/{id}/acknowledge`) with optional `TeacherReflectionNotes` (max 2000 chars); acknowledgement is idempotent and immutable.
+  - Cannot view another teacher's observations, cannot release observations (`403 Forbidden`), and cannot modify scores, responses, or approval history.
+- **Academic Supervisors (`Principal`, `VicePrincipal`, `AcademicHead`, `SeniorCoordinator`, `HOD`, `HeadOfDepartment`)**:
+  - View scoped approved teacher observations (both awaiting release and released/acknowledged).
+  - May release approved teacher observations under `ManualRelease` within their authorized school/branch scope (`POST /api/v1/observations/{id}/release`).
+- **Administrative Oversight (`Owner`, `SchoolAdmin`, `PlatformAdmin` with explicit tenant/branch context) & `Coordinator`**:
+  - `Owner`, `SchoolAdmin`, and `PlatformAdmin` (in support context) have **read-only** observation oversight (`CanRelease = false`, `403 Forbidden` on `POST /release`).
+  - `Coordinator` has no automatic observation release authority (`403 Forbidden` on `/awaiting-release` and `/release`).

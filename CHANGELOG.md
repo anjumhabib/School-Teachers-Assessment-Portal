@@ -3,6 +3,42 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 6.2 - TSK-602] - 2026-12-06 (Done — Formally Accepted by Product Owner)
+
+### P62-F04 & P62-F05 Remediation
+- **Staff Role Consistency & Account Role vs Scope Grant Clarity (`StaffContracts.cs`, `StaffManagementService.cs`, `Views/Staff/Index.cshtml`)**:
+  - Diagnosed Nosheen (`nosheen@gmail.com`) in `EduScopeDb_New`: `UserTenantMemberships.PrimaryRole = Coordinator (7)` and `AspNetUserRoles = Coordinator`, while `UserScopeGrants` had 2 active `SeniorCoordinator (6)` scope grants.
+  - Updated `StaffManagementService.UpdateStaffAsync` to sync `AspNetUserRoles` and `IsActive` when Account Role is updated via API; populated `StaffDto.ActiveScopeRoles`; updated `/staff` table header to **Account Roles** with secondary `Scope: <role>` badges and clarified **Branch / Grade / Subject Access** modal wording.
+  - Recorded missing `/staff` UI capabilities (edit user details, change account role, deactivate user, Identity password reset) as `STAFF-DEBT-01` in `TASKS.md`.
+- **Global Form Field & Textarea Styling (`site.css`, `Views/Observations/Details.cshtml`)**:
+  - Added `.field`, `.field > label`, `.form-textarea`, `.textarea`, and `textarea.input` styles in `site.css` (full width, `min-height: 110px`, `10px 12px` padding, vertical resize, focus ring) and applied `class="form-textarea"` to `#reflectionNotesInput`.
+
+### P62-F01 / P62-F02 / P62-F03 Remediation
+- **Friendly 404 (`ObservationsController.cs`, `Views/Observations/NotFound.cshtml`)**: Replaced generic browser 404 on `/observations/{id}` with the EduScope layout **Observation Not Available** view (`HTTP 404`, `"This observation could not be found, or you do not have permission to view it."`, **Back to My Observations** link, zero info disclosure).
+- **Staff Scope Grants UI & Validation (`Views/Staff/Index.cshtml`, `StaffManagementService.cs`)**: Added the missing **Role** column to the Active Scope Rules table, added `HOD` to `Role in Scope`, added revoke-and-recreate guidance under **+ Grant New Scope**, and added duplicate active scope grant validation (`InvalidOperationException` / `400 BadRequest`).
+- **P62-F01 Investigation & Regression Test (`Phase62ObservationReleaseIntegrationTests.cs`)**: Verified `EduScopeDb_New` student batch instances (`Hamza Ali`, `Adan Saeed`) genuinely passed Tier 1 (`Farah Iqbal`) and Tier 2 (`Nadia Siddiqui`); added `P62_F01_TwoTierStudentBatch_TwoStudents_IndependentProgression_And_FarahNadiaEligibility` and `P62_F03_StaffScopeGrant_AddsTeacherGrantWithoutModifyingExisting_And_RejectsDuplicate`.
+
+### Manual Acceptance Hotfix (View Feedback Partial Resolution & Release Confirmation Modal)
+- **Nested Rubric Partial Resolution (`Views/Tasks/_TaskCriterionItem.cshtml`)**: Updated both recursive `@await Html.PartialAsync("_TaskCriterionItem", ...)` calls (lines 49 and 258) to `"~/Views/Tasks/_TaskCriterionItem.cshtml"`, resolving `InvalidOperationException: The partial view '_TaskCriterionItem' was not found` when rendering `/observations/{id}` outside `TasksController`.
+- **Manual Release Confirmation Modal (`Views/Observations/Index.cshtml`)**: Replaced immediate form submission on **Release to Teacher** with an accessible `#release-confirm-modal` (**Release Observation to Teacher?**) displaying observation title, target teacher, explanation, **Cancel**, and **Confirm Release** (with Escape/backdrop cancel, anti-forgery token, and double-click submit guard).
+- **MT-62-01 Historical Observation Investigation**: Read-only SQL inspection of `EduScopeDb_New` confirmed 13 approved teacher records for `ayesha@greenfield.edu.pk` (10 historical with `IsReleased = 1`, `ReleasedAtUtc = NULL`, `ReleasedByUserId = NULL`; 3 newly approved) and 6 older `Subject Teacher` records with `NULL` `DomainUsers` mapping; `MT-62-01` is awaiting Product Owner retest with the fixed View Feedback page.
+
+### Observation Release, Teacher Visibility, Acknowledgement & Feedback
+- **Domain & Migration (`DomainEnums.cs`, `TenancyEntities.cs`, `AssessmentEntities.cs`, `EduScopeDbContext.cs`, `20261205085216_Phase62ObservationReleaseAndFeedback`)**:
+  - Added `ObservationReleaseMode` (`AutoOnApproval` default, `ManualRelease` optional) on `School`.
+  - Added `IsReleased`, `ReleasedAtUtc`, `ReleasedByUserId`, `ReleasePolicySnapshot`, `AcknowledgedAtUtc`, `AcknowledgedByUserId`, and `TeacherReflectionNotes` (max 2000 chars) on `AssessmentInstance`.
+  - Added deterministic historical compatibility upgrade SQL preserving visibility of previously approved teacher observations without fabricating release timestamps or actors, and generated `docs/migrations/20261205085216_Phase62ObservationReleaseAndFeedback_Idempotent.sql`.
+- **Services & Auto-Release (`ObservationService.cs`, `AssessmentReviewService.cs`, `AssessmentExecutionService.cs`, `ReviewEligibilityHelper.cs`, `SchoolBranchService.cs`)**:
+  - Implemented `IObservationService` / `ObservationService` for teacher observation listing, detail retrieval, awaiting-release queue, manual release, and idempotent/immutable teacher acknowledgement with reflection notes and `AuditLog` tracking.
+  - Integrated release policy evaluation at final approval in `AssessmentReviewService.ApproveAssessmentAsync` (Single-Tier and Two-Tier Tier 2 only).
+  - Hardened `AssessmentExecutionService` so teachers cannot bypass `ManualRelease` via `/api/v1/assessments` or `/api/v1/tasks`.
+- **REST API & MVC UI (`SchoolsController.cs`, `ObservationsController.cs`, `SettingsController.cs`, `Views/Settings/Index.cshtml`, `Views/Observations/Index.cshtml`, `Views/Observations/Details.cshtml`, `NavigationService.cs`)**:
+  - Added `PUT /api/v1/schools/{id}/release-policy` and `/api/v1/observations` (`GET`, `GET /{id}`, `GET /awaiting-release`, `GET /supervisory`, `POST /{id}/release`, `POST /{id}/acknowledge`).
+  - Replaced placeholder `/observations` with plain-language **My Observations** (Teacher) and **Observations & Release** (Supervisor/Oversight), plus `/observations/{id}` reusing `_TaskCriterionItem.cshtml` in read-only mode with **Acknowledge Observation** and **My Reflection (Optional)**.
+- **Verification**:
+  - Added `Phase62ObservationReleaseUnitTests.cs` (5 tests), `Phase62ObservationReleaseIntegrationTests.cs` (9 comprehensive scenarios A–K including historical upgrade & `Task.WhenAll` concurrency), and `Phase62ObservationsWebTests.cs` (13 web/navigation tests).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **67/67** Unit tests, **234/234** Integration tests across two consecutive runs, real database-backed Puppeteer browser verification (`320px–1280px`), and protected databases strictly untouched.
+
 ## [Phase 6.1 - TSK-601] - 2026-12-05 (Done — Formally Accepted by Product Owner)
 
 ### Final Phase 6.1 Acceptance Fixes & Template Builder (`P61-04`, Oversight Policy, `TPL-01`..`TPL-04`)

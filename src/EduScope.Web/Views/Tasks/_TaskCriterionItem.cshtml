@@ -46,7 +46,7 @@
         <div class="criterion-children">
             @foreach (var child in Model.Children)
             {
-                @await Html.PartialAsync("_TaskCriterionItem", child, ViewData)
+                @await Html.PartialAsync("~/Views/Tasks/_TaskCriterionItem.cshtml", child, ViewData)
             }
         </div>
     }
@@ -255,7 +255,7 @@ else
         <div class="criterion-children">
             @foreach (var child in Model.Children)
             {
-                @await Html.PartialAsync("_TaskCriterionItem", child, ViewData)
+                @await Html.PartialAsync("~/Views/Tasks/_TaskCriterionItem.cshtml", child, ViewData)
             }
         </div>
     }

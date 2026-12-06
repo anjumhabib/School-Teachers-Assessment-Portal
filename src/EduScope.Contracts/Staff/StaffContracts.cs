@@ -9,6 +9,7 @@ public class StaffDto
     public string? PhoneNumber { get; set; }
     public bool IsActive { get; set; }
     public string Role { get; set; } = string.Empty;
+    public List<string> ActiveScopeRoles { get; set; } = new();
     public List<string> AssignedBranches { get; set; } = new();
     public int ActiveScopesCount { get; set; }
     public DateTime CreatedAtUtc { get; set; }

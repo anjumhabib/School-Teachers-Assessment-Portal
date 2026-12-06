@@ -173,6 +173,11 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.Property(p => p.ScorePercentage).HasPrecision(5, 2);
         });
 
+        modelBuilder.Entity<School>(b =>
+        {
+            b.Property(s => s.ObservationReleaseMode).HasDefaultValue(ObservationReleaseMode.AutoOnApproval);
+        });
+
         modelBuilder.Entity<AssessmentInstance>(b =>
         {
             b.Property(p => p.RawScoreEarned).HasPrecision(9, 2);
@@ -181,6 +186,9 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.Property(p => p.ApprovalPolicySnapshot).HasDefaultValue(ApprovalMode.SingleTier);
             b.Property(p => p.RequiredApprovalTiers).HasDefaultValue(1);
             b.Property(p => p.CurrentApprovalTier).HasDefaultValue(1);
+            b.Property(p => p.IsReleased).HasDefaultValue(false);
+            b.Property(p => p.TeacherReflectionNotes).HasMaxLength(2000);
+            b.HasIndex(p => new { p.TenantId, p.TargetType, p.Status, p.IsReleased, p.TargetId });
         });
 
         modelBuilder.Entity<AssessmentApprovalHistory>(b =>

@@ -168,7 +168,14 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 !_tenantContext.HasRole(SystemRole.Coordinator) &&
                 !_tenantContext.HasRole(SystemRole.HOD))
             {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
+                                          occ.Status == TaskOccurrenceStatus.Approved &&
+                                          await _context.AssessmentInstances.AnyAsync(a =>
+                                              a.TaskOccurrenceId == occ.Id &&
+                                              a.TargetId == _tenantContext.UserId &&
+                                              a.TargetType == AssessmentTargetType.Teacher &&
+                                              a.Status == AssessmentStatus.Approved &&
+                                              a.IsReleased, ct);
                 if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
                 {
                     return null;
@@ -235,7 +242,14 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 !_tenantContext.HasRole(SystemRole.Coordinator) &&
                 !_tenantContext.HasRole(SystemRole.HOD))
             {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
+                                          occ.Status == TaskOccurrenceStatus.Approved &&
+                                          await _context.AssessmentInstances.AnyAsync(a =>
+                                              a.TaskOccurrenceId == occ.Id &&
+                                              a.TargetId == _tenantContext.UserId &&
+                                              a.TargetType == AssessmentTargetType.Teacher &&
+                                              a.Status == AssessmentStatus.Approved &&
+                                              a.IsReleased, ct);
                 if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
                 {
                     return null;
@@ -470,7 +484,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 !_tenantContext.HasRole(SystemRole.Coordinator) &&
                 !_tenantContext.HasRole(SystemRole.HOD))
             {
-                bool isTargetOfApproved = inst.TargetId == _tenantContext.UserId && inst.Status == AssessmentStatus.Approved;
+                bool isTargetOfApproved = inst.TargetId == _tenantContext.UserId &&
+                                          inst.TargetType == AssessmentTargetType.Teacher &&
+                                          inst.Status == AssessmentStatus.Approved &&
+                                          inst.IsReleased;
                 bool isAssignedEvaluator = inst.EvaluatorUserId == _tenantContext.UserId;
                 if (!isTargetOfApproved && !isAssignedEvaluator)
                 {
@@ -873,7 +890,14 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 !_tenantContext.HasRole(SystemRole.Coordinator) &&
                 !_tenantContext.HasRole(SystemRole.HOD))
             {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId && occ.Status == TaskOccurrenceStatus.Approved;
+                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
+                                          occ.Status == TaskOccurrenceStatus.Approved &&
+                                          await _context.AssessmentInstances.AnyAsync(a =>
+                                              a.TaskOccurrenceId == occ.Id &&
+                                              a.TargetId == _tenantContext.UserId &&
+                                              a.TargetType == AssessmentTargetType.Teacher &&
+                                              a.Status == AssessmentStatus.Approved &&
+                                              a.IsReleased, ct);
                 if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
                 {
                     return null;
@@ -1153,8 +1177,12 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (isStaffOrTeacherOnly)
         {
             var teacherId = _tenantContext.UserId;
-            // Teachers can only view approved/released observations where they are the designated target
-            query = query.Where(a => a.TargetId == teacherId && a.Status == AssessmentStatus.Approved);
+            // Teachers can only view approved & released teacher observations where they are the designated target
+            query = query.Where(a =>
+                a.TargetId == teacherId &&
+                a.TargetType == AssessmentTargetType.Teacher &&
+                a.Status == AssessmentStatus.Approved &&
+                a.IsReleased);
         }
 
         if (branchId.HasValue)

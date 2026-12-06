@@ -34,6 +34,21 @@ internal static class ReviewEligibilityHelper
                 (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId));
     }
 
+    public static bool CanReleaseObservation(AssessmentInstance inst, ICurrentTenantContext tenantContext)
+    {
+        if (!tenantContext.IsPlatformAdmin && tenantContext.TenantId != Guid.Empty && inst.TenantId != tenantContext.TenantId)
+            return false;
+
+        bool hasPrincipalOrHead = (tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                                  (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
+        bool hasBranchAcademicSupervisor = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
+                                           (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId);
+
+        // Administrative/oversight roles (Owner, PlatformAdmin, SchoolAdmin) and plain Coordinators
+        // do NOT get observation release authority unless they also hold an explicit academic supervisor role.
+        return hasPrincipalOrHead || hasBranchAcademicSupervisor;
+    }
+
     public static bool CanActOnCurrentTier(AssessmentInstance inst, ICurrentTenantContext tenantContext, out string? deniedReason)
     {
         deniedReason = null;

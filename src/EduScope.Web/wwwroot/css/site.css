@@ -1799,5 +1799,48 @@ body.review-drawer-open {
   }
 }
 
+/* Global Form Field & Textarea Styling (P62-F05) */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.field > label {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.form-textarea,
+.textarea,
+textarea.input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 110px;
+  padding: 10px 12px;
+  border: 1px solid #d5deec;
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.form-textarea:focus,
+.textarea:focus,
+textarea.input:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(40, 99, 230, 0.14);
+}
+
+
 
 

@@ -52,6 +52,7 @@ public class NavigationService : INavigationService
                 Item("Org Dashboard", "/organization/dashboard", "▦", "org-dashboard", activePageKey),
                 Item("Schools & Campuses", "/platform/organizations", "⌂", "tenants", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
+                Item("Observations", "/observations", "◈", "observations", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("Subscription & Plan", "/platform/subscriptions", "💳", "subscriptions", activePageKey),
                 Item("Analytics", "/analytics", "▥", "insights", activePageKey)
@@ -75,6 +76,7 @@ public class NavigationService : INavigationService
                 Item("Dashboard", "/dashboard", "▦", "overview", activePageKey),
                 Item("Assign Assessments", "/assignments", "⇄", "assignments", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Observations", "/observations", "◈", "observations", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey)
@@ -105,6 +107,7 @@ public class NavigationService : INavigationService
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Assign Assessments", "/assignments", "⇄", "assignments", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Observations", "/observations", "◈", "observations", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -149,6 +152,7 @@ public class NavigationService : INavigationService
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
+                Item("Observations", "/observations", "◈", "observations", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -188,6 +192,7 @@ public class NavigationService : INavigationService
             {
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
+                Item("Observations", "/observations", "◈", "observations", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));

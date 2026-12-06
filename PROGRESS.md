@@ -34,11 +34,11 @@
   - **Phase 5.5.4 (TSK-520) — Principal Review Drawer & One-Click Approval Workflow (`docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
   - **Phase 5.5.5 (TSK-521) — Print Stylesheet & Clean Observation Sheets — Conditionally Accepted & Merged (`0456e171140122603585131fbaf2d796bce7b95d`); print refinements deferred under `PRINT-DEBT-01`..`PRINT-DEBT-04`**
   - **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow + Template Builder Correctness (`docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`) — Done & Formally Accepted by Product Owner on December 5, 2026**
-- **Next Active Milestone**: **Phase 6.2 (`TSK-602`) — Observation Release, Teacher Visibility, Acknowledgement & Feedback** (not yet started)
-- **Queued Phase 6 Milestones**: `TSK-603` (Corrective Actions Tracker) — not yet started
-- **Overall Completion**: ~98.8%
-- **Last Updated**: 2026-12-05
-- **Test Suite Status**: Verified on `feature/phase-6-1-multi-tier-approval`: clean Debug & Release builds (`0 errors`); **62/62 Unit Tests (100% Green)**; **213/213 Integration Tests (100% Green across two consecutive full runs)**; Puppeteer browser verification passed for navigation (`PlatformAdmin`/`Principal`/`SeniorCoordinator`/`HOD`/`Coordinator`/`Teacher`), `P61-04` (HOD return attribution + collapsible full-page history + batch student isolation), Template Builder `TPL-01`–`TPL-04` (unchecked `Required`, `Informational`/`NoneGroup` dynamic rules, child `ParentId` preservation on edit, atomic rubric rearrangement), and `320px–1280px` zero horizontal overflow against disposable `EduScope_IT_P61_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` untouched by automated tests.
+  - **Phase 6.2 (TSK-602) — Observation Release, Teacher Visibility, Acknowledgement & Feedback (`docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`) — Done & Formally Accepted by Product Owner on December 6, 2026**
+- **Next Active Milestone**: **`TSK-603` (Corrective Actions Tracker)** — `NotStarted` (and high-priority deferred `STAFF-DEBT-01` Staff Management enhancement awaiting scheduling)
+- **Overall Completion**: ~99.2%
+- **Last Updated**: 2026-12-06
+- **Test Suite Status**: Verified on `feature/phase-6-2-observation-release-feedback` and merged `main`: clean Debug & Release builds (`0 errors, 0 warnings`); **67/67 Unit Tests (100% Green)**; **238/238 Integration Tests (100% Green)**; real database-backed Puppeteer browser verification passed across `320px–1280px` against disposable `EduScope_IT_P62_Browser`. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched by automated tests.
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026 (all critical assignment and occurrence workflows passed; native mobile template dropdown limitation explicitly deferred as future UX technical debt). **Phase 5.5.3 (TSK-519) formally accepted by Product Owner on 3 December 2026 (`MT-553-01` through `MT-553-07`: ALL PASS; zero outstanding defects). Phase 5.5.4 (TSK-520) formally accepted by Product Owner on 3 December 2026 (`MT-554-01`–`MT-554-07`, `MT-554-08` after hotfix, and `MT-554-09`: ALL PASS; `HT-554-01`–`HT-554-05` covered by final hotfix confirmation; physical-device keyboard testing noted as unverified nonblocking follow-up).**
 
 ---
@@ -49,10 +49,23 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **UX-DEBT-01** | Phase 5.5.2 | Mobile native `<select>` dropdown menu popup expands wider than the screen viewport on narrow devices (320px–375px) when template titles are long. Input box itself is constrained (`max-width: 100%`), but the operating system / browser popup extends horizontally. | Replace native `<select>` with a searchable modal selector or Select2 dropdown with input filtering and auto-truncation. | Future UX Polish / Select2 Enhancement | **Deferred (Explicit Product Owner Acceptance)** |
 | **PRINT-DEBT-01..04** | Phase 5.5.5 | Student print identity/status accuracy, pagination fragmentation, professional PDF/print design, and full print validation matrix. | Address in dedicated post-Phase 6 print refinement pass. | Future Print Refinement | **Deferred (Conditional Phase 5.5.5 Acceptance)** |
+| **STAFF-DEBT-01** | Phase 6.2 | **High Priority** — Staff Management UI (`/staff`) lacks self-service account editing: edit user details, change Account Role (`PUT /api/v1/staff/{id}` now syncs `AspNetUserRoles`), deactivate users safely, and Identity-backed password reset. | Build dedicated Staff Edit / Deactivate / Password Reset modal and invalidate/refresh stale auth claims on role/status changes. | Future Staff Management Enhancement | **Deferred (Explicit Product Owner Acceptance)** |
 
 ---
 
 ## Phase Execution Summary
+
+### Phase 6.2: Observation Release, Teacher Visibility, Acknowledgement & Feedback (TSK-602)
+- **Status**: **Done — Formally Accepted by Product Owner on December 6, 2026**
+- **Branch**: `feature/phase-6-2-observation-release-feedback` (branched from `main` `579a5c97c099f7f19143de5726fbd709b298170b`)
+- **Deliverable**: `docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`
+- **Implemented Changes**:
+  1. **School-Level Release Policy**: Added `ObservationReleaseMode` (`AutoOnApproval` default, `ManualRelease` optional) on `School`, `PUT /api/v1/schools/{id}/release-policy`, and `/settings` policy selector.
+  2. **Release & Acknowledgement Persistence**: Added `IsReleased`, `ReleasedAtUtc`, `ReleasedByUserId`, `ReleasePolicySnapshot`, `AcknowledgedAtUtc`, `AcknowledgedByUserId`, and `TeacherReflectionNotes` (max 2000 chars) on `AssessmentInstance` with composite index and EF Core migration `20261205085216_Phase62ObservationReleaseAndFeedback` + idempotent SQL script.
+  3. **Historical Compatibility**: Deterministic SQL upgrade rule sets `IsReleased = 1` for pre-Phase-6.2 `Approved` (`Status = 4`) `Teacher` (`TargetType = 1`) observations without fabricating `ReleasedAtUtc` or `ReleasedByUserId`, while leaving unapproved and student records unreleased.
+  4. **Service, Auto-Release & Security**: Implemented `IObservationService` / `ObservationService`, integrated auto-release at final approval in `AssessmentReviewService` (respecting `TwoTier` Tier 2 finalization), hardened `AssessmentExecutionService` teacher queries, enforced idempotent/immutable release & acknowledgement with concurrency handling and `AuditLog` entries.
+  5. **REST API & MVC UI**: Added `ObservationsController` (`/api/v1/observations/*`) and replaced the placeholder `/observations` screen with Teacher **My Observations** (`All Observations`, `New Feedback`, `Awaiting Acknowledgement`, `Acknowledged`), `/observations/{id}` feedback & **Acknowledge Observation** + **My Reflection (Optional)** reusing `_TaskCriterionItem.cshtml`, and Supervisor **Awaiting Release** / **Release to Teacher** queue.
+- **Database Safety**: Migration `20261205085216_Phase62ObservationReleaseAndFeedback` was applied cleanly to `ANJUM-MAC / EduScopeDb_New` under explicit Product Owner authorization after taking verified backup `EduScopeDb_New_PrePhase62_20261205_154727.bak` (16 historical approved teacher observations marked `IsReleased = 1` with `NULL` release timestamps/actors). `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain `ONLINE` and strictly untouched by automated tests.
 
 ### Phase 6.1: Review & Multi-Tier Approval Workflow (TSK-601)
 - **Status**: **Done — Formally Accepted by Product Owner on December 5, 2026**

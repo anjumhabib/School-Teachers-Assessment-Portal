@@ -1,0 +1,268 @@
+@model EduScope.Contracts.Observations.ObservationDetailDto
+@{
+    var successMessage = ViewBag.SuccessMessage as string;
+    var errorMessage = ViewBag.ErrorMessage as string;
+    ViewData["IsReadOnly"] = true;
+}
+
+<div id="view-observation-details" class="module-view">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Observation Feedback</div>
+            <h1>@Model.Title</h1>
+            <p class="lead">
+                Teacher: <strong>@Model.TeacherName</strong> ·
+                @Model.SchoolName (@Model.BranchName) ·
+                @Model.ObservationLocalDate.ToString("MMM d, yyyy")
+                @if (!string.IsNullOrWhiteSpace(Model.GradeName))
+                {
+                    <span> · @Model.GradeName</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.SectionName))
+                {
+                    <span> (@Model.SectionName)</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.SubjectName))
+                {
+                    <span> · @Model.SubjectName</span>
+                }
+            </p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <a href="/observations" class="btn sm">← Back to Observations</a>
+            @if (!Model.IsReleased && Model.CanRelease)
+            {
+                <form method="post" action="/observations/@Model.AssessmentInstanceId/release" style="display:inline;">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="/observations/@Model.AssessmentInstanceId" />
+                    <button type="submit" id="btn-release-observation" class="btn sm primary">Release to Teacher</button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div id="obs-detail-success" class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+            <b>Success:</b> @successMessage
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div id="obs-detail-error" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+            <b>Error:</b> @errorMessage
+        </div>
+    }
+
+    <!-- Summary Header Card -->
+    <div class="grid cols4" style="margin-bottom:16px;">
+        <div class="card card-pad">
+            <div class="subtle small">Assessment Status</div>
+            <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span class="tag green">@Model.Status</span>
+                @if (Model.IsReleased)
+                {
+                    <span class="tag blue">Released</span>
+                }
+                else
+                {
+                    <span class="tag amber">Awaiting Release</span>
+                }
+            </div>
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Final Score</div>
+            <div style="font-size:22px; font-weight:700; margin-top:4px; color:var(--green);">
+                @if (Model.NormalizedPercentage.HasValue)
+                {
+                    @($"{Model.NormalizedPercentage.Value:0.#}%")
+                }
+                else
+                {
+                    <span style="font-size:15px; color:var(--muted);">Qualitative</span>
+                }
+            </div>
+            @if (Model.RawScoreEarned.HasValue && Model.MaxScorePossible.HasValue && Model.MaxScorePossible.Value > 0)
+            {
+                <div class="subtle small">@Model.RawScoreEarned.Value.ToString("0.##") / @Model.MaxScorePossible.Value.ToString("0.##") points</div>
+            }
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Evaluator</div>
+            <div style="font-weight:600; margin-top:6px;">@Model.EvaluatorName</div>
+            @if (Model.ApprovedAtLocal.HasValue)
+            {
+                <div class="subtle small">Approved @Model.ApprovedAtLocal.Value.ToString("MMM d, yyyy")</div>
+            }
+        </div>
+        <div class="card card-pad">
+            <div class="subtle small">Acknowledgement</div>
+            <div style="margin-top:6px;">
+                @if (!Model.IsReleased)
+                {
+                    <span class="tag amber">Awaiting Release</span>
+                }
+                else if (Model.IsAcknowledged)
+                {
+                    <span class="tag green">Acknowledged</span>
+                    @if (Model.AcknowledgedAtLocal.HasValue)
+                    {
+                        <div class="subtle small" style="margin-top:4px;">@Model.AcknowledgedAtLocal.Value.ToString("MMM d, yyyy h:mm tt")</div>
+                    }
+                }
+                else
+                {
+                    <span class="tag amber">Awaiting Acknowledgement</span>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Overall Evaluator & Supervisor Remarks -->
+    @if (!string.IsNullOrWhiteSpace(Model.EvaluatorRemarks) || !string.IsNullOrWhiteSpace(Model.ReviewRemarks))
+    {
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:10px;">Overall Feedback</h3>
+            @if (!string.IsNullOrWhiteSpace(Model.EvaluatorRemarks))
+            {
+                <div style="margin-bottom:10px;">
+                    <div class="subtle small" style="font-weight:600; margin-bottom:4px;">Evaluator Remarks (@Model.EvaluatorName)</div>
+                    <div class="callout" style="white-space:pre-wrap;">@Model.EvaluatorRemarks</div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.ReviewRemarks))
+            {
+                <div>
+                    <div class="subtle small" style="font-weight:600; margin-bottom:4px;">Supervisor Feedback@(string.IsNullOrWhiteSpace(Model.ApprovedByName) ? "" : $" ({Model.ApprovedByName})")</div>
+                    <div class="callout" style="white-space:pre-wrap; border-left-color:var(--accent);">@Model.ReviewRemarks</div>
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Teacher Acknowledgement & Reflection Section -->
+    @if (Model.IsAcknowledged)
+    {
+        <div id="acknowledgement-confirmed-card" class="card card-pad" style="margin-bottom:16px; border-left:4px solid var(--green);">
+            <div class="item-head">
+                <h3>Acknowledged</h3>
+                <span class="tag green">Confirmed</span>
+            </div>
+            <p class="subtle small" style="margin-top:4px;">
+                Readership confirmed
+                @if (Model.AcknowledgedAtLocal.HasValue)
+                {
+                    <span>on <strong>@Model.AcknowledgedAtLocal.Value.ToString("MMM d, yyyy 'at' h:mm tt")</strong></span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.AcknowledgedByName))
+                {
+                    <span>by <strong>@Model.AcknowledgedByName</strong></span>
+                }.
+            </p>
+            @if (!string.IsNullOrWhiteSpace(Model.TeacherReflectionNotes))
+            {
+                <div style="margin-top:12px;">
+                    <div class="subtle small" style="font-weight:600; margin-bottom:4px;">My Reflection</div>
+                    <div id="teacher-reflection-display" class="callout" style="white-space:pre-wrap;">@Model.TeacherReflectionNotes</div>
+                </div>
+            }
+            else
+            {
+                <p class="subtle small" style="margin-top:8px;">No reflection notes were added.</p>
+            }
+        </div>
+    }
+    else if (Model.CanAcknowledge)
+    {
+        <div id="acknowledgement-form-card" class="card card-pad" style="margin-bottom:16px; border-left:4px solid var(--accent);">
+            <h3 style="margin-bottom:8px;">Acknowledge Observation</h3>
+            <form id="acknowledge-form" method="post" action="/observations/@Model.AssessmentInstanceId/acknowledge">
+                @Html.AntiForgeryToken()
+                <div style="margin-bottom:14px;">
+                    <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; font-weight:600;">
+                        <input type="checkbox" id="confirmReadCheckbox" name="confirmRead" value="true" required style="margin-top:3px; width:18px; height:18px;" />
+                        <span>I confirm that I have read this observation and its feedback.</span>
+                    </label>
+                </div>
+
+                <div class="field" style="margin-bottom:12px;">
+                    <label for="reflectionNotesInput">My Reflection (Optional)</label>
+                    <textarea id="reflectionNotesInput" name="reflectionNotes" class="form-textarea" rows="4" maxlength="2000" placeholder="Share any thoughts, context, or planned next steps..."></textarea>
+                    <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px;">
+                        <span class="subtle small">You may share your comments or planned improvements. Acknowledging does not mean you agree with every finding.</span>
+                        <span id="reflection-char-count" class="subtle small">0 / 2000</span>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-acknowledge-observation" class="btn primary">Acknowledge Observation</button>
+                </div>
+            </form>
+        </div>
+    }
+
+    <!-- Hierarchical Rubric Breakdown (Reusing _TaskCriterionItem in Read-Only Mode) -->
+    <div class="card card-pad" style="margin-bottom:16px;">
+        <h3 style="margin-bottom:12px;">Observation Rubric &amp; Feedback</h3>
+        @if (Model.CriteriaTree != null && Model.CriteriaTree.Count > 0)
+        {
+            <div class="rubric-tree-readonly">
+                @foreach (var criterion in Model.CriteriaTree)
+                {
+                    @await Html.PartialAsync("~/Views/Tasks/_TaskCriterionItem.cshtml", criterion, ViewData)
+                }
+            </div>
+        }
+        else
+        {
+            <p class="subtle">No rubric criteria responses were recorded for this observation.</p>
+        }
+    </div>
+
+    @if (Model.IsSupervisorView && Model.ApprovalHistory.Count > 0)
+    {
+        <details class="card card-pad" style="margin-bottom:16px;">
+            <summary style="cursor:pointer; font-weight:600;">Approval &amp; Release Details (@Model.ApprovalHistory.Count)</summary>
+            <div style="margin-top:12px;">
+                @foreach (var h in Model.ApprovalHistory)
+                {
+                    <div style="padding:8px 0; border-bottom:1px solid var(--line);">
+                        <div><strong>@h.Decision</strong> by @h.ReviewerName (@h.ReviewerRole) — Tier @h.ApprovalTier</div>
+                        <div class="subtle small">@h.DecidedAtUtc.ToString("MMM d, yyyy h:mm tt") UTC</div>
+                        @if (!string.IsNullOrWhiteSpace(h.Remarks))
+                        {
+                            <div class="small" style="margin-top:4px; white-space:pre-wrap;">@h.Remarks</div>
+                        }
+                    </div>
+                }
+            </div>
+        </details>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            var textarea = document.getElementById('reflectionNotesInput');
+            var counter = document.getElementById('reflection-char-count');
+            if (textarea && counter) {
+                var updateCount = function () {
+                    counter.textContent = textarea.value.length + ' / 2000';
+                };
+                textarea.addEventListener('input', updateCount);
+                updateCount();
+            }
+
+            var form = document.getElementById('acknowledge-form');
+            var btn = document.getElementById('btn-acknowledge-observation');
+            if (form && btn) {
+                form.addEventListener('submit', function () {
+                    if (form.checkValidity()) {
+                        btn.disabled = true;
+                        btn.textContent = 'Recording Acknowledgement...';
+                    }
+                });
+            }
+        })();
+    </script>
+}

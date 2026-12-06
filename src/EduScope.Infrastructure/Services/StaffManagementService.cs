@@ -74,6 +74,7 @@ public class StaffManagementService : IStaffManagementService
             var primaryRole = membership?.PrimaryRole ?? SystemRole.Teacher;
             var activeGrants = u.ScopeGrants.Where(g => g.TenantId == tenantId && g.IsActive && !g.IsDeleted).ToList();
             var branches = activeGrants.Where(g => g.Branch != null).Select(g => g.Branch!.Name).Distinct().ToList();
+            var scopeRoles = activeGrants.Select(g => g.Role.ToString()).Distinct().ToList();
 
             return new StaffDto
             {
@@ -84,6 +85,7 @@ public class StaffManagementService : IStaffManagementService
                 PhoneNumber = u.PhoneNumber,
                 IsActive = u.IsActive,
                 Role = primaryRole.ToString(),
+                ActiveScopeRoles = scopeRoles,
                 AssignedBranches = branches,
                 ActiveScopesCount = activeGrants.Count,
                 CreatedAtUtc = u.CreatedAtUtc
@@ -254,7 +256,19 @@ public class StaffManagementService : IStaffManagementService
         {
             identityUser.FullName = request.FullName.Trim();
             identityUser.PhoneNumber = request.PhoneNumber?.Trim();
+            identityUser.IsActive = request.IsActive;
             await _userManager.UpdateAsync(identityUser);
+
+            var currentIdentityRoles = await _userManager.GetRolesAsync(identityUser);
+            var targetRoleName = systemRole.ToString();
+            if (!currentIdentityRoles.Contains(targetRoleName) || currentIdentityRoles.Count != 1)
+            {
+                if (currentIdentityRoles.Count > 0)
+                {
+                    await _userManager.RemoveFromRolesAsync(identityUser, currentIdentityRoles);
+                }
+                await _userManager.AddToRoleAsync(identityUser, targetRoleName);
+            }
         }
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -304,6 +318,25 @@ public class StaffManagementService : IStaffManagementService
             throw new KeyNotFoundException($"Branch with ID {request.BranchId} not found in this organization.");
 
         var systemRole = ParseRole(request.Role);
+        var normalizedGrade = string.IsNullOrWhiteSpace(request.ScopedGrade) ? null : request.ScopedGrade.Trim();
+        var normalizedSection = string.IsNullOrWhiteSpace(request.ScopedSection) ? null : request.ScopedSection.Trim().ToUpperInvariant();
+        var normalizedSubject = string.IsNullOrWhiteSpace(request.ScopedSubject) ? null : request.ScopedSubject.Trim();
+
+        bool duplicateExists = await _context.UserScopeGrants.IgnoreQueryFilters()
+            .AnyAsync(g => g.UserId == request.UserId
+                        && g.TenantId == tenantId
+                        && g.BranchId == branch.Id
+                        && g.Role == systemRole
+                        && g.ScopedGrade == normalizedGrade
+                        && g.ScopedSection == normalizedSection
+                        && g.ScopedSubject == normalizedSubject
+                        && g.IsActive
+                        && !g.IsDeleted, cancellationToken);
+
+        if (duplicateExists)
+        {
+            throw new InvalidOperationException($"An identical active '{systemRole}' scope grant already exists for this user.");
+        }
 
         var grant = new UserScopeGrant
         {
@@ -312,9 +345,9 @@ public class StaffManagementService : IStaffManagementService
             SchoolId = branch.SchoolId,
             BranchId = branch.Id,
             Role = systemRole,
-            ScopedGrade = string.IsNullOrWhiteSpace(request.ScopedGrade) ? null : request.ScopedGrade.Trim(),
-            ScopedSection = string.IsNullOrWhiteSpace(request.ScopedSection) ? null : request.ScopedSection.Trim().ToUpperInvariant(),
-            ScopedSubject = string.IsNullOrWhiteSpace(request.ScopedSubject) ? null : request.ScopedSubject.Trim(),
+            ScopedGrade = normalizedGrade,
+            ScopedSection = normalizedSection,
+            ScopedSubject = normalizedSubject,
             EffectiveFromUtc = request.EffectiveFromUtc,
             EffectiveToUtc = request.EffectiveToUtc,
             IsActive = true
