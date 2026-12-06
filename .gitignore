@@ -62,3 +62,6 @@ scratch/
 ## User Secrets & Local Environment Overrides
 *.local.json
 appsettings.*.local.json
+
+# Runtime uploaded attachments
+**/App_Data/
