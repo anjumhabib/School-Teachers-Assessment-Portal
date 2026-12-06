@@ -273,6 +273,7 @@ public class Phase62ObservationsWebTests : IClassFixture<EduScopeWebTestFactory>
         Assert.DoesNotContain("btn-save-draft", detailHtml);
         Assert.Contains("I confirm that I have read this observation and its feedback.", detailHtml);
         Assert.Contains("My Reflection (Optional)", detailHtml);
+        Assert.Contains("class=\"form-textarea\"", detailHtml);
         Assert.Contains("You may share your comments or planned improvements. Acknowledging does not mean you agree with every finding.", detailHtml);
         Assert.Contains("__RequestVerificationToken", detailHtml);
     }

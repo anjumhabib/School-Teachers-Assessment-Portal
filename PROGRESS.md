@@ -34,7 +34,7 @@
   - **Phase 5.5.4 (TSK-520) — Principal Review Drawer & One-Click Approval Workflow (`docs/EDUSCOPE_PHASE_5_5_4_PRINCIPAL_REVIEW_UX_COMPLETION_REPORT.md`) — Completed, Automated Tests Passed & Formally Accepted by Product Owner on December 3, 2026**
   - **Phase 5.5.5 (TSK-521) — Print Stylesheet & Clean Observation Sheets — Conditionally Accepted & Merged (`0456e171140122603585131fbaf2d796bce7b95d`); print refinements deferred under `PRINT-DEBT-01`..`PRINT-DEBT-04`**
   - **Phase 6.1 (TSK-601) — Review & Multi-Tier Approval Workflow + Template Builder Correctness (`docs/EDUSCOPE_PHASE_6_1_MULTI_TIER_APPROVAL_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TEMPLATE_BUILDER_CORRECTNESS_AND_REORDERING_REPORT.md`) — Done & Formally Accepted by Product Owner on December 5, 2026**
-  - **Phase 6.2 (TSK-602) — Observation Release, Teacher Visibility, Acknowledgement & Feedback (`docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`) — InReview (Hotfix Implemented, Awaiting Product Owner Retest)**
+  - **Phase 6.2 (TSK-602) — Observation Release, Teacher Visibility, Acknowledgement & Feedback (`docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`) — InReview (Final Acceptance Corrections Applied, Awaiting Product Owner Approval)**
 - **Next Active Milestone**: **Phase 6.2 (`TSK-602`)** (awaiting Product Owner migration authorization & manual acceptance); queued: **`TSK-603` (Corrective Actions Tracker)** — not yet started
 - **Overall Completion**: ~99.2%
 - **Last Updated**: 2026-12-05

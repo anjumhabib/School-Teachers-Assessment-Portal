@@ -966,4 +966,55 @@ public class Phase62ObservationReleaseIntegrationTests : IClassFixture<EduScopeA
         });
         Assert.Equal(HttpStatusCode.BadRequest, dupResp.StatusCode);
     }
+
+    [Fact]
+    public async Task P62_F04_AccountRoleVsScopeGrant_DistinctionAndUpdateStaffRoleSync()
+    {
+        var principalToken = await GetPrincipalTokenAsync();
+        var staff = await SendGetAsync<List<StaffDto>>("/api/v1/staff", principalToken);
+        var branches = await SendGetAsync<List<BranchDto>>("/api/v1/branches", principalToken);
+        var branch = branches.First();
+
+        var email = $"p62f04.{Guid.NewGuid():N}@greenfield.edu.pk";
+        var createResp = await SendPostAsync("/api/v1/staff", principalToken, new CreateStaffRequest
+        {
+            Email = email,
+            FullName = "Nosheen Test",
+            Role = "Coordinator",
+            BranchId = branch.Id,
+            Password = "Password123!"
+        });
+        createResp.EnsureSuccessStatusCode();
+        var created = (await createResp.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>())!.Data!;
+
+        // 1. Adding a SeniorCoordinator Scope Grant does NOT change Account Role
+        (await SendPostAsync($"/api/v1/staff/{created.UserId}/scopes", principalToken, new CreateScopeGrantRequest
+        {
+            UserId = created.UserId,
+            BranchId = branch.Id,
+            Role = "SeniorCoordinator",
+            ScopedGrade = "Grade 8"
+        })).EnsureSuccessStatusCode();
+
+        var listAfterScope = await SendGetAsync<List<StaffDto>>("/api/v1/staff", principalToken);
+        var dtoAfterScope = listAfterScope.First(s => s.UserId == created.UserId);
+        Assert.Equal("Coordinator", dtoAfterScope.Role);
+        Assert.Contains("SeniorCoordinator", dtoAfterScope.ActiveScopeRoles);
+
+        // 2. Updating Account Role via PUT /api/v1/staff/{id} syncs PrimaryRole & IdentityRole
+        var updateResp = await SendPutAsync($"/api/v1/staff/{created.UserId}", principalToken, new UpdateStaffRequest
+        {
+            FullName = "Nosheen Test",
+            Role = "SeniorCoordinator",
+            IsActive = true
+        });
+        updateResp.EnsureSuccessStatusCode();
+        var updatedDto = (await updateResp.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>())!.Data!;
+        Assert.Equal("SeniorCoordinator", updatedDto.Role);
+
+        // Newly authenticated session reflects SeniorCoordinator permissions
+        var newToken = await GetTokenAsync(email, "Password123!");
+        var awaitingResp = await SendGetRawAsync("/api/v1/observations/awaiting-release", newToken);
+        Assert.Equal(HttpStatusCode.OK, awaitingResp.StatusCode);
+    }
 }

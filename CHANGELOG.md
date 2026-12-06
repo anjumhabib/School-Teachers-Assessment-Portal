@@ -3,7 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.2 - TSK-602] - 2026-12-05 (Hotfix Implemented — Awaiting Product Owner Retest)
+## [Phase 6.2 - TSK-602] - 2026-12-06 (Final Acceptance Corrections — InReview, Awaiting Product Owner Approval)
+
+### P62-F04 & P62-F05 Remediation
+- **Staff Role Consistency & Account Role vs Scope Grant Clarity (`StaffContracts.cs`, `StaffManagementService.cs`, `Views/Staff/Index.cshtml`)**:
+  - Diagnosed Nosheen (`nosheen@gmail.com`) in `EduScopeDb_New`: `UserTenantMemberships.PrimaryRole = Coordinator (7)` and `AspNetUserRoles = Coordinator`, while `UserScopeGrants` had 2 active `SeniorCoordinator (6)` scope grants.
+  - Updated `StaffManagementService.UpdateStaffAsync` to sync `AspNetUserRoles` and `IsActive` when Account Role is updated via API; populated `StaffDto.ActiveScopeRoles`; updated `/staff` table header to **Account Roles** with secondary `Scope: <role>` badges and clarified **Branch / Grade / Subject Access** modal wording.
+  - Recorded missing `/staff` UI capabilities (edit user details, change account role, deactivate user, Identity password reset) as `STAFF-DEBT-01` in `TASKS.md`.
+- **Global Form Field & Textarea Styling (`site.css`, `Views/Observations/Details.cshtml`)**:
+  - Added `.field`, `.field > label`, `.form-textarea`, `.textarea`, and `textarea.input` styles in `site.css` (full width, `min-height: 110px`, `10px 12px` padding, vertical resize, focus ring) and applied `class="form-textarea"` to `#reflectionNotesInput`.
 
 ### P62-F01 / P62-F02 / P62-F03 Remediation
 - **Friendly 404 (`ObservationsController.cs`, `Views/Observations/NotFound.cshtml`)**: Replaced generic browser 404 on `/observations/{id}` with the EduScope layout **Observation Not Available** view (`HTTP 404`, `"This observation could not be found, or you do not have permission to view it."`, **Back to My Observations** link, zero info disclosure).

@@ -187,7 +187,7 @@
 
                 <div class="field" style="margin-bottom:12px;">
                     <label for="reflectionNotesInput">My Reflection (Optional)</label>
-                    <textarea id="reflectionNotesInput" name="reflectionNotes" class="textarea" rows="4" maxlength="2000" placeholder="Share any thoughts, context, or planned next steps..."></textarea>
+                    <textarea id="reflectionNotesInput" name="reflectionNotes" class="form-textarea" rows="4" maxlength="2000" placeholder="Share any thoughts, context, or planned next steps..."></textarea>
                     <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px;">
                         <span class="subtle small">You may share your comments or planned improvements. Acknowledging does not mean you agree with every finding.</span>
                         <span id="reflection-char-count" class="subtle small">0 / 2000</span>
@@ -226,7 +226,7 @@
             <div style="margin-top:12px;">
                 @foreach (var h in Model.ApprovalHistory)
                 {
-                    <div style="padding:8px 0; border-bottom:1px solid var(--border);">
+                    <div style="padding:8px 0; border-bottom:1px solid var(--line);">
                         <div><strong>@h.Decision</strong> by @h.ReviewerName (@h.ReviewerRole) — Tier @h.ApprovalTier</div>
                         <div class="subtle small">@h.DecidedAtUtc.ToString("MMM d, yyyy h:mm tt") UTC</div>
                         @if (!string.IsNullOrWhiteSpace(h.Remarks))
