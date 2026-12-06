@@ -1,6 +1,6 @@
 # EduScope — Phase 6.2 (TSK-602) Completion Report: Observation Release, Teacher Visibility, Acknowledgement & Feedback
 
-**Status**: **InReview — Fully Implemented and Automatically Verified, Awaiting Product Owner Migration Authorization and Manual Acceptance.**  
+**Status**: **Done — Formally Accepted by Product Owner on December 6, 2026.**  
 **Branch**: `feature/phase-6-2-observation-release-feedback` (branched from verified `origin/main` `579a5c97c099f7f19143de5726fbd709b298170b`)  
 **Date**: 2026-12-05  
 **Scope Guard**: `TSK-603` (Corrective Actions Tracker) has **not** been started.
@@ -98,7 +98,7 @@ flowchart LR
 
 ## 7. Protected Databases & Safe Deployment Instructions
 
-- **Protected Databases Verified Untouched**: `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` are `ONLINE` and unmodified (`EduScopeDb_New` remains at `20261203190722_Phase6MultiTierApproval`).
+- **Protected Databases & Authorized `EduScopeDb_New` Migration**: `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` are `ONLINE` and strictly untouched by automated tests. Under explicit Product Owner authorization, migration `20261205085216_Phase62ObservationReleaseAndFeedback` was applied cleanly to `ANJUM-MAC / EduScopeDb_New` after taking verified backup `EduScopeDb_New_PrePhase62_20261205_154727.bak` (`RESTORE VERIFYONLY WITH CHECKSUM` valid), marking 16 historical approved teacher observations `IsReleased = 1` with `NULL` release timestamps/actors and preserving all pre-migration row counts.
 - **Safe Deployment Steps (Only After Explicit Product Owner Authorization)**:
   1. Confirm exact target database (`ANJUM-MAC / EduScopeDb_New`).
   2. Take a full SQL Server backup (`BACKUP DATABASE [EduScopeDb_New] TO DISK = '...' WITH INIT, CHECKSUM;`) and verify with `RESTORE VERIFYONLY`.
@@ -123,4 +123,6 @@ Demo accounts (password `Password123!`):
 
 ## 9. Known Limitations / Deferred Items
 
-- None blocking Phase 6.2 acceptance. Pre-existing `PRINT-DEBT-01..04` (Phase 5.5.5) and `UX-DEBT-01` (Phase 5.5.2) remain tracked in `TASKS.md` / `PROGRESS.md`.
+- **Deferred Items**:
+  - `STAFF-DEBT-01` (High Priority, Phase 6.2): Staff Management UI (`/staff`) self-service account editing (edit user details, change Account Role, safe user deactivation without hard-delete, Identity-backed password reset, and auth-claim invalidation).
+  - Pre-existing `PRINT-DEBT-01..04` (Phase 5.5.5) and `UX-DEBT-01` (Phase 5.5.2) remain tracked in `TASKS.md` / `PROGRESS.md`.

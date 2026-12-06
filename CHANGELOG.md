@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 6.2 - TSK-602] - 2026-12-06 (Final Acceptance Corrections — InReview, Awaiting Product Owner Approval)
+## [Phase 6.2 - TSK-602] - 2026-12-06 (Done — Formally Accepted by Product Owner)
 
 ### P62-F04 & P62-F05 Remediation
 - **Staff Role Consistency & Account Role vs Scope Grant Clarity (`StaffContracts.cs`, `StaffManagementService.cs`, `Views/Staff/Index.cshtml`)**:
