@@ -4,6 +4,16 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [1.6.3] - Phase 6.3 Corrective Actions Tracker — Formally Accepted (2026-12-08)
+
+### Formal Acceptance & Closure
+- **Status:** **TSK-603 — Done, Formally Accepted by Product Owner (December 8, 2026)**.
+- **Manual Acceptance:** `HT-63-01` through `HT-63-08` ALL PASS, plus prior end-to-end Phase 6.3 workflow, privacy, scope, validation, deadline, and responsive UI acceptance.
+- **Database Migration Status:** `20261206170811_Phase63CorrectiveActionsTracker` already applied to `ANJUM-MAC / EduScopeDb_New` following verified backup `EduScopeDb_New_PrePhase63_20261206_224951.bak`.
+- **Historical Data-Review Item (`HIST-CA-01`):** `P63-ACTION-06 — Student Notebook Follow-up` (`1A3D9FF6-3850-4C35-8C19-A14DECC25AEF`) remains linked to `Adan Saeed` (intended student not independently confirmed); preserved untouched.
+
+---
+
 ## [Phase 6.3 Hotfix] - Corrective Actions Acceptance Fixes P63-01..P63-05 (2026-12-08)
 
 ### Fixed

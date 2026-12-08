@@ -3,8 +3,8 @@
 **Task:** `TSK-603` — Corrective Actions Tracker  
 **Branch:** `feature/phase-6-3-corrective-actions-tracker`  
 **Base Main Commit:** `5985a40434efb377c263049b1d34c0489697cdfe`  
-**Status:** **InReview — Awaiting Product Owner Migration Authorization and Manual Acceptance**  
-**Date:** December 6, 2026  
+**Status:** **Done — Formally Accepted by Product Owner (December 8, 2026)**  
+**Date:** December 8, 2026  
 
 ---
 
@@ -70,15 +70,14 @@ Phase 6.3 (`TSK-603`) implements the end-to-end **Corrective Actions Tracker** a
 - **Integration Tests (Run 2)**: **247/247 Passed** (0 Failed, 0 Skipped, 1m 24s).
 - **Headless Chrome CDP Browser Verification**: **14/14 Checks Passed** against disposable `EduScope_IT_P63_Browser` (dropped after test):
   - Principal board, Create Action, Teacher My Improvement Actions, Start Work, Progress Update, Submit for Verification, Principal Return for More Work, Teacher Resubmit, Principal Verify & Close, Teacher Bilal Privacy Isolation (404), and Responsive Viewports (`320px`, `375px`, `768px`, `1280px` with 0 horizontal overflow).
-- **Protected Databases**: `EduScopeDb`, `EduScopeDb_New` (verified at `20261205085216_Phase62ObservationReleaseAndFeedback`), and `EduScope_IT_20261130_074913_77806c05` remain **strictly untouched**.
+- **Protected Databases (Automated Tests):** `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain **strictly untouched** by automated tests.
 
 ---
 
-## 7. Migration Deployment Instructions (For Product Owner)
+## 7. Migration Deployment Record (Completed on `EduScopeDb_New`)
 
-1. Take a verified backup of `EduScopeDb_New` on `ANJUM-MAC`.
-2. Execute the idempotent SQL script `docs/migrations/20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql` against `EduScopeDb_New` (or run `dotnet ef database update` after backup).
-3. Verify `__EFMigrationsHistory` contains `20261206170811_Phase63CorrectiveActionsTracker`.
+- Migration `20261206170811_Phase63CorrectiveActionsTracker` was **already applied** to `ANJUM-MAC / EduScopeDb_New` using [20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql](file:///c:/MyProjects/MyApps/School%20Assessment%20Portal/School%20Assessment%20App/docs/migrations/20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql) following verified `CHECKSUM` backup `EduScopeDb_New_PrePhase63_20261206_224951.bak`.
+- Do **not** re-apply this migration to `EduScopeDb_New`. `EduScopeDb` and `EduScope_IT_20261130_074913_77806c05` remain untouched.
 
 ---
 
@@ -100,4 +99,25 @@ Phase 6.3 (`TSK-603`) implements the end-to-end **Corrective Actions Tracker** a
 - **P63-03 (Self-Management & Self-Verification Separation)**: Blocked self-assigned supervisors from `Update`, `Assign`, `Cancel`, `Reopen`, `Verify`, and `Return` on their own action; tracked `LastSubmittedByUserId` from `CorrectiveActionHistory` to block self-verification even after reassignment; enforced closed-action immutability.
 - **P63-04 (Student Batch Instance Linkage)**: Updated `switchStudent` in `Views/Tasks/Details.cshtml` to dynamically bind `#btn-task-create-action` and `#btn-task-view-actions` to the active student's `AssessmentInstanceId`. Read-only inspection of `EduScopeDb_New` identified existing record `1A3D9FF6-3850-4C35-8C19-A14DECC25AEF` (`P63-ACTION-06 — Student Notebook Follow-up`) linked to `Adan Saeed (Roll: 12345)` (`CEB04C9A-C796-454F-983E-2A743B78A844`) under task `CD8D8DFB-81AE-4001-8A06-C6ECFE827FC9` (left untouched).
 - **P63-05 (Navigation Deduplication)**: Standardized a single deduplicated `Daily Operations → Corrective Actions` (or `My Improvement Actions` for Teacher/Coordinator) navigation entry across all roles, scoping `PlatformAdmin` to explicit school support context.
-- **Verification**: Debug & Release builds clean (`0 warnings, 0 errors`), **70/70 Unit Tests**, **260/260 Integration Tests** (including 13 new regression tests), and **7/7 headless Chrome CDP hotfix checks** passing.
+- **Automated Verification (Hotfix):** Debug & Release builds clean (`0 warnings, 0 errors`), **70/70 Unit Tests**, **260/260 Integration Tests** (including 13 new regression tests), and **7/7 headless Chrome CDP hotfix checks** passing on disposable `EduScope_IT_*` databases.
+
+---
+
+## 10. Formal Product Owner Manual Acceptance (December 8, 2026)
+
+- **Decision:** **Formally Accepted** (`TSK-603` marked **Done**).
+- **Final Hotfix Manual Tests:**
+  - `HT-63-01`: **PASS**
+  - `HT-63-02`: **PASS**
+  - `HT-63-03`: **PASS**
+  - `HT-63-04`: **PASS**
+  - `HT-63-05`: **PASS**
+  - `HT-63-06`: **PASS**
+  - `HT-63-07`: **PASS**
+  - `HT-63-08`: **PASS**
+- **Prior Phase 6.3 Manual Acceptance:** End-to-end corrective action workflow, teacher/observation privacy, scope/role authorization, validation, deadlines, and responsive UI all completed with zero remaining functional acceptance blockers.
+- **Historical Data-Review Item (`HIST-CA-01`, Non-Blocking):**
+  - **Corrective Action:** `P63-ACTION-06 — Student Notebook Follow-up`
+  - **Action ID:** `1A3D9FF6-3850-4C35-8C19-A14DECC25AEF`
+  - **Currently Linked Student:** `Adan Saeed`
+  - **Intended Student:** Not independently confirmed (preserved untouched for manual administrative review; non-blocking for `TSK-603` acceptance).
