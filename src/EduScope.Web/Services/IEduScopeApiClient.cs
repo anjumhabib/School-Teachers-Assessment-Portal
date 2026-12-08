@@ -4,6 +4,7 @@ using EduScope.Contracts.Common;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Quality;
+using EduScope.Contracts.Reports;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
 using EduScope.Contracts.Subscriptions;
@@ -208,4 +209,20 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<EduScope.Contracts.Storage.FileUploadResponseDto>?>(null);
     Task<(byte[] bytes, string contentType, string fileName)?> DownloadCorrectiveActionEvidenceAsync(Guid correctiveActionId, Guid fileId, CancellationToken cancellationToken = default)
         => Task.FromResult<(byte[] bytes, string contentType, string fileName)?>(null);
+
+    // Phase 7.1 Reporting Engine & Aggregations
+    Task<ApiResponse<ReportFilterMetadataDto>?> GetReportFilterMetadataAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<ReportFilterMetadataDto>?>(null);
+    Task<ApiResponse<SchoolAssessmentSummaryReportDto>?> GetAssessmentSummaryReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolAssessmentSummaryReportDto>?>(null);
+    Task<ApiResponse<CoordinatorWorkloadReportDto>?> GetCoordinatorWorkloadReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CoordinatorWorkloadReportDto>?>(null);
+    Task<ApiResponse<TeacherObservationReportDto>?> GetTeacherObservationReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<TeacherObservationReportDto>?>(null);
+    Task<ApiResponse<StudentAssessmentReportDto>?> GetStudentAssessmentReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<StudentAssessmentReportDto>?>(null);
+    Task<ApiResponse<CorrectiveActionReportDto>?> GetCorrectiveActionReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<CorrectiveActionReportDto>?>(null);
+    Task<ApiResponse<SchoolComparisonReportDto>?> GetSchoolComparisonReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolComparisonReportDto>?>(null);
 }

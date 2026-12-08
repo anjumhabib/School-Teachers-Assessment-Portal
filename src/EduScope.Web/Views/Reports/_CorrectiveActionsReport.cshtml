@@ -1,0 +1,127 @@
+@model EduScope.Web.Models.ReportsIndexViewModel
+@{
+    var rpt = Model.CorrectiveActions!;
+    var s = rpt.Summary;
+    var rows = rpt.Rows;
+}
+
+<div class="grid cols4" style="margin-bottom:16px;">
+    <div class="card metric">
+        <div class="k">Total Actions</div>
+        <div class="v">@s.TotalActionsCount</div>
+        <div class="sub">Open: @s.OpenCount · In progress: @s.InProgressCount · Cancelled: @s.CancelledCount</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Awaiting Verification / Returned</div>
+        <div class="v" style="color:var(--purple);">@s.AwaitingVerificationCount</div>
+        <div class="sub">Returned for more work: @s.ReturnedForWorkCount</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Overdue Open Actions</div>
+        <div class="v" style="color:@(s.OverdueOpenCount > 0 ? "var(--red)" : "var(--ink)");">@s.OverdueOpenCount</div>
+        <div class="sub">Closed late: @s.ClosedLateCount</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Closed / Closure Rate</div>
+        <div class="v" style="color:var(--green);">@s.ClosedCount</div>
+        <div class="sub">Closure rate: @(s.ClosureRate.HasValue ? $"{s.ClosureRate:0.#}% ({s.ClosedCount} / {s.EligibleForClosureCount})" : "N/A (0 eligible)")</div>
+    </div>
+</div>
+
+@if (rows.Items.Count == 0)
+{
+    <div class="card card-pad" id="reports-empty-state" style="text-align:center; padding:36px 20px;">
+        <h3>No Improvement Actions Found</h3>
+        <p class="subtle">No corrective actions matched your selected due date range and filters.</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h2 class="section-title">Corrective Actions Breakdown</h2>
+                <div class="subtle small">Counts reflect each action's authoritative current state rather than progress update entries.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Action Title</th>
+                        <th>Assigned To</th>
+                        <th>Priority</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th>Source</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows.Items)
+                    {
+                        var pTag = row.Priority switch
+                        {
+                            "Critical" or "High" => "red",
+                            "Medium" => "amber",
+                            _ => ""
+                        };
+                        var sTag = row.Status switch
+                        {
+                            "Open" => "amber",
+                            "InProgress" => "blue",
+                            "UnderReview" => "purple",
+                            "ReturnedForWork" => "red",
+                            "Closed" or "Resolved" => "green",
+                            _ => ""
+                        };
+                        <tr>
+                            <td>
+                                <strong>@row.Title</strong>
+                                <div class="subtle small">@row.SchoolName · @row.BranchName</div>
+                            </td>
+                            <td>
+                                <div>@row.AssignedToName</div>
+                                <div class="subtle small">By @row.CreatedByName</div>
+                            </td>
+                            <td><span class="tag @pTag">@row.Priority</span></td>
+                            <td>
+                                <div>@row.DueDate.ToString("MMM d, yyyy")</div>
+                                @if (row.IsOverdue)
+                                {
+                                    <span class="tag red" style="margin-top:4px;">Overdue</span>
+                                }
+                                else if (row.WasClosedLate)
+                                {
+                                    <span class="tag amber" style="margin-top:4px;">Closed Late</span>
+                                }
+                            </td>
+                            <td><span class="tag @sTag">@row.StatusLabel</span></td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(row.SourceAssessmentTitle))
+                                {
+                                    <div>@row.SourceAssessmentTitle</div>
+                                    @if (!string.IsNullOrWhiteSpace(row.SourceAssessmentType))
+                                    {
+                                        <div class="subtle small">@row.SourceAssessmentType</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="subtle small">General Follow-up</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(row.DrillDownUrl))
+                                {
+                                    <a href="@row.DrillDownUrl" class="btn sm">View Action →</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_ReportPagination", (rows.PageNumber, rows.PageSize, rows.TotalCount, rows.TotalPages, rows.HasPreviousPage, rows.HasNextPage))
+    </div>
+}

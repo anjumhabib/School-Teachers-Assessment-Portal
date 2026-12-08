@@ -1,0 +1,15 @@
+@model (int PageNumber, int PageSize, int TotalCount, int TotalPages, bool HasPrev, bool HasNext)
+@if (Model.TotalCount > 0)
+{
+    int startRow = ((Model.PageNumber - 1) * Model.PageSize) + 1;
+    int endRow = Math.Min(Model.TotalCount, Model.PageNumber * Model.PageSize);
+    <div class="report-pagination">
+        <div class="subtle small">
+            Showing <strong>@startRow–@endRow</strong> of <strong>@Model.TotalCount</strong> record(s) (Page @Model.PageNumber of @Math.Max(1, Model.TotalPages))
+        </div>
+        <div style="display:flex; gap:8px;">
+            <button type="button" class="btn sm" @(Model.HasPrev ? "" : "disabled") onclick="goToReportPage(@(Model.PageNumber - 1))">← Previous</button>
+            <button type="button" class="btn sm" @(Model.HasNext ? "" : "disabled") onclick="goToReportPage(@(Model.PageNumber + 1))">Next →</button>
+        </div>
+    </div>
+}

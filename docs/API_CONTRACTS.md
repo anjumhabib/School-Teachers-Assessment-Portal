@@ -175,8 +175,13 @@
 - `POST /api/v1/actions` — Create corrective action.
 
 ### Reports & Documents
-- `GET /api/v1/reports/summary` — Aggregated KPI metrics.
-- `POST /api/v1/reports/generate` — Generate report preview.
-- `GET /api/v1/reports/export/docx` — Export report as DOCX.
-- `GET /api/v1/reports/export/pdf` — Export report as PDF.
-- `GET /api/v1/reports/export/csv` — Export raw dataset as CSV.
+- `GET /api/v1/reports/metadata` — Authorized report choices, schools, campuses, sessions, grades, sections, subjects, and staff filter options (`TSK-701`).
+- `GET /api/v1/reports/assessment-summary` — School Assessment Summary KPIs and paged rows (`RPT-701-01`).
+- `GET /api/v1/reports/coordinator-workload` — Coordinator Work Summary KPIs and paged coordinator metrics (`RPT-701-02`).
+- `GET /api/v1/reports/teacher-observations` — Teacher Observation Summary KPIs and paged rows enforcing `IsReleased` privacy (`RPT-701-03`).
+- `GET /api/v1/reports/student-assessments` — Student Assessment Summary KPIs, grade/section breakdown, and paged rows (`RPT-701-04`).
+- `GET /api/v1/reports/corrective-actions` — Corrective Actions Summary KPIs and paged rows (`RPT-701-05`).
+- `GET /api/v1/reports/school-comparison` — Organization / Multi-School Comparison (`RPT-701-06`).
+- `GET /api/v1/reports/export/docx` — Export report as DOCX *(Planned for TSK-702)*.
+- `GET /api/v1/reports/export/pdf` — Export report as PDF *(Planned for TSK-702)*.
+- `GET /api/v1/reports/export/csv` — Export raw dataset as CSV *(Planned for TSK-702)*.

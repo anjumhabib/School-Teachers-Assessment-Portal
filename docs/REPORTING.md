@@ -13,16 +13,29 @@ Owner / Board (Consolidated Multi-School Comparison)
 
 ---
 
-## 2. Standard Report Types
+## 2. Implemented Live Reports (Phase 7.1 — TSK-701)
 
-| Report Name | Scope | Key Metrics Included | Formats |
-| :--- | :--- | :--- | :--- |
-| **Weekly Coordinator Summary** | Coordinator / Campus | Assessments completed vs. scheduled, pending reviews, overdue items. | DOCX, PDF, CSV |
-| **Teacher Performance Appraisal** | School / Teacher | Average scores across criteria (Lesson planning, engagement, questioning, management), historical trends. | DOCX, PDF |
-| **Student Notebook Inspection Report** | Section / Subject | Work completion percentage, handwriting neatness score, teacher checking compliance. | DOCX, PDF, CSV |
-| **Syllabus Coverage Tracking** | Branch / Grade / Subject | Planned vs. completed curriculum units, pacing delay alerts. | PDF, CSV |
-| **Corrective Action Status Report** | School / Department | Open vs. resolved improvement actions, high-severity overdue items. | PDF, CSV |
-| **Multi-School Benchmarking Report** | Organization (Owner) | Cross-school comparison of average scores, completion rates, inspection compliance. | DOCX, PDF, CSV |
+Phase 7.1 implements the query-based reporting engine (`IReportingService`, `ReportingService`, `/api/v1/reports/*`, `/reports`) using `AsNoTracking` SQL Server aggregations at the exact entity grain without double-counting:
+
+| Report ID | Report Name | Endpoint | Aggregation Grain | Date Basis | Formats |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **RPT-701-01** | **School Assessment Summary** | `GET /api/v1/reports/assessment-summary` | `TaskOccurrence.Id` & `AssessmentInstance.Id` | `ScheduledDate` (Cohort) | Web UI & JSON (Exports in TSK-702) |
+| **RPT-701-02** | **Coordinator Work Summary** | `GET /api/v1/reports/coordinator-workload` | `Coordinator` (`EvaluatorUserId` / `AssigneeUserId`) | `ScheduledDate` (Cohort) | Web UI & JSON (Exports in TSK-702) |
+| **RPT-701-03** | **Teacher Observation Summary** | `GET /api/v1/reports/teacher-observations` | `AssessmentInstance.Id` (`TargetType = Teacher`) | `ScheduledDate` (Cohort) | Web UI & JSON (Exports in TSK-702) |
+| **RPT-701-04** | **Student Assessment Summary** | `GET /api/v1/reports/student-assessments` | Distinct `StudentId` & `AssessmentInstance.Id` | `ScheduledDate` (Cohort) | Web UI & JSON (Exports in TSK-702) |
+| **RPT-701-05** | **Corrective Actions Summary** | `GET /api/v1/reports/corrective-actions` | Distinct `CorrectiveAction.Id` | `DueDate` (School Calendar) | Web UI & JSON (Exports in TSK-702) |
+| **RPT-701-06** | **Organization / Multi-School Comparison** | `GET /api/v1/reports/school-comparison` | Authorized `School.Id` | Assessments: `ScheduledDate`; Actions: `CreatedAtUtc` (local TZ window) | Web UI & JSON (Exports in TSK-702) |
+
+### Canonical Metric Definitions (`ReportingMetricsCalculator`)
+
+1. **Completion Rate**: `FinallyApprovedCount / EligibleAssessmentCount * 100` (1 decimal, `AwayFromZero`), returning `null` (`N/A`) when denominator is `0`. Two-Tier Tier 1 (`UnderReview`) is excluded from `Approved`.
+2. **Weighted Average Approved Score**: `SUM(Approved.NormalizedPercentage) / COUNT(Approved where NormalizedPercentage != null)` (2 decimals, `AwayFromZero`). Numeric `0.00%` is preserved; All-N/A (`null`) and unapproved instances are excluded; multi-school averages are weighted across instances rather than mean-of-averages.
+3. **Overdue Semantics**: Evaluated against school-local today via `SchoolDateTimeHelper`. Assessments are overdue only when `TaskOccurrence.Status != Cancelled`, `AssessmentInstance.Status` is `Draft` or `Returned`, and `DueDate.Date < schoolLocalToday`. Corrective actions are overdue only when not `Closed`, `Resolved`, or `Cancelled` and `DueDate.Date < schoolLocalToday`.
+4. **Teacher Observation Privacy**: `IsReleased == false` observations are strictly excluded from Teacher counts, averages, rows, and linked corrective actions. Historical `IsReleased == true` rows with `ReleasedAtUtc == null` never fabricate timestamps.
+
+### Planned Future Reports & Exports (Deferred to TSK-702 / TSK-703)
+- **Syllabus Coverage Tracking** (Teacher Forms pacing & analytics — TSK-703).
+- **Server-Side Document Export (DOCX, PDF, CSV)** — TSK-702.
 
 ---
 

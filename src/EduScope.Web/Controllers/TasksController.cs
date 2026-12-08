@@ -18,7 +18,7 @@ public class TasksController : Controller
     }
 
     [HttpGet("")]
-    public async Task<IActionResult> Index([FromQuery] string? tab, [FromQuery] string? search, CancellationToken ct)
+    public async Task<IActionResult> Index([FromQuery] string? tab, [FromQuery] string? search, [FromQuery] Guid? assigneeUserId = null, CancellationToken ct = default)
     {
         ViewBag.ActiveModule = "tasks";
         ViewBag.Title = "My Tasks & Execution — EduScope";
@@ -32,7 +32,7 @@ public class TasksController : Controller
             _ => rawTab
         };
 
-        var allTasks = await _apiClient.GetTasksFilteredAsync(null, cancellationToken: ct);
+        var allTasks = await _apiClient.GetTasksFilteredAsync(null, assigneeUserId: assigneeUserId, cancellationToken: ct);
         var today = DateTime.UtcNow.Date;
 
         static string ResolveBucket(TaskDto t)

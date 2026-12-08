@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 7.1 - TSK-701] - 2026-12-08 (InReview — Awaiting Product Owner Manual Acceptance)
+
+### Reporting Engine & Aggregations
+- **Contracts & Pure Metric Helpers (`ReportContracts.cs`, `ReportingMetricsCalculator.cs`, `IReportingService.cs`)**:
+  - Added report filter, lookup metadata, context info, KPI, and paged row contracts for all 6 Phase 7.1 reports.
+  - Added deterministic metric helpers: `ComputeCompletionRate` (`N/A` on zero denominator), `ComputeWeightedAverageScore` (preserving numeric `0.00%`, excluding `null`/All-N/A and unapproved records, weighted across instances), `ComputeAverageTurnaroundHours`, `ValidateDateRange`, `ResolveInclusiveUtcRange` (school-local timezone conversion), `IsAssessmentOverdue`, and `IsCorrectiveActionOverdue`.
+- **SQL-Aggregated Engine & Security (`ReportingScopeResolver.cs`, `ReportingService.cs`, `Api/Controllers/v1/ReportsController.cs`, `DependencyInjection.cs`)**:
+  - Implemented `GET /api/v1/reports/metadata` plus `assessment-summary`, `coordinator-workload`, `teacher-observations`, `student-assessments`, `corrective-actions`, and `school-comparison`.
+  - Enforced server-side tenant, school, branch, `UserScopeGrant`, coordinator own-only, teacher `Approved && IsReleased`-only, `ManagementViewer` explicit-scope, and `PlatformAdmin` explicit support-context isolation, rejecting forged IDs (`403`) and invalid dates/sessions (`400`/`403`).
+  - Zero schema/migration changes; excluded invalid unexpanded `"Roster"` placeholders and avoided join double-counting across `AssessmentResponse`, `AssessmentApprovalHistory`, `UserScopeGrant`, `CorrectiveActionUpdate`, and `CorrectiveActionHistory`.
+- **MVC Reporting Pages & Navigation (`EduScopeApiClient.cs`, `Web/Controllers/ReportsController.cs`, `TasksController.cs`, `NavigationService.cs`, `Views/Reports/*`, `site.css`)**:
+  - Replaced placeholder `/reports` with live **School Reports** supporting authorized report tabs, report-specific filters, quick period presets, active scope/period context bar, KPI cards, paged tables, authorized drill-downs (including `/tasks?assigneeUserId={id}`), and responsive mobile layouts (`320px–1280px`) without unimplemented export buttons.
+- **Verification**:
+  - Added `Phase71ReportingUnitTests.cs` (6 tests), `Phase71ReportingIntegrationTests.cs` (4 comprehensive multi-tenant/edge-case/scale-benchmark scenarios), and `Phase71ReportingWebTests.cs` (10 web & navigation tests).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **76/76** Unit tests, **274/274** Integration tests, **11/11** headless Chrome CDP browser checks (`320px–1280px`), and protected databases strictly untouched. Documented in `docs/EDUSCOPE_PHASE_7_1_REPORTING_ENGINE_COMPLETION_REPORT.md`.
+
 ## [Phase 6.2 - TSK-602] - 2026-12-06 (Done — Formally Accepted by Product Owner)
 
 ### P62-F04 & P62-F05 Remediation

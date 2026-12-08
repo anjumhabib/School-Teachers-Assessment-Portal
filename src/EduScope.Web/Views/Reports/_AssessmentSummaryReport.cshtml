@@ -1,0 +1,119 @@
+@model EduScope.Web.Models.ReportsIndexViewModel
+@{
+    var rpt = Model.AssessmentSummary!;
+    var s = rpt.Summary;
+    var rows = rpt.Rows;
+}
+
+<div class="grid cols4" style="margin-bottom:16px;">
+    <div class="card metric">
+        <div class="k">Scheduled Tasks</div>
+        <div class="v">@s.ScheduledTasksCount</div>
+        <div class="sub">@s.AssessmentCount individual assessment record(s)</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Approved</div>
+        <div class="v" style="color:var(--green);">@s.ApprovedCount</div>
+        <div class="sub">Completion: @(s.CompletionRate.HasValue ? $"{s.CompletionRate:0.#}% ({s.ApprovedCount} / {s.AssessmentCount})" : "N/A (0 eligible)")</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Awaiting Review</div>
+        <div class="v" style="color:var(--blue);">@s.AwaitingReviewCount</div>
+        <div class="sub">Not started: @s.NotStartedCount · In progress: @s.InProgressCount · Returned: @s.ReturnedCount</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Overdue / Avg Score</div>
+        <div class="v" style="color:@(s.OverdueCount > 0 ? "var(--red)" : "var(--ink)");">@s.OverdueCount</div>
+        <div class="sub">Avg approved score: @(s.AverageApprovedScore.HasValue ? $"{s.AverageApprovedScore:0.##}% ({s.ScoredAssessmentsCount} scored)" : "N/A (no scored approvals)")</div>
+    </div>
+</div>
+
+@if (rows.Items.Count == 0)
+{
+    <div class="card card-pad" id="reports-empty-state" style="text-align:center; padding:36px 20px;">
+        <h3>No Assessments Found</h3>
+        <p class="subtle">No scheduled or executed assessment records matched your selected date range and filters.</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h2 class="section-title">Assessment Records</h2>
+                <div class="subtle small">Click any assessment to open its source task and rubric details.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Assessment</th>
+                        <th>Target</th>
+                        <th>Class / Subject</th>
+                        <th>Coordinator</th>
+                        <th>Scheduled / Due</th>
+                        <th>Status</th>
+                        <th>Score</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows.Items)
+                    {
+                        var tagCls = row.Status switch
+                        {
+                            "Approved" => "green",
+                            "Submitted" or "UnderReview" => "blue",
+                            "Returned" => "red",
+                            _ => row.StatusLabel == "In Progress" ? "amber" : ""
+                        };
+                        <tr>
+                            <td>
+                                <strong>@row.TaskTitle</strong>
+                                <div class="subtle small">@row.TemplateName · @row.BranchName</div>
+                            </td>
+                            <td>
+                                <div>@row.TargetDisplayName</div>
+                                <div class="subtle small">@row.TargetType</div>
+                            </td>
+                            <td>
+                                <div>@(string.IsNullOrWhiteSpace(row.GradeName) ? "-" : row.GradeName) @(row.SectionName != "-" ? $"· {row.SectionName}" : "")</div>
+                                <div class="subtle small">@(string.IsNullOrWhiteSpace(row.SubjectName) ? "-" : row.SubjectName)</div>
+                            </td>
+                            <td>@row.EvaluatorName</td>
+                            <td>
+                                <div>@row.ScheduledDate.ToString("MMM d, yyyy")</div>
+                                <div class="subtle small">
+                                    Due: @row.DueDate.ToString("MMM d, yyyy")
+                                    @if (row.IsOverdue)
+                                    {
+                                        <span class="tag red" style="margin-left:4px;">Overdue</span>
+                                    }
+                                </div>
+                            </td>
+                            <td><span class="tag @tagCls">@row.StatusLabel</span></td>
+                            <td>
+                                @if (row.NormalizedPercentage.HasValue)
+                                {
+                                    <strong>@row.NormalizedPercentage.Value.ToString("0.##")%</strong>
+                                }
+                                else
+                                {
+                                    <span class="subtle">N/A</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(row.DrillDownUrl))
+                                {
+                                    <a href="@row.DrillDownUrl" class="btn sm">Open →</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_ReportPagination", (rows.PageNumber, rows.PageSize, rows.TotalCount, rows.TotalPages, rows.HasPreviousPage, rows.HasNextPage))
+    </div>
+}

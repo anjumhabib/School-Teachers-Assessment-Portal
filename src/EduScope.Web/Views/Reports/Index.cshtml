@@ -1,40 +1,456 @@
+@using EduScope.Application.Common.Helpers
+@using EduScope.Contracts.Reports
+@model EduScope.Web.Models.ReportsIndexViewModel
 @{
-    ViewData["Title"] = "Reports & Official Documents — EduScope";
+    ViewData["Title"] = ViewBag.Title ?? "School Reports — EduScope";
+    var meta = Model.Metadata;
+    var f = Model.Filter;
+    var active = Model.ActiveReport;
+    var activeDef = meta.AvailableReports.FirstOrDefault(r => r.Key == active);
+
+    ReportContextInfoDto? ctx = active switch
+    {
+        ReportTypes.AssessmentSummary => Model.AssessmentSummary?.Context,
+        ReportTypes.CoordinatorWorkload => Model.CoordinatorWorkload?.Context,
+        ReportTypes.TeacherObservations => Model.TeacherObservations?.Context,
+        ReportTypes.StudentAssessments => Model.StudentAssessments?.Context,
+        ReportTypes.CorrectiveActions => Model.CorrectiveActions?.Context,
+        ReportTypes.SchoolComparison => Model.SchoolComparison?.Context,
+        _ => null
+    };
+
+    bool showSchoolFilter = meta.Schools.Count > 1 || active == ReportTypes.SchoolComparison;
+    bool showBranchFilter = meta.Branches.Count > 1;
+    bool showSessionFilter = (active == ReportTypes.AssessmentSummary || active == ReportTypes.StudentAssessments) && meta.AcademicSessions.Count > 0;
+    bool showGradeSectionSubject = (active == ReportTypes.AssessmentSummary || active == ReportTypes.CoordinatorWorkload || active == ReportTypes.StudentAssessments || active == ReportTypes.TeacherObservations) && (meta.Grades.Count > 0 || meta.Subjects.Count > 0);
+    bool showSectionFilter = (active == ReportTypes.AssessmentSummary || active == ReportTypes.StudentAssessments) && meta.Sections.Count > 0;
+    bool showTargetType = active == ReportTypes.AssessmentSummary || active == ReportTypes.CoordinatorWorkload || active == ReportTypes.CorrectiveActions;
+    bool showCoordinatorFilter = active == ReportTypes.CoordinatorWorkload && meta.Coordinators.Count > 1;
+    bool showTeacherFilter = active == ReportTypes.TeacherObservations && meta.Teachers.Count > 1;
+    bool showAssigneeFilter = active == ReportTypes.CorrectiveActions && meta.StaffAssignees.Count > 1;
+    bool showPriorityFilter = active == ReportTypes.CorrectiveActions;
+    bool showStatusFilter = active != ReportTypes.SchoolComparison;
+    bool showSearch = active != ReportTypes.SchoolComparison;
+
+    var localToday = SchoolDateTimeHelper.GetLocalToday(meta.SchoolTimeZoneId);
+    var monthStart = new DateTime(localToday.Year, localToday.Month, 1);
+    var last30Start = localToday.AddDays(-29);
 }
 
-<!-- Module 14: Reports & Documents -->
 <div id="view-reports" class="module-view">
     <div class="page-head">
         <div>
             <div class="eyebrow">Institutional Reporting</div>
-            <h1>Reports &amp; Documents</h1>
-            <p class="lead">Official monitoring reports, teacher appraisals, and exportable data archives.</p>
+            <h1>School Reports</h1>
+            <p class="lead">
+                @(activeDef?.Description ?? "View accurate, live assessment, workload, observation, student, and improvement action summaries.")
+            </p>
         </div>
     </div>
-    <div class="grid cols3" style="margin-bottom: 20px;">
-        <div class="card card-pad">
-            <h3>Weekly Coordinator Report</h3>
-            <p class="subtle small">Summary of inspections and compliance metrics for the current week.</p>
-            <button class="btn sm primary" onclick="EduScope.openModal('DOCX Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>Server-side OpenXML DOCX template generation is scheduled for Phase 7 (Reporting &amp; Export Engine).<br><br><i>Tip: Use Export PDF / Print for current document view.</i></div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
-                Export DOCX <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:9px;">Phase 7</span>
-            </button>
-            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+
+    @if (meta.RequiresSupportContext)
+    {
+        <div class="callout" id="reports-support-context-callout" style="margin-bottom:16px;">
+            <b>Support Context Required:</b> @(Model.ErrorMessage ?? "Select an authorized tenant or school support context before viewing school reports.")
         </div>
-        <div class="card card-pad">
-            <h3>Teacher Quality Appraisal</h3>
-            <p class="subtle small">Classroom observation scores across teaching methods and student engagement.</p>
-            <button class="btn sm primary" onclick="EduScope.openModal('DOCX Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>Teacher Appraisal OpenXML report generation is scheduled for Phase 7 (Reporting &amp; Export Engine).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
-                Export DOCX <span class="tag" style="background:rgba(255,255,255,0.25); color:white; font-size:9px;">Phase 7</span>
-            </button>
-            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+    }
+    else if (Model.IsUnauthorizedReport)
+    {
+        <div class="callout" id="reports-unauthorized-callout" style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;">
+            <b>Access Denied:</b> @(Model.ErrorMessage ?? "You do not have permission to view this report.")
         </div>
-        <div class="card card-pad">
-            <h3>Student Notebook Audit</h3>
-            <p class="subtle small">Class-wide student notebook completion and teacher checking audit.</p>
-            <button class="btn sm" onclick="EduScope.openModal('CSV Export', '<div class=\'callout\'><b>Scheduled for Phase 7</b><br>CSV / Excel batch export will be activated in Phase 7 (Reporting &amp; Export Engine).</div>', '<button class=\'btn sm primary\' onclick=\'EduScope.closeModal()\'>Close</button>')">
-                Export CSV <span class="tag" style="background:#e2ebf8; color:#355487; font-size:9px;">Phase 7</span>
-            </button>
-            <button class="btn sm" onclick="window.print()">Export PDF / Print</button>
+    }
+    else
+    {
+        <!-- Report Choice Tabs -->
+        <div class="tabs" role="tablist" aria-label="Available Reports">
+            @foreach (var r in meta.AvailableReports)
+            {
+                <a href="/reports?report=@r.Key"
+                   class="tab @(r.Key == active ? "active" : "")"
+                   data-report-tab="@r.Key">@r.Title</a>
+            }
         </div>
-    </div>
+
+        @if (ctx != null)
+        {
+            <div class="report-context-bar" id="report-context-bar">
+                <div>
+                    <strong>@ctx.ReportTitle</strong>
+                    <span class="subtle"> · Scope: <strong>@ctx.ScopeSummary</strong></span>
+                </div>
+                <div>
+                    <span>Period: <strong>@ctx.PeriodSummary</strong></span>
+                    <span class="subtle"> · @ctx.DateBasisLabel</span>
+                    <span class="subtle"> · As of @ctx.GeneratedAtLocal.ToString("MMM d, yyyy h:mm tt")</span>
+                </div>
+            </div>
+        }
+
+        <!-- Report-Specific Simple Filter Bar -->
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <form id="reports-filter-form" method="get" action="/reports">
+                <input type="hidden" name="report" value="@active" />
+                <input type="hidden" name="pageNumber" id="rpt-page-number" value="1" />
+
+                <div class="report-filter-grid">
+                    <div class="field">
+                        <label for="rpt-date-from">Date From</label>
+                        <input id="rpt-date-from" name="dateFrom" type="date" class="input"
+                               value="@(f.DateFrom?.ToString("yyyy-MM-dd") ?? "")" />
+                    </div>
+
+                    <div class="field">
+                        <label for="rpt-date-to">Date To</label>
+                        <input id="rpt-date-to" name="dateTo" type="date" class="input"
+                               value="@(f.DateTo?.ToString("yyyy-MM-dd") ?? "")" />
+                    </div>
+
+                    @if (showSchoolFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-school">School</label>
+                            <select id="rpt-school" name="schoolId" class="input">
+                                <option value="">All Authorized Schools</option>
+                                @foreach (var s in meta.Schools)
+                                {
+                                    <option value="@s.Id" selected="@(f.SchoolId == s.Id)">@s.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showBranchFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-branch">Campus</label>
+                            <select id="rpt-branch" name="branchId" class="input">
+                                <option value="">All Authorized Campuses</option>
+                                @foreach (var b in meta.Branches)
+                                {
+                                    <option value="@b.Id" selected="@(f.BranchId == b.Id)">@b.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showSessionFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-session">Academic Session</label>
+                            <select id="rpt-session" name="academicSessionId" class="input">
+                                <option value="">All Sessions</option>
+                                @foreach (var ses in meta.AcademicSessions)
+                                {
+                                    <option value="@ses.Id" selected="@(f.AcademicSessionId == ses.Id)">
+                                        @ses.Name@(ses.IsCurrent ? " (Current)" : "")
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showGradeSectionSubject && meta.Grades.Count > 0)
+                    {
+                        <div class="field">
+                            <label for="rpt-grade">Grade</label>
+                            <select id="rpt-grade" name="gradeClassId" class="input">
+                                <option value="">All Grades</option>
+                                @foreach (var g in meta.Grades)
+                                {
+                                    <option value="@g.Id" selected="@(f.GradeClassId == g.Id)">@g.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showSectionFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-section">Section</label>
+                            <select id="rpt-section" name="classSectionId" class="input">
+                                <option value="">All Sections</option>
+                                @foreach (var sec in meta.Sections)
+                                {
+                                    <option value="@sec.Id" selected="@(f.ClassSectionId == sec.Id)">@sec.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showGradeSectionSubject && meta.Subjects.Count > 0)
+                    {
+                        <div class="field">
+                            <label for="rpt-subject">Subject</label>
+                            <select id="rpt-subject" name="subjectId" class="input">
+                                <option value="">All Subjects</option>
+                                @foreach (var sub in meta.Subjects)
+                                {
+                                    <option value="@sub.Id" selected="@(f.SubjectId == sub.Id)">@sub.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showTargetType)
+                    {
+                        <div class="field">
+                            <label for="rpt-target-type">@(active == ReportTypes.CorrectiveActions ? "Source Assessment Type" : "Assessment Type")</label>
+                            <select id="rpt-target-type" name="targetType" class="input">
+                                <option value="All" selected="@(string.IsNullOrEmpty(f.TargetType) || f.TargetType == "All")">All Types</option>
+                                <option value="Teacher" selected="@(f.TargetType == "Teacher")">Teacher</option>
+                                <option value="Student" selected="@(f.TargetType == "Student")">Student</option>
+                            </select>
+                        </div>
+                    }
+
+                    @if (showCoordinatorFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-coordinator">Coordinator</label>
+                            <select id="rpt-coordinator" name="coordinatorId" class="input">
+                                <option value="">All Coordinators</option>
+                                @foreach (var c in meta.Coordinators)
+                                {
+                                    <option value="@c.Id" selected="@(f.CoordinatorId == c.Id)">@c.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showTeacherFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-teacher">Teacher</label>
+                            <select id="rpt-teacher" name="teacherId" class="input">
+                                <option value="">All Teachers</option>
+                                @foreach (var t in meta.Teachers)
+                                {
+                                    <option value="@t.Id" selected="@(f.TeacherId == t.Id)">@t.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showAssigneeFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-assignee">Assigned To</label>
+                            <select id="rpt-assignee" name="assignedToUserId" class="input">
+                                <option value="">All Staff</option>
+                                @foreach (var u in meta.StaffAssignees)
+                                {
+                                    <option value="@u.Id" selected="@(f.AssignedToUserId == u.Id)">@u.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showPriorityFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-priority">Priority</label>
+                            <select id="rpt-priority" name="priority" class="input">
+                                <option value="">All Priorities</option>
+                                <option value="Critical" selected="@(f.Priority == "Critical")">Critical</option>
+                                <option value="High" selected="@(f.Priority == "High")">High</option>
+                                <option value="Medium" selected="@(f.Priority == "Medium")">Medium</option>
+                                <option value="Low" selected="@(f.Priority == "Low")">Low</option>
+                            </select>
+                        </div>
+                    }
+
+                    @if (showStatusFilter)
+                    {
+                        <div class="field">
+                            <label for="rpt-status">Status</label>
+                            <select id="rpt-status" name="status" class="input">
+                                <option value="">All Statuses</option>
+                                @if (active == ReportTypes.TeacherObservations)
+                                {
+                                    if (!(Model.TeacherObservations?.Summary.IsTeacherSelfView ?? false))
+                                    {
+                                        <option value="awaiting_review" selected="@(f.Status == "awaiting_review")">Awaiting Review</option>
+                                        <option value="approved" selected="@(f.Status == "approved")">Approved</option>
+                                        <option value="awaiting_release" selected="@(f.Status == "awaiting_release")">Awaiting Release</option>
+                                    }
+                                    <option value="released" selected="@(f.Status == "released")">Released</option>
+                                    <option value="acknowledged" selected="@(f.Status == "acknowledged")">Acknowledged</option>
+                                    <option value="not_acknowledged" selected="@(f.Status == "not_acknowledged")">Released — Not Acknowledged</option>
+                                }
+                                else if (active == ReportTypes.CorrectiveActions)
+                                {
+                                    <option value="open" selected="@(f.Status == "open")">Open</option>
+                                    <option value="in_progress" selected="@(f.Status == "in_progress")">In Progress</option>
+                                    <option value="awaiting_verification" selected="@(f.Status == "awaiting_verification")">Awaiting Verification</option>
+                                    <option value="returned" selected="@(f.Status == "returned")">Returned for More Work</option>
+                                    <option value="overdue" selected="@(f.Status == "overdue")">Overdue Open</option>
+                                    <option value="closed" selected="@(f.Status == "closed")">Closed / Completed</option>
+                                    <option value="closed_late" selected="@(f.Status == "closed_late")">Closed Late</option>
+                                    <option value="cancelled" selected="@(f.Status == "cancelled")">Cancelled</option>
+                                }
+                                else
+                                {
+                                    <option value="not_started" selected="@(f.Status == "not_started")">Not Started</option>
+                                    <option value="in_progress" selected="@(f.Status == "in_progress")">In Progress</option>
+                                    <option value="awaiting_review" selected="@(f.Status == "awaiting_review")">Submitted / Awaiting Review</option>
+                                    <option value="approved" selected="@(f.Status == "approved")">Approved</option>
+                                    <option value="returned" selected="@(f.Status == "returned")">Returned</option>
+                                    <option value="overdue" selected="@(f.Status == "overdue")">Overdue</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (showSearch)
+                    {
+                        <div class="field">
+                            <label for="rpt-search">Search</label>
+                            <input id="rpt-search" name="search" type="search" class="input"
+                                   value="@f.Search" placeholder="Name, subject, or title..." />
+                        </div>
+                    }
+
+                    <div class="field">
+                        <label for="rpt-sort">Sort By</label>
+                        <select id="rpt-sort" name="sortBy" class="input">
+                            @if (active == ReportTypes.SchoolComparison)
+                            {
+                                <option value="name" selected="@(string.IsNullOrEmpty(f.SortBy) || f.SortBy == "name")">School Name</option>
+                                <option value="completion" selected="@(f.SortBy == "completion")">Completion Rate</option>
+                                <option value="score" selected="@(f.SortBy == "score")">Average Score</option>
+                                <option value="assessments" selected="@(f.SortBy == "assessments")">Assessment Count</option>
+                                <option value="overdue" selected="@(f.SortBy == "overdue")">Overdue Assessments</option>
+                                <option value="actions" selected="@(f.SortBy == "actions")">Open Actions</option>
+                            }
+                            else if (active == ReportTypes.CoordinatorWorkload)
+                            {
+                                <option value="name" selected="@(string.IsNullOrEmpty(f.SortBy) || f.SortBy == "name")">Coordinator Name</option>
+                                <option value="assigned" selected="@(f.SortBy == "assigned")">Assigned Workload</option>
+                                <option value="completion" selected="@(f.SortBy == "completion")">Completion Rate</option>
+                                <option value="overdue" selected="@(f.SortBy == "overdue")">Overdue Count</option>
+                                <option value="approved" selected="@(f.SortBy == "approved")">Approved Count</option>
+                            }
+                            else if (active == ReportTypes.CorrectiveActions)
+                            {
+                                <option value="duedate" selected="@(string.IsNullOrEmpty(f.SortBy) || f.SortBy == "duedate")">Due Date</option>
+                                <option value="priority" selected="@(f.SortBy == "priority")">Priority</option>
+                                <option value="status" selected="@(f.SortBy == "status")">Status</option>
+                            }
+                            else
+                            {
+                                <option value="date" selected="@(string.IsNullOrEmpty(f.SortBy) || f.SortBy == "date")">Scheduled Date</option>
+                                <option value="score" selected="@(f.SortBy == "score")">Score</option>
+                                <option value="target" selected="@(f.SortBy == "target")">Name</option>
+                                <option value="status" selected="@(f.SortBy == "status")">Status</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="report-filter-actions">
+                    <div class="report-preset-group">
+                        <span class="subtle small">Quick range:</span>
+                        <button type="button" class="btn sm" onclick="setReportDates('@monthStart.ToString("yyyy-MM-dd")', '@localToday.ToString("yyyy-MM-dd")')">This Month</button>
+                        <button type="button" class="btn sm" onclick="setReportDates('@last30Start.ToString("yyyy-MM-dd")', '@localToday.ToString("yyyy-MM-dd")')">Last 30 Days</button>
+                        <button type="button" class="btn sm" onclick="setReportDates('', '')">All Dates</button>
+                    </div>
+
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <a href="/reports?report=@active&clear=true" class="btn sm" id="btn-clear-filters">Clear Filters</a>
+                        <button type="submit" class="btn sm primary" id="btn-apply-filters">Apply Filters</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <div id="rpt-client-validation" class="callout" style="display:none; background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;"></div>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div id="rpt-error-alert" class="callout" style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;">
+                <b>Notice:</b> @Model.ErrorMessage
+            </div>
+        }
+
+        <div id="rpt-loading-indicator" class="callout" style="display:none; margin-bottom:16px;">
+            Loading updated report metrics...
+        </div>
+
+        @if (active == ReportTypes.AssessmentSummary && Model.AssessmentSummary != null)
+        {
+            @await Html.PartialAsync("_AssessmentSummaryReport", Model)
+        }
+        else if (active == ReportTypes.CoordinatorWorkload && Model.CoordinatorWorkload != null)
+        {
+            @await Html.PartialAsync("_CoordinatorWorkloadReport", Model)
+        }
+        else if (active == ReportTypes.TeacherObservations && Model.TeacherObservations != null)
+        {
+            @await Html.PartialAsync("_TeacherObservationsReport", Model)
+        }
+        else if (active == ReportTypes.StudentAssessments && Model.StudentAssessments != null)
+        {
+            @await Html.PartialAsync("_StudentAssessmentsReport", Model)
+        }
+        else if (active == ReportTypes.CorrectiveActions && Model.CorrectiveActions != null)
+        {
+            @await Html.PartialAsync("_CorrectiveActionsReport", Model)
+        }
+        else if (active == ReportTypes.SchoolComparison && Model.SchoolComparison != null)
+        {
+            @await Html.PartialAsync("_SchoolComparisonReport", Model)
+        }
+    }
 </div>
+
+@section Scripts {
+<script>
+    function setReportDates(fromVal, toVal) {
+        var fromEl = document.getElementById('rpt-date-from');
+        var toEl = document.getElementById('rpt-date-to');
+        if (fromEl) fromEl.value = fromVal;
+        if (toEl) toEl.value = toVal;
+        var errBox = document.getElementById('rpt-client-validation');
+        if (errBox) errBox.style.display = 'none';
+    }
+
+    function goToReportPage(pageNum) {
+        var pageInput = document.getElementById('rpt-page-number');
+        var form = document.getElementById('reports-filter-form');
+        if (pageInput && form) {
+            pageInput.value = String(pageNum);
+            form.submit();
+        }
+    }
+
+    (function () {
+        var form = document.getElementById('reports-filter-form');
+        if (!form) return;
+
+        form.addEventListener('submit', function (e) {
+            var fromEl = document.getElementById('rpt-date-from');
+            var toEl = document.getElementById('rpt-date-to');
+            var errBox = document.getElementById('rpt-client-validation');
+
+            if (fromEl && toEl && fromEl.value && toEl.value && fromEl.value > toEl.value) {
+                e.preventDefault();
+                if (errBox) {
+                    errBox.innerHTML = '<b>Validation:</b> From Date cannot be later than To Date.';
+                    errBox.style.display = 'block';
+                }
+                return false;
+            }
+
+            if (errBox) errBox.style.display = 'none';
+            var btn = document.getElementById('btn-apply-filters');
+            var loader = document.getElementById('rpt-loading-indicator');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Applying...';
+            }
+            if (loader) loader.style.display = 'block';
+        });
+    })();
+</script>
+}
