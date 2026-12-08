@@ -75,7 +75,17 @@ public class CorrectiveActionsController : Controller
             if (createForInstanceId.HasValue)
             {
                 var inst = await _apiClient.GetAssessmentByIdAsync(createForInstanceId.Value, ct);
-                if (inst != null)
+                if (inst == null)
+                {
+                    vm.OpenCreateModalOnLoad = false;
+                    vm.ErrorMessage ??= "The selected source assessment could not be found or you are not authorized to access it.";
+                }
+                else if (!string.Equals(inst.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                {
+                    vm.OpenCreateModalOnLoad = false;
+                    vm.ErrorMessage ??= "Corrective actions can only be created from finally approved assessments.";
+                }
+                else
                 {
                     vm.SourceAssessmentTitle = $"{inst.TargetDisplayName} ({inst.Status})";
                 }

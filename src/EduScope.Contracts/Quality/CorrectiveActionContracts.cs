@@ -86,10 +86,16 @@ public class CorrectiveActionSummaryDto
     public int EvidenceCount { get; set; }
 
     public bool IsAssignedToCurrentUser { get; set; }
+    public bool IsCurrentAttemptSubmitter { get; set; }
+    public int CurrentSubmissionAttempt { get; set; }
+    public Guid? LastSubmittedByUserId { get; set; }
+    public string? LastSubmittedByName { get; set; }
     public bool CanEditDetails { get; set; }
     public bool CanReassign { get; set; }
     public bool CanStart { get; set; }
     public bool CanAddUpdate { get; set; }
+    public bool CanAddAssigneeProgress { get; set; }
+    public bool CanAddSupervisorComment { get; set; }
     public bool CanSubmitForVerification { get; set; }
     public bool CanVerifyAndClose { get; set; }
     public bool CanReturnForWork { get; set; }
@@ -112,6 +118,8 @@ public class CorrectiveActionUpdateDto
     public string AuthorRole { get; set; } = string.Empty;
     public string UpdateType { get; set; } = string.Empty;
     public string UpdateTypeLabel { get; set; } = string.Empty;
+    public bool IsSupervisorComment { get; set; }
+    public int? SubmissionAttemptNumber { get; set; }
     public string Notes { get; set; } = string.Empty;
     public Guid? EvidenceFileId { get; set; }
     public string? EvidenceFileName { get; set; }

@@ -229,7 +229,10 @@ public class CorrectiveActionsController : ControllerBase
         {
             return BadRequest(ApiResponse<object>.Fail(ex.Message));
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("concurrently", StringComparison.OrdinalIgnoreCase))
+        catch (InvalidOperationException ex) when (
+            ex.Message.Contains("concurrently", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("locked", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("already been submitted", StringComparison.OrdinalIgnoreCase))
         {
             return Conflict(ApiResponse<object>.Fail(ex.Message));
         }

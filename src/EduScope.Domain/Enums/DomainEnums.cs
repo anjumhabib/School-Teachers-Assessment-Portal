@@ -179,7 +179,8 @@ public enum CorrectiveActionUpdateType
     Reopened = 6,
     Cancelled = 7,
     Reassigned = 8,
-    DetailsUpdated = 9
+    DetailsUpdated = 9,
+    SupervisorComment = 10
 }
 
 public enum EnrollmentStatus

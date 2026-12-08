@@ -4,6 +4,23 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [Phase 6.3 Hotfix] - Corrective Actions Acceptance Fixes P63-01..P63-05 (2026-12-08)
+
+### Fixed
+- **P63-01 (Submitted-Work & Evidence Locking)**: Locked assignee progress updates, evidence uploads/links, and duplicate submissions while `Status == UnderReview` (`409 Conflict` + UI lock banner); unlocked only on `ReturnedForWork` or `Reopened`, with derived `SubmissionAttemptNumber`.
+- **P63-02 (Supervisor Comments Separation)**: Added `CorrectiveActionUpdateType.SupervisorComment = 10` (no migration needed). Non-assignee in-scope supervisors post `Supervisor Comment` / `Review Comment` entries without altering status or attaching/replacing assignee evidence.
+- **P63-03 (Self-Management & Self-Verification Separation)**: Blocked self-assigned supervisors from `Update`, `Assign`, `Cancel`, `Reopen`, `Verify`, and `Return` on their own action; enforced closed-action immutability; tracked `LastSubmittedByUserId` to block self-verification even after reassignment.
+- **P63-04 (Student Batch Instance Linkage)**: Updated `switchStudent` in `Views/Tasks/Details.cshtml` to dynamically bind `#btn-task-create-action` and `#btn-task-view-actions` to the selected student's `AssessmentInstanceId`; added approved-status guard in `CorrectiveActionsController.Index`.
+- **P63-05 (Navigation Deduplication)**: Standardized a single deduplicated `Daily Operations → Corrective Actions` (or `My Improvement Actions` for Teacher/Coordinator) navigation entry across all roles, scoping `PlatformAdmin` to explicit school support context.
+
+### Verified
+- Debug & Release builds: **0 Errors, 0 Warnings**.
+- Unit Tests: **70/70 Passed**.
+- Integration Tests: **260/260 Passed** (including 13 new regression tests for `P63-01`–`P63-05`).
+- Browser Verification: **7/7** headless Chrome CDP checks passed against disposable `EduScope_IT_P63_Hotfix_Browser`.
+
+---
+
 ## [Phase 6.3] - Corrective Actions Tracker (TSK-603) (2026-12-06)
 
 ### Added

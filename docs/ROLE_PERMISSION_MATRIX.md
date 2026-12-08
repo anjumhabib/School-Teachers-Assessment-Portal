@@ -124,12 +124,13 @@ When a user has multiple assigned roles, the landing page is resolved using the 
 
 - **Teacher**:
   - Views **only** own assigned actions (`AssignedToUserId == CurrentUserId`). Actions linked to an unreleased `Teacher` observation (`IsReleased == false`) are hidden from lists, counts, and detail/evidence endpoints (`404 Not Found`) until the parent observation is released.
-  - Can `Start Work`, `Add Progress Update`, attach evidence, and `Submit for Verification` on own visible actions.
-  - Cannot create, assign/reassign, verify/close, return, reopen, or cancel (`403 Forbidden`).
+  - Can `Start Work`, `Add Progress Update`, attach evidence, and `Submit for Verification` on own visible actions **only in editable states (`Open`, `InProgress`, `ReturnedForWork`)**; submitted work is locked (`409 Conflict`) while `UnderReview` (`Awaiting Verification`).
+  - Cannot create, assign/reassign, verify/close, return, reopen, cancel, or forge `SupervisorComment` entries (`403 Forbidden`).
 - **Coordinator**:
-  - Views and works on own assigned actions (`Start`, `Add Update`, `Submit`).
+  - Views and works on own assigned actions (`Start`, `Add Update`, `Submit` in editable states only; locked in `UnderReview`).
   - Cannot self-verify or create/close other staff actions unless holding an explicit academic supervisory role (`403 Forbidden`).
 - **Academic Supervisors (`Principal`, `AcademicHead` school-scoped; `SeniorCoordinator`, `HOD` branch-scoped)**:
-  - May create actions (from approved assessments or branch-scoped), assign/reassign to active in-scope staff, edit non-closed details, `Verify & Close` (prohibited on self-assigned actions), `Return for More Work` (mandatory reason), `Reopen` (mandatory reason), and `Cancel` (mandatory reason).
+  - May create actions (from approved assessments or branch-scoped), assign/reassign to active in-scope staff, edit non-closed details, post `Supervisor Comment` / `Review Comment` (non-assignee only, without evidence replacement or status change), `Verify & Close` (prohibited on self-assigned or self-submitted actions, including after reassignment), `Return for More Work` (mandatory reason), `Reopen` (mandatory reason), and `Cancel` (mandatory reason).
+  - When an academic supervisor is the current assignee, assignee restrictions take precedence: they can `Start`, `Add Progress Update` (while editable), and `Submit`, but cannot `Edit`, `Reassign`, `Cancel`, `Reopen`, `Verify`, or `Return` their own action (`403 Forbidden`).
 - **Administrative Oversight (`Owner`, `SchoolAdmin`, `PlatformAdmin` in tenant/support context)**:
   - **Read-only** oversight (`CanCreate = false`, `CanVerifyAndClose = false`, `403 Forbidden` on creation/verification/return/reopen/cancel).

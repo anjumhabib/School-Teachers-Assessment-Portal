@@ -143,11 +143,19 @@
         }
     </div>
 
+    @if (a.IsAssignedToCurrentUser && a.Status == "UnderReview")
+    {
+        <div id="ca-locked-callout" class="callout" style="background:#f6f3ff; border-left:4px solid var(--purple); color:#5b21b6; margin-bottom:16px;">
+            <div style="font-weight:700; margin-bottom:4px;">🔒 Submitted Work Locked for Verification</div>
+            <div>Your submitted notes and evidence are locked while awaiting supervisor review. You can make new updates only if a supervisor returns this action for more work.</div>
+        </div>
+    }
+
     <!-- Responsible Staff Workflow -->
-    @if (a.CanAddUpdate || a.CanSubmitForVerification)
+    @if (a.CanAddAssigneeProgress || a.CanSubmitForVerification)
     {
         <div class="grid cols2" style="margin-bottom:16px; gap:16px;">
-            @if (a.CanAddUpdate)
+            @if (a.CanAddAssigneeProgress)
             {
                 <div class="card card-pad">
                     <h3 style="margin-bottom:10px;">Add Progress Update</h3>
@@ -185,6 +193,24 @@
                     </form>
                 </div>
             }
+        </div>
+    }
+
+    <!-- Supervisor Comment Workflow (Separated from Assignee Progress) -->
+    @if (a.CanAddSupervisorComment)
+    {
+        var commentHeading = a.Status == "UnderReview" ? "Add Review Comment" : "Add Supervisor Comment";
+        <div class="card card-pad" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:6px;">@commentHeading</h3>
+            <p class="subtle small" style="margin-bottom:10px;">Post supervisory feedback or review observations without modifying the assignee's submitted work or evidence.</p>
+            <form method="post" action="/corrective-actions/@a.Id/updates">
+                @Html.AntiForgeryToken()
+                <div style="margin-bottom:10px;">
+                    <label for="supervisor-comment-notes" class="label">Comment</label>
+                    <textarea id="supervisor-comment-notes" name="notes" class="form-textarea" rows="3" required maxlength="2000" placeholder="Enter supervisory feedback or review comment..."></textarea>
+                </div>
+                <button type="submit" id="btn-add-supervisor-comment" class="btn sm primary">@commentHeading</button>
+            </form>
         </div>
     }
 
@@ -255,10 +281,16 @@
                 <div style="display:flex; flex-direction:column; gap:12px;">
                     @foreach (var u in a.Updates)
                     {
-                        <div style="padding-bottom:10px; border-bottom:1px solid var(--line);">
-                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                        <div style="padding:10px; border-radius:8px; border:1px solid var(--line); @(u.IsSupervisorComment ? "background:#f8fafc; border-left:3px solid var(--purple);" : "")">
+                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
                                 <strong>@u.AuthorName <span class="subtle small">(@u.AuthorRole)</span></strong>
-                                <span class="tag">@u.UpdateTypeLabel</span>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    @if (u.SubmissionAttemptNumber.HasValue)
+                                    {
+                                        <span class="tag">Attempt #@u.SubmissionAttemptNumber</span>
+                                    }
+                                    <span class="tag @(u.IsSupervisorComment ? "purple" : "blue")">@u.UpdateTypeLabel</span>
+                                </div>
                             </div>
                             <div class="subtle small" style="margin:2px 0 6px 0;">@u.CreatedAtLocal.ToString("MMM d, yyyy h:mm tt")</div>
                             <div style="white-space:pre-wrap;">@u.Notes</div>

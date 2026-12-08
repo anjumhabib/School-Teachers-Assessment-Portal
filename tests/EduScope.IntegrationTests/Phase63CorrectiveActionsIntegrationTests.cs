@@ -512,4 +512,267 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
         Assert.Contains(cancelled.History, h => h.EventType == "Reassigned");
         Assert.Contains(cancelled.History, h => h.EventType == "Cancelled");
     }
+
+    [Fact]
+    public async Task P63_01_SubmittedWorkLocked_AssigneeProgressAndEvidenceRejectedInUnderReview_UnlockedAfterReturn()
+    {
+        var ctx = await GetSeededContextAsync();
+        var principalToken = await GetPrincipalTokenAsync();
+        var ayeshaToken = await GetTeacherAyeshaTokenAsync();
+        var localToday = SchoolDateTimeHelper.GetLocalToday();
+
+        var createResp = await SendPostAsync("/api/v1/corrective-actions", principalToken, new CreateCorrectiveActionRequest
+        {
+            AssessmentInstanceId = ctx.approvedTeacherInstanceId,
+            Title = "P63-01 Lock Test",
+            Description = "Verify submitted work locks during UnderReview",
+            AssignedToUserId = ctx.ayeshaUserId,
+            Priority = ActionPriority.High,
+            DueDate = localToday.AddDays(5)
+        });
+        createResp.EnsureSuccessStatusCode();
+        var action = (await createResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+
+        // Submit for verification
+        var submitResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/submit", ayeshaToken, new SubmitCorrectiveActionRequest
+        {
+            Notes = "Initial attempt 1 submission."
+        });
+        submitResp.EnsureSuccessStatusCode();
+        var submitted = (await submitResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+        Assert.Equal("UnderReview", submitted.Status);
+        Assert.False(submitted.CanAddAssigneeProgress);
+        Assert.False(submitted.CanSubmitForVerification);
+
+        // 1. Assignee progress rejected in UnderReview (409 Conflict)
+        var lockedProgressResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/updates", ayeshaToken, new AddCorrectiveActionUpdateRequest
+        {
+            Notes = "Should be blocked while UnderReview"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, lockedProgressResp.StatusCode);
+
+        // 2. Evidence linkage rejected in UnderReview (409 Conflict)
+        var evidence = await UploadTextFileAsync(ayeshaToken, "late-evidence.txt", "Should not link in UnderReview");
+        var lockedEvidenceResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/updates", ayeshaToken, new AddCorrectiveActionUpdateRequest
+        {
+            Notes = "",
+            EvidenceFileId = evidence.FileId
+        });
+        Assert.Equal(HttpStatusCode.Conflict, lockedEvidenceResp.StatusCode);
+
+        // Duplicate submit also rejected (409 Conflict)
+        var dupSubmitResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/submit", ayeshaToken, new SubmitCorrectiveActionRequest
+        {
+            Notes = "Duplicate submit"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, dupSubmitResp.StatusCode);
+
+        // 3. Return for more work unlocks assignee progress
+        var returnResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/return", principalToken, new ReturnCorrectiveActionRequest
+        {
+            Reason = "Need attempt 2 improvements"
+        });
+        returnResp.EnsureSuccessStatusCode();
+
+        var unlockedResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/updates", ayeshaToken, new AddCorrectiveActionUpdateRequest
+        {
+            Notes = "Attempt 2 progress after return",
+            EvidenceFileId = evidence.FileId
+        });
+        unlockedResp.EnsureSuccessStatusCode();
+        var updated = (await unlockedResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+        Assert.Contains(updated.Updates, u => u.Notes == "Attempt 2 progress after return" && u.SubmissionAttemptNumber == 2);
+    }
+
+    [Fact]
+    public async Task P63_02_SupervisorComment_PermittedInUnderReview_DistinctFromProgress_And_CannotAttachAssigneeEvidence()
+    {
+        var ctx = await GetSeededContextAsync();
+        var principalToken = await GetPrincipalTokenAsync();
+        var hodToken = await GetHodTokenAsync();
+        var ayeshaToken = await GetTeacherAyeshaTokenAsync();
+        var localToday = SchoolDateTimeHelper.GetLocalToday();
+
+        var createResp = await SendPostAsync("/api/v1/corrective-actions", principalToken, new CreateCorrectiveActionRequest
+        {
+            AssessmentInstanceId = ctx.approvedTeacherInstanceId,
+            Title = "P63-02 Supervisor Comment Test",
+            Description = "Verify supervisor comments are distinct from assignee work",
+            AssignedToUserId = ctx.ayeshaUserId,
+            Priority = ActionPriority.Medium,
+            DueDate = localToday.AddDays(5)
+        });
+        createResp.EnsureSuccessStatusCode();
+        var action = (await createResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+
+        var submitResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/submit", ayeshaToken, new SubmitCorrectiveActionRequest
+        {
+            Notes = "Teacher submitted work"
+        });
+        submitResp.EnsureSuccessStatusCode();
+
+        // Supervisor comment permitted in UnderReview
+        var supCommentResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/updates", hodToken, new AddCorrectiveActionUpdateRequest
+        {
+            Notes = "HOD review note: check rubric alignment."
+        });
+        supCommentResp.EnsureSuccessStatusCode();
+        var afterComment = (await supCommentResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+        Assert.Equal("UnderReview", afterComment.Status);
+
+        var supEntry = afterComment.Updates.First(u => u.Notes == "HOD review note: check rubric alignment.");
+        Assert.True(supEntry.IsSupervisorComment);
+        Assert.Equal("SupervisorComment", supEntry.UpdateType);
+        Assert.Equal("Review Comment", supEntry.UpdateTypeLabel);
+        Assert.Equal("Kamran Saeed", supEntry.AuthorName);
+        Assert.Null(supEntry.SubmissionAttemptNumber);
+
+        // Supervisor cannot attach/replace assignee evidence via comment
+        var supFile = await UploadTextFileAsync(hodToken, "sup-file.txt", "Not allowed");
+        var supEvidenceResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/updates", hodToken, new AddCorrectiveActionUpdateRequest
+        {
+            Notes = "Trying to attach file",
+            EvidenceFileId = supFile.FileId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, supEvidenceResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task P63_03_SelfAssignedSupervisor_CannotManageOwnAction_OrVerifyAfterReassignment()
+    {
+        var ctx = await GetSeededContextAsync();
+        var principalToken = await GetPrincipalTokenAsync();
+        var farahToken = await GetSeniorCoordinatorTokenAsync();
+        var localToday = SchoolDateTimeHelper.GetLocalToday();
+
+        Guid farahUserId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            farahUserId = (await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "farah@greenfield.edu.pk")).Id;
+        }
+
+        // Nadia assigns an action to SeniorCoordinator Farah
+        var createResp = await SendPostAsync("/api/v1/corrective-actions", principalToken, new CreateCorrectiveActionRequest
+        {
+            AssessmentInstanceId = ctx.approvedTeacherInstanceId,
+            Title = "P63-03 Self-Management Guard",
+            Description = "Farah must not self-manage or self-verify",
+            AssignedToUserId = farahUserId,
+            Priority = ActionPriority.Medium,
+            DueDate = localToday.AddDays(5)
+        });
+        createResp.EnsureSuccessStatusCode();
+        var action = (await createResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+
+        // Farah views detail: self-management flags must be false
+        var farahDetail = await SendGetAsync<CorrectiveActionDetailDto>($"/api/v1/corrective-actions/{action.Id}", farahToken);
+        Assert.True(farahDetail.IsAssignedToCurrentUser);
+        Assert.True(farahDetail.CanStart);
+        Assert.True(farahDetail.CanAddAssigneeProgress);
+        Assert.True(farahDetail.CanSubmitForVerification);
+        Assert.False(farahDetail.CanEditDetails);
+        Assert.False(farahDetail.CanReassign);
+        Assert.False(farahDetail.CanCancel);
+        Assert.False(farahDetail.CanVerifyAndClose);
+        Assert.False(farahDetail.CanReturnForWork);
+
+        // Farah cannot reassign, edit, or cancel her own action (403 Forbidden)
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/assign", farahToken, new AssignCorrectiveActionRequest { AssignedToUserId = ctx.ayeshaUserId })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPutAsync($"/api/v1/corrective-actions/{action.Id}", farahToken, new UpdateCorrectiveActionRequest { Title = "Self Edited", Description = "Blocked", Priority = ActionPriority.Low, DueDate = localToday.AddDays(10) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/cancel", farahToken, new CancelCorrectiveActionRequest { Reason = "Self cancel blocked" })).StatusCode);
+
+        // Farah submits work
+        var submitResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/submit", farahToken, new SubmitCorrectiveActionRequest { Notes = "Farah submitted" });
+        submitResp.EnsureSuccessStatusCode();
+
+        // Nadia reassigns the submitted action to Ayesha, yet Farah STILL cannot verify her own submitted work!
+        var reassignResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/assign", principalToken, new AssignCorrectiveActionRequest
+        {
+            AssignedToUserId = ctx.ayeshaUserId,
+            Reason = "Reassigned after submission"
+        });
+        reassignResp.EnsureSuccessStatusCode();
+
+        var farahAfterReassign = await SendGetAsync<CorrectiveActionDetailDto>($"/api/v1/corrective-actions/{action.Id}", farahToken);
+        Assert.True(farahAfterReassign.IsCurrentAttemptSubmitter);
+        Assert.False(farahAfterReassign.CanVerifyAndClose);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/verify", farahToken, new VerifyCorrectiveActionRequest { Remarks = "Bypass attempt" })).StatusCode);
+
+        // Nadia (eligible non-submitter supervisor) CAN verify & close
+        var verifyResp = await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/verify", principalToken, new VerifyCorrectiveActionRequest { Remarks = "Verified by Principal" });
+        verifyResp.EnsureSuccessStatusCode();
+        var closed = (await verifyResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+        Assert.Equal("Closed", closed.Status);
+
+        // Closed action rejects edit/reassign/cancel
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendPostAsync($"/api/v1/corrective-actions/{action.Id}/assign", principalToken, new AssignCorrectiveActionRequest { AssignedToUserId = farahUserId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendPutAsync($"/api/v1/corrective-actions/{action.Id}", principalToken, new UpdateCorrectiveActionRequest { Title = "Closed Edit", Description = "Blocked", Priority = ActionPriority.Low, DueDate = localToday.AddDays(10) })).StatusCode);
+
+        // Reassign back to Farah? No, reopen by Nadia works, while Farah (if assigned) cannot reopen her own closed action.
+        // Test Farah cannot reopen a closed action assigned to her (create a 2nd closed action assigned to Farah)
+        var create2Resp = await SendPostAsync("/api/v1/corrective-actions", principalToken, new CreateCorrectiveActionRequest
+        {
+            AssessmentInstanceId = ctx.approvedTeacherInstanceId,
+            Title = "P63-03 Closed Self-Reopen Guard",
+            Description = "Farah cannot reopen own closed action",
+            AssignedToUserId = farahUserId,
+            Priority = ActionPriority.Low,
+            DueDate = localToday.AddDays(4)
+        });
+        var a2 = (await create2Resp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+        await SendPostAsync($"/api/v1/corrective-actions/{a2.Id}/submit", farahToken, new SubmitCorrectiveActionRequest { Notes = "Done" });
+        await SendPostAsync($"/api/v1/corrective-actions/{a2.Id}/verify", principalToken, new VerifyCorrectiveActionRequest { Remarks = "Closed" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/corrective-actions/{a2.Id}/reopen", farahToken, new ReopenCorrectiveActionRequest { Reason = "Self reopen blocked" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task P63_04_StudentBatch_LinksExactSelectedStudentInstance_And_PreservesDeepLink()
+    {
+        var ctx = await GetSeededContextAsync();
+        var principalToken = await GetPrincipalTokenAsync();
+        var localToday = SchoolDateTimeHelper.GetLocalToday();
+
+        Guid secondStudentInstId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var firstInst = await db.AssessmentInstances.IgnoreQueryFilters().FirstAsync(a => a.Id == ctx.studentInstanceId);
+            var secondInst = new Domain.Entities.Assessments.AssessmentInstance
+            {
+                TenantId = firstInst.TenantId,
+                SchoolId = firstInst.SchoolId,
+                BranchId = firstInst.BranchId,
+                TaskOccurrenceId = firstInst.TaskOccurrenceId,
+                TemplateVersionId = firstInst.TemplateVersionId,
+                TargetId = Guid.NewGuid(),
+                TargetType = AssessmentTargetType.Student,
+                TargetDisplayName = "Hamza Ali (Roll: 12346)",
+                EvaluatorUserId = ctx.sanaUserId,
+                Status = AssessmentStatus.Approved,
+                ApprovedAtUtc = DateTime.UtcNow
+            };
+            db.AssessmentInstances.Add(secondInst);
+            await db.SaveChangesAsync();
+            secondStudentInstId = secondInst.Id;
+        }
+
+        var createResp = await SendPostAsync("/api/v1/corrective-actions", principalToken, new CreateCorrectiveActionRequest
+        {
+            AssessmentInstanceId = secondStudentInstId,
+            Title = "Follow-up for Hamza Ali",
+            Description = "Must link strictly to Hamza Ali AssessmentInstance",
+            AssignedToUserId = ctx.sanaUserId,
+            Priority = ActionPriority.Medium,
+            DueDate = localToday.AddDays(5)
+        });
+        createResp.EnsureSuccessStatusCode();
+        var created = (await createResp.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>())!.Data!;
+
+        Assert.Equal(secondStudentInstId, created.AssessmentInstanceId);
+        Assert.NotEqual(ctx.studentInstanceId, created.AssessmentInstanceId);
+        Assert.Equal("Hamza Ali (Roll: 12346)", created.SourceTargetName);
+        Assert.Contains($"instanceId={secondStudentInstId}", created.SourceAssessmentUrl);
+    }
 }

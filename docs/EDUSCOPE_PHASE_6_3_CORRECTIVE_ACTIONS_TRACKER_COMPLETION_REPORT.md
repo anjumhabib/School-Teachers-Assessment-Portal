@@ -90,3 +90,14 @@ Phase 6.3 (`TSK-603`) implements the end-to-end **Corrective Actions Tracker** a
 4. **Verify & Close + History**: As Nadia, click **Verify & Close**; verify status becomes **Completed** and the full timeline is preserved.
 5. **Privacy Check**: Log in as Teacher Bilal (`bilal@greenfield.edu.pk`) and confirm Ayesha's action is neither listed nor accessible by direct URL.
 6. **Unreleased Observation Privacy**: Switch school release policy to `ManualRelease`, approve an observation without releasing it, create an action for the teacher, and confirm the teacher cannot see it until released.
+
+---
+
+## 9. Acceptance Hotfix Addendum (`P63-01` through `P63-05`) — December 8, 2026
+
+- **P63-01 (Submitted-Work & Evidence Locking)**: Assignee `AddUpdateAsync` and `SubmitForVerificationAsync` reject `UnderReview` with `409 Conflict`; `Details.cshtml` displays a lock banner and hides progress/submit forms until returned or reopened. Derived `SubmissionAttemptNumber` tags each attempt's updates.
+- **P63-02 (Supervisor Comments Separation)**: Added `CorrectiveActionUpdateType.SupervisorComment = 10` (schema-free). Non-assignee in-scope supervisors post `Supervisor Comment` / `Review Comment` without altering status or attaching/replacing assignee evidence.
+- **P63-03 (Self-Management & Self-Verification Separation)**: Blocked self-assigned supervisors from `Update`, `Assign`, `Cancel`, `Reopen`, `Verify`, and `Return` on their own action; tracked `LastSubmittedByUserId` from `CorrectiveActionHistory` to block self-verification even after reassignment; enforced closed-action immutability.
+- **P63-04 (Student Batch Instance Linkage)**: Updated `switchStudent` in `Views/Tasks/Details.cshtml` to dynamically bind `#btn-task-create-action` and `#btn-task-view-actions` to the active student's `AssessmentInstanceId`. Read-only inspection of `EduScopeDb_New` identified existing record `1A3D9FF6-3850-4C35-8C19-A14DECC25AEF` (`P63-ACTION-06 — Student Notebook Follow-up`) linked to `Adan Saeed (Roll: 12345)` (`CEB04C9A-C796-454F-983E-2A743B78A844`) under task `CD8D8DFB-81AE-4001-8A06-C6ECFE827FC9` (left untouched).
+- **P63-05 (Navigation Deduplication)**: Standardized a single deduplicated `Daily Operations → Corrective Actions` (or `My Improvement Actions` for Teacher/Coordinator) navigation entry across all roles, scoping `PlatformAdmin` to explicit school support context.
+- **Verification**: Debug & Release builds clean (`0 warnings, 0 errors`), **70/70 Unit Tests**, **260/260 Integration Tests** (including 13 new regression tests), and **7/7 headless Chrome CDP hotfix checks** passing.

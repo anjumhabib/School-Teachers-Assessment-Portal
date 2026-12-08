@@ -407,7 +407,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         CancellationToken ct = default)
     {
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, _tenantContext.UserId ?? Guid.Empty, "edit");
 
         if (action.Status == ActionStatus.Closed || action.Status == ActionStatus.Resolved || action.Status == ActionStatus.Cancelled)
             throw new InvalidOperationException("Closed or cancelled corrective actions cannot be edited. Reopen the action first if additional work is needed.");
@@ -485,7 +485,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         CancellationToken ct = default)
     {
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, _tenantContext.UserId ?? Guid.Empty, "reassign");
 
         if (action.Status == ActionStatus.Closed || action.Status == ActionStatus.Resolved || action.Status == ActionStatus.Cancelled)
             throw new InvalidOperationException("Closed or cancelled corrective actions cannot be reassigned.");
@@ -606,15 +606,27 @@ public class CorrectiveActionService : ICorrectiveActionService
             throw new UnauthorizedAccessException("You are not authorized to post updates to this corrective action.");
 
         if (action.Status == ActionStatus.Closed || action.Status == ActionStatus.Resolved || action.Status == ActionStatus.Cancelled)
-            throw new InvalidOperationException("Cannot add progress updates to a closed or cancelled corrective action.");
+            throw new InvalidOperationException("Cannot add updates to a closed or cancelled corrective action.");
+
+        // P63-01 & P63-02: Assignee restrictions take precedence even if the assignee is also a supervisor.
+        // Once submitted (UnderReview), assignee work and evidence are strictly locked until returned or reopened.
+        if (isAssignee && action.Status == ActionStatus.UnderReview)
+            throw new InvalidOperationException("Submitted work is locked while awaiting verification. Progress updates and evidence cannot be added until a supervisor returns the action for more work.");
+
+        if (!isAssignee && request.EvidenceFileId.HasValue)
+            throw new ArgumentException("Supervisors cannot attach or replace assignee work evidence via supervisor comments.");
 
         if (string.IsNullOrWhiteSpace(request.Notes) && !request.EvidenceFileId.HasValue)
-            throw new ArgumentException("Please enter progress notes or attach an evidence file.");
+            throw new ArgumentException(isAssignee
+                ? "Please enter progress notes or attach an evidence file."
+                : "Please enter a supervisor comment.");
 
         if (!string.IsNullOrWhiteSpace(request.Notes) && request.Notes.Trim().Length > MaxTextLength)
-            throw new ArgumentException($"Progress notes cannot exceed {MaxTextLength} characters.");
+            throw new ArgumentException($"Notes cannot exceed {MaxTextLength} characters.");
 
-        var evidence = await ValidateEvidenceFileAsync(request.EvidenceFileId, action.TenantId, ct);
+        var evidence = isAssignee
+            ? await ValidateEvidenceFileAsync(request.EvidenceFileId, action.TenantId, ct)
+            : null;
         var actor = await ResolveActorAsync(actorEmail, ct);
         var now = DateTime.UtcNow;
         var prev = action.Status;
@@ -628,6 +640,15 @@ public class CorrectiveActionService : ICorrectiveActionService
             ? $"Attached evidence: {evidence?.OriginalFileName}"
             : request.Notes.Trim();
 
+        var updateType = !isAssignee
+            ? CorrectiveActionUpdateType.SupervisorComment
+            : (evidence != null && string.IsNullOrWhiteSpace(request.Notes)
+                ? CorrectiveActionUpdateType.EvidenceAdded
+                : CorrectiveActionUpdateType.ProgressNote);
+
+        var eventType = !isAssignee ? "SupervisorComment" : "ProgressUpdated";
+        var auditAction = !isAssignee ? "CorrectiveAction.SupervisorComment" : "CorrectiveAction.ProgressUpdated";
+
         _context.CorrectiveActionUpdates.Add(new CorrectiveActionUpdate
         {
             TenantId = action.TenantId,
@@ -635,9 +656,7 @@ public class CorrectiveActionService : ICorrectiveActionService
             AuthorUserId = actor.UserId,
             AuthorName = actor.FullName,
             AuthorRole = actor.RoleDisplay,
-            UpdateType = evidence != null && string.IsNullOrWhiteSpace(request.Notes)
-                ? CorrectiveActionUpdateType.EvidenceAdded
-                : CorrectiveActionUpdateType.ProgressNote,
+            UpdateType = updateType,
             Notes = notes,
             EvidenceFileId = evidence?.Id,
             EvidenceFileName = evidence?.OriginalFileName,
@@ -651,7 +670,7 @@ public class CorrectiveActionService : ICorrectiveActionService
             ActorUserId = actor.UserId,
             ActorName = actor.FullName,
             ActorRole = actor.RoleDisplay,
-            EventType = "ProgressUpdated",
+            EventType = eventType,
             PreviousStatus = prev,
             NewStatus = action.Status,
             Remarks = notes,
@@ -659,9 +678,9 @@ public class CorrectiveActionService : ICorrectiveActionService
             OccurredAtUtc = now
         });
 
-        AddAuditLog(action.TenantId, action.SchoolId, action.BranchId, actor, "CorrectiveAction.ProgressUpdated", action.Id,
+        AddAuditLog(action.TenantId, action.SchoolId, action.BranchId, actor, auditAction, action.Id,
             new { Status = prev.ToString() },
-            new { Status = action.Status.ToString(), Notes = notes, EvidenceFileId = evidence?.Id }, now);
+            new { Status = action.Status.ToString(), UpdateType = updateType.ToString(), Notes = notes, EvidenceFileId = evidence?.Id }, now);
 
         await SaveWithConcurrencyCheckAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;
@@ -748,10 +767,11 @@ public class CorrectiveActionService : ICorrectiveActionService
     {
         var currentUserId = _tenantContext.UserId ?? Guid.Empty;
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, currentUserId, "verify and close");
 
-        if (action.AssignedToUserId == currentUserId)
-            throw new UnauthorizedAccessException("You cannot verify and close a corrective action assigned to yourself.");
+        var (submitterId, _, _) = GetCurrentAttemptSubmitter(action);
+        if (submitterId.HasValue && submitterId.Value == currentUserId)
+            throw new UnauthorizedAccessException("You cannot verify and close work that you submitted.");
 
         if (action.Status == ActionStatus.Closed)
             throw new InvalidOperationException("This corrective action has already been verified and closed.");
@@ -826,10 +846,11 @@ public class CorrectiveActionService : ICorrectiveActionService
     {
         var currentUserId = _tenantContext.UserId ?? Guid.Empty;
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, currentUserId, "return");
 
-        if (action.AssignedToUserId == currentUserId)
-            throw new UnauthorizedAccessException("You cannot return a corrective action assigned to yourself.");
+        var (submitterId, _, _) = GetCurrentAttemptSubmitter(action);
+        if (submitterId.HasValue && submitterId.Value == currentUserId)
+            throw new UnauthorizedAccessException("You cannot return work that you submitted.");
 
         if (action.Status != ActionStatus.UnderReview)
             throw new InvalidOperationException("Only actions awaiting verification can be returned for more work.");
@@ -889,7 +910,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         CancellationToken ct = default)
     {
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, _tenantContext.UserId ?? Guid.Empty, "reopen");
 
         if (action.Status != ActionStatus.Closed && action.Status != ActionStatus.Resolved)
             throw new InvalidOperationException("Only closed corrective actions can be reopened.");
@@ -949,7 +970,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         CancellationToken ct = default)
     {
         var action = await LoadActionForMutationAsync(id, ct);
-        EnsureSupervisoryAuthority(action);
+        EnsureNonAssigneeSupervisoryAuthority(action, _tenantContext.UserId ?? Guid.Empty, "cancel");
 
         if (action.Status == ActionStatus.Closed || action.Status == ActionStatus.Resolved || action.Status == ActionStatus.Cancelled)
             throw new InvalidOperationException("Closed or already cancelled corrective actions cannot be cancelled.");
@@ -1039,6 +1060,7 @@ public class CorrectiveActionService : ICorrectiveActionService
                         .ThenInclude(v => v!.Template)
             .Include(a => a.Criterion)
             .Include(a => a.Updates)
+            .Include(a => a.History)
             .Where(a => !a.IsDeleted);
 
         if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty)
@@ -1171,10 +1193,32 @@ public class CorrectiveActionService : ICorrectiveActionService
             throw new UnauthorizedAccessException("You do not have supervisory authority to manage this corrective action.");
     }
 
+    private void EnsureNonAssigneeSupervisoryAuthority(CorrectiveAction action, Guid currentUserId, string operation)
+    {
+        EnsureSupervisoryAuthority(action);
+        if (action.AssignedToUserId == currentUserId)
+            throw new UnauthorizedAccessException($"You cannot {operation} a corrective action assigned to yourself. Another authorized academic supervisor must perform this action.");
+    }
+
+    private static (Guid? UserId, string? Name, int AttemptNumber) GetCurrentAttemptSubmitter(CorrectiveAction action)
+    {
+        var submissions = action.History
+            .Where(h => h.EventType == "SubmittedForVerification")
+            .OrderByDescending(h => h.OccurredAtUtc)
+            .ToList();
+
+        if (submissions.Count == 0)
+            return (null, null, 0);
+
+        var latest = submissions[0];
+        return (latest.ActorUserId, latest.ActorName, submissions.Count);
+    }
+
     private async Task<CorrectiveAction> LoadActionForMutationAsync(Guid id, CancellationToken ct)
     {
         var action = await _context.CorrectiveActions
             .Include(a => a.AssessmentInstance)
+            .Include(a => a.History)
             .FirstOrDefaultAsync(a => a.Id == id && !a.IsDeleted, ct);
 
         if (action == null || !CanAccessTenant(action.TenantId))
@@ -1445,10 +1489,16 @@ public class CorrectiveActionService : ICorrectiveActionService
             UpdatesCount = summary.UpdatesCount,
             EvidenceCount = summary.EvidenceCount,
             IsAssignedToCurrentUser = summary.IsAssignedToCurrentUser,
+            IsCurrentAttemptSubmitter = summary.IsCurrentAttemptSubmitter,
+            CurrentSubmissionAttempt = summary.CurrentSubmissionAttempt,
+            LastSubmittedByUserId = summary.LastSubmittedByUserId,
+            LastSubmittedByName = summary.LastSubmittedByName,
             CanEditDetails = summary.CanEditDetails,
             CanReassign = summary.CanReassign,
             CanStart = summary.CanStart,
             CanAddUpdate = summary.CanAddUpdate,
+            CanAddAssigneeProgress = summary.CanAddAssigneeProgress,
+            CanAddSupervisorComment = summary.CanAddSupervisorComment,
             CanSubmitForVerification = summary.CanSubmitForVerification,
             CanVerifyAndClose = summary.CanVerifyAndClose,
             CanReturnForWork = summary.CanReturnForWork,
@@ -1457,24 +1507,49 @@ public class CorrectiveActionService : ICorrectiveActionService
         };
 
         var tz = SchoolDateTimeHelper.ResolveTimeZone(tzId);
+        var submissionTimestamps = action.History
+            .Where(h => h.EventType == "SubmittedForVerification")
+            .Select(h => h.OccurredAtUtc)
+            .OrderBy(t => t)
+            .ToList();
+
         detail.Updates = action.Updates
             .OrderByDescending(u => u.CreatedAtUtc)
-            .Select(u => new CorrectiveActionUpdateDto
+            .Select(u =>
             {
-                Id = u.Id,
-                AuthorUserId = u.AuthorUserId,
-                AuthorName = u.AuthorName,
-                AuthorRole = u.AuthorRole,
-                UpdateType = u.UpdateType.ToString(),
-                UpdateTypeLabel = FormatUpdateTypeLabel(u.UpdateType),
-                Notes = u.Notes,
-                EvidenceFileId = u.EvidenceFileId,
-                EvidenceFileName = u.EvidenceFileName,
-                EvidenceDownloadUrl = u.EvidenceFileId.HasValue
-                    ? $"/corrective-actions/{action.Id}/evidence/{u.EvidenceFileId.Value}"
-                    : null,
-                CreatedAtUtc = u.CreatedAtUtc,
-                CreatedAtLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u.CreatedAtUtc, DateTimeKind.Utc), tz)
+                bool isSupComment = u.UpdateType == CorrectiveActionUpdateType.SupervisorComment;
+                int? attemptNum = null;
+                if (u.UpdateType == CorrectiveActionUpdateType.ProgressNote ||
+                    u.UpdateType == CorrectiveActionUpdateType.EvidenceAdded ||
+                    u.UpdateType == CorrectiveActionUpdateType.SubmittedForVerification)
+                {
+                    int idx = submissionTimestamps.FindIndex(t => t >= u.CreatedAtUtc);
+                    attemptNum = idx >= 0 ? idx + 1 : submissionTimestamps.Count + 1;
+                }
+
+                var label = u.UpdateType == CorrectiveActionUpdateType.SupervisorComment
+                    ? (action.Status == ActionStatus.UnderReview ? "Review Comment" : "Supervisor Comment")
+                    : FormatUpdateTypeLabel(u.UpdateType);
+
+                return new CorrectiveActionUpdateDto
+                {
+                    Id = u.Id,
+                    AuthorUserId = u.AuthorUserId,
+                    AuthorName = u.AuthorName,
+                    AuthorRole = u.AuthorRole,
+                    UpdateType = u.UpdateType.ToString(),
+                    UpdateTypeLabel = label,
+                    IsSupervisorComment = isSupComment,
+                    SubmissionAttemptNumber = attemptNum,
+                    Notes = u.Notes,
+                    EvidenceFileId = u.EvidenceFileId,
+                    EvidenceFileName = u.EvidenceFileName,
+                    EvidenceDownloadUrl = u.EvidenceFileId.HasValue
+                        ? $"/corrective-actions/{action.Id}/evidence/{u.EvidenceFileId.Value}"
+                        : null,
+                    CreatedAtUtc = u.CreatedAtUtc,
+                    CreatedAtLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u.CreatedAtUtc, DateTimeKind.Utc), tz)
+                };
             }).ToList();
 
         detail.EvidenceFiles = action.Updates
@@ -1530,6 +1605,9 @@ public class CorrectiveActionService : ICorrectiveActionService
         bool isAssignee = a.AssignedToUserId == currentUserId;
         bool isSupervisor = HasSupervisoryAuthorityForScope(a.TenantId, a.SchoolId, a.BranchId);
         bool isOversight = HasSupervisoryOrOversightAuthority(a.TenantId, a.SchoolId, a.BranchId);
+        var (lastSubmitterId, lastSubmitterName, submissionAttempt) = GetCurrentAttemptSubmitter(a);
+        bool isCurrentAttemptSubmitter = lastSubmitterId.HasValue && lastSubmitterId.Value == currentUserId;
+        bool isEditableForAssignee = a.Status == ActionStatus.Open || a.Status == ActionStatus.InProgress || a.Status == ActionStatus.ReturnedForWork;
 
         string? sourceTitle = a.AssessmentInstance?.TaskOccurrence?.Title
                               ?? a.AssessmentInstance?.TaskOccurrence?.TemplateVersion?.Template?.Name
@@ -1617,15 +1695,21 @@ public class CorrectiveActionService : ICorrectiveActionService
             UpdatesCount = a.Updates.Count,
             EvidenceCount = a.Updates.Count(u => u.EvidenceFileId.HasValue),
             IsAssignedToCurrentUser = isAssignee,
-            CanEditDetails = isSupervisor && !isTerminal,
-            CanReassign = isSupervisor && !isTerminal,
+            IsCurrentAttemptSubmitter = isCurrentAttemptSubmitter,
+            CurrentSubmissionAttempt = submissionAttempt,
+            LastSubmittedByUserId = lastSubmitterId,
+            LastSubmittedByName = lastSubmitterName,
+            CanEditDetails = isSupervisor && !isAssignee && !isTerminal,
+            CanReassign = isSupervisor && !isAssignee && !isTerminal,
             CanStart = isAssignee && (a.Status == ActionStatus.Open || a.Status == ActionStatus.ReturnedForWork),
-            CanAddUpdate = (isAssignee || isSupervisor) && !isTerminal,
-            CanSubmitForVerification = isAssignee && (a.Status == ActionStatus.Open || a.Status == ActionStatus.InProgress || a.Status == ActionStatus.ReturnedForWork),
-            CanVerifyAndClose = isSupervisor && !isAssignee && a.Status == ActionStatus.UnderReview,
-            CanReturnForWork = isSupervisor && !isAssignee && a.Status == ActionStatus.UnderReview,
-            CanReopen = isSupervisor && (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved),
-            CanCancel = isSupervisor && !isTerminal
+            CanAddAssigneeProgress = isAssignee && isEditableForAssignee,
+            CanAddSupervisorComment = isSupervisor && !isAssignee && !isTerminal,
+            CanAddUpdate = (isAssignee && isEditableForAssignee) || (isSupervisor && !isAssignee && !isTerminal),
+            CanSubmitForVerification = isAssignee && isEditableForAssignee,
+            CanVerifyAndClose = isSupervisor && !isAssignee && !isCurrentAttemptSubmitter && a.Status == ActionStatus.UnderReview,
+            CanReturnForWork = isSupervisor && !isAssignee && !isCurrentAttemptSubmitter && a.Status == ActionStatus.UnderReview,
+            CanReopen = isSupervisor && !isAssignee && (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved),
+            CanCancel = isSupervisor && !isAssignee && !isTerminal
         };
     }
 
@@ -1651,6 +1735,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         CorrectiveActionUpdateType.Cancelled => "Cancelled",
         CorrectiveActionUpdateType.Reassigned => "Reassigned",
         CorrectiveActionUpdateType.DetailsUpdated => "Details Updated",
+        CorrectiveActionUpdateType.SupervisorComment => "Supervisor Comment",
         _ => type.ToString()
     };
 
@@ -1666,6 +1751,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         "Reopened" => "Reopened",
         "Cancelled" => "Cancelled",
         "DetailsUpdated" => "Details Updated",
+        "SupervisorComment" => "Supervisor Comment",
         _ => eventType
     };
 

@@ -117,10 +117,10 @@
                         @primaryApproveBtnLabel
                     </button>
                 </div>
-                @if (primaryStatus == "Approved" && primaryInstanceId != Guid.Empty && (User.IsInRole("Principal") || User.IsInRole("VicePrincipal") || User.IsInRole("AcademicHead") || User.IsInRole("SeniorCoordinator") || User.IsInRole("HOD") || User.IsInRole("HeadOfDepartment")))
+                @if (primaryInstanceId != Guid.Empty && (User.IsInRole("Principal") || User.IsInRole("VicePrincipal") || User.IsInRole("AcademicHead") || User.IsInRole("SeniorCoordinator") || User.IsInRole("HOD") || User.IsInRole("HeadOfDepartment")))
                 {
-                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId&createForInstanceId=@primaryInstanceId" id="btn-task-create-action" class="btn sm primary">⚑ Create Improvement Action</a>
-                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId" class="btn sm">Corrective Actions</a>
+                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId&createForInstanceId=@primaryInstanceId" id="btn-task-create-action" class="btn sm primary" style="display:@(primaryStatus == "Approved" ? "inline-flex" : "none");">⚑ Create Improvement Action</a>
+                    <a href="/corrective-actions?assessmentInstanceId=@primaryInstanceId" id="btn-task-view-actions" class="btn sm" style="display:@(primaryStatus == "Approved" ? "inline-flex" : "none");">Corrective Actions</a>
                 }
             }
         </div>
@@ -1374,6 +1374,18 @@
         if (selStatus) {
             selStatus.textContent = formatDisplayStatus(resolvedStatus);
             selStatus.className = 'tag sm ' + (resolvedStatus === 'Submitted' || resolvedStatus === 'UnderReview' ? 'purple' : (resolvedStatus === 'Approved' ? 'green' : (resolvedStatus === 'Returned' ? 'red' : 'amber')));
+        }
+
+        // P63-04: Always bind Create Improvement Action & Corrective Actions links to the currently selected student's AssessmentInstanceId
+        var btnCreateAction = document.getElementById('btn-task-create-action');
+        if (btnCreateAction) {
+            btnCreateAction.href = '/corrective-actions?assessmentInstanceId=' + encodeURIComponent(instanceId) + '&createForInstanceId=' + encodeURIComponent(instanceId);
+            btnCreateAction.style.display = resolvedStatus === 'Approved' ? 'inline-flex' : 'none';
+        }
+        var btnViewActions = document.getElementById('btn-task-view-actions');
+        if (btnViewActions) {
+            btnViewActions.href = '/corrective-actions?assessmentInstanceId=' + encodeURIComponent(instanceId);
+            btnViewActions.style.display = resolvedStatus === 'Approved' ? 'inline-flex' : 'none';
         }
 
         document.querySelectorAll('.student-tab-btn').forEach(function(b) {

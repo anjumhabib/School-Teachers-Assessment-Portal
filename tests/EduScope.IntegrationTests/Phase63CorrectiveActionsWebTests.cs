@@ -203,4 +203,69 @@ public class Phase63CorrectiveActionsWebTests : IClassFixture<EduScopeWebTestFac
         var teacherHtml = await teacherResp.Content.ReadAsStringAsync();
         Assert.DoesNotContain("btn-create-improvement-action", teacherHtml);
     }
+
+    [Theory]
+    [InlineData("Principal", "Corrective Actions")]
+    [InlineData("AcademicHead", "Corrective Actions")]
+    [InlineData("SeniorCoordinator", "Corrective Actions")]
+    [InlineData("HOD", "Corrective Actions")]
+    [InlineData("Coordinator", "My Improvement Actions")]
+    [InlineData("Teacher", "My Improvement Actions")]
+    [InlineData("SchoolAdmin", "Corrective Actions")]
+    [InlineData("Owner", "Corrective Actions")]
+    public void P63_05_Navigation_PlacesCorrectiveActionsOnceUnderDailyOperations(string role, string expectedTitle)
+    {
+        var nav = new NavigationService();
+        var identity = new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim(ClaimTypes.Role, role)
+        }, "Test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var sections = nav.GetNavigationSections(principal, "actions");
+        var allActionItems = sections
+            .SelectMany(s => s.Items.Select(i => new { Section = s.Title, Item = i }))
+            .Where(x => string.Equals(x.Item.Url, "/corrective-actions", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        Assert.Single(allActionItems);
+        Assert.Equal("Daily Operations", allActionItems[0].Section);
+        Assert.Equal(expectedTitle, allActionItems[0].Item.Title);
+    }
+
+    [Fact]
+    public void P63_05_Navigation_MultiRoleAndPlatformAdminSupportContext_AreDeduplicated()
+    {
+        var nav = new NavigationService();
+
+        // Multi-role account: Principal + Teacher + Coordinator
+        var multiRole = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "Principal"),
+            new Claim(ClaimTypes.Role, "Coordinator"),
+            new Claim(ClaimTypes.Role, "Teacher")
+        }, "Test"));
+        var multiSections = nav.GetNavigationSections(multiRole, "actions");
+        var multiCount = multiSections.SelectMany(s => s.Items)
+            .Count(i => string.Equals(i.Url, "/corrective-actions", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(1, multiCount);
+
+        // PlatformAdmin without school support context: not shown
+        var paGlobal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "PlatformAdmin")
+        }, "Test"));
+        Assert.Equal(0, nav.GetNavigationSections(paGlobal, "actions").SelectMany(s => s.Items)
+            .Count(i => string.Equals(i.Url, "/corrective-actions", StringComparison.OrdinalIgnoreCase)));
+
+        // PlatformAdmin with explicit school support context: shown once
+        var paSupport = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, "PlatformAdmin"),
+            new Claim("school_id", Guid.NewGuid().ToString())
+        }, "Test"));
+        Assert.Equal(1, nav.GetNavigationSections(paSupport, "actions").SelectMany(s => s.Items)
+            .Count(i => string.Equals(i.Url, "/corrective-actions", StringComparison.OrdinalIgnoreCase)));
+    }
 }
