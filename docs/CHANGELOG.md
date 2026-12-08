@@ -4,6 +4,56 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [1.6.3] - Phase 6.3 Corrective Actions Tracker — Formally Accepted (2026-12-08)
+
+### Formal Acceptance & Closure
+- **Status:** **TSK-603 — Done, Formally Accepted by Product Owner (December 8, 2026)**.
+- **Manual Acceptance:** `HT-63-01` through `HT-63-08` ALL PASS, plus prior end-to-end Phase 6.3 workflow, privacy, scope, validation, deadline, and responsive UI acceptance.
+- **Database Migration Status:** `20261206170811_Phase63CorrectiveActionsTracker` already applied to `ANJUM-MAC / EduScopeDb_New` following verified backup `EduScopeDb_New_PrePhase63_20261206_224951.bak`.
+- **Historical Data-Review Item (`HIST-CA-01`):** `P63-ACTION-06 — Student Notebook Follow-up` (`1A3D9FF6-3850-4C35-8C19-A14DECC25AEF`) remains linked to `Adan Saeed` (intended student not independently confirmed); preserved untouched.
+
+---
+
+## [Phase 6.3 Hotfix] - Corrective Actions Acceptance Fixes P63-01..P63-05 (2026-12-08)
+
+### Fixed
+- **P63-01 (Submitted-Work & Evidence Locking)**: Locked assignee progress updates, evidence uploads/links, and duplicate submissions while `Status == UnderReview` (`409 Conflict` + UI lock banner); unlocked only on `ReturnedForWork` or `Reopened`, with derived `SubmissionAttemptNumber`.
+- **P63-02 (Supervisor Comments Separation)**: Added `CorrectiveActionUpdateType.SupervisorComment = 10` (no migration needed). Non-assignee in-scope supervisors post `Supervisor Comment` / `Review Comment` entries without altering status or attaching/replacing assignee evidence.
+- **P63-03 (Self-Management & Self-Verification Separation)**: Blocked self-assigned supervisors from `Update`, `Assign`, `Cancel`, `Reopen`, `Verify`, and `Return` on their own action; enforced closed-action immutability; tracked `LastSubmittedByUserId` to block self-verification even after reassignment.
+- **P63-04 (Student Batch Instance Linkage)**: Updated `switchStudent` in `Views/Tasks/Details.cshtml` to dynamically bind `#btn-task-create-action` and `#btn-task-view-actions` to the selected student's `AssessmentInstanceId`; added approved-status guard in `CorrectiveActionsController.Index`.
+- **P63-05 (Navigation Deduplication)**: Standardized a single deduplicated `Daily Operations → Corrective Actions` (or `My Improvement Actions` for Teacher/Coordinator) navigation entry across all roles, scoping `PlatformAdmin` to explicit school support context.
+
+### Verified
+- Debug & Release builds: **0 Errors, 0 Warnings**.
+- Unit Tests: **70/70 Passed**.
+- Integration Tests: **260/260 Passed** (including 13 new regression tests for `P63-01`–`P63-05`).
+- Browser Verification: **7/7** headless Chrome CDP checks passed against disposable `EduScope_IT_P63_Hotfix_Browser`.
+
+---
+
+## [Phase 6.3] - Corrective Actions Tracker (TSK-603) (2026-12-06)
+
+### Added
+- **Domain & Migration**:
+  - Extended `CorrectiveAction` with `AssessmentInstanceId`, `CriterionId`, `ExpectedOutcome`, `SubmittedForVerificationAtUtc`, `VerifiedAtUtc`, `VerifiedByUserId`, `VerifiedByName`, `ClosureRemarks`, `LastReturnReason`, `WasClosedLate`, and `RowVersion`.
+  - Extended `ActionStatus` (`ReturnedForWork = 6`, `Cancelled = 7`) and added `CorrectiveActionUpdateType`, `CorrectiveActionUpdate`, and `CorrectiveActionHistory`.
+  - Generated EF Core migration `20261206170811_Phase63CorrectiveActionsTracker` and idempotent SQL script `docs/migrations/20261206170811_Phase63CorrectiveActionsTracker_Idempotent.sql` (not applied to `EduScopeDb_New`).
+- **Application Service & REST API**:
+  - Implemented `ICorrectiveActionService` / `CorrectiveActionService` with deterministic lifecycle state machine, school-local timezone due date & overdue derivation, concurrency protection, `AuditLog` entries, teacher observation release privacy isolation, and student assessment linkage.
+  - Added `/api/v1/corrective-actions/*` endpoints in `CorrectiveActionsController`, including action-scoped evidence download (`/api/v1/corrective-actions/{id}/evidence/{fileId}`).
+- **MVC UI & Integration**:
+  - Replaced placeholder `/corrective-actions` with live board, authoritative KPI cards, role-aware filters, Create modal, and `/corrective-actions/{id}` detail/timeline/evidence workspace.
+  - Added **Create Improvement Action** links on approved `/observations/{id}` and `/tasks/{id}` supervisor views, and updated `NavigationService` for Teacher (`My Improvement Actions`) and oversight roles (`Owner`, `SchoolAdmin`).
+
+### Verified
+- Debug & Release builds: **0 Errors, 0 Warnings**.
+- Unit Tests: **70/70 Passed**.
+- Integration Tests: **247/247 Passed** across 2 consecutive runs against isolated disposable `EduScope_IT_*` databases.
+- Browser Verification: **14/14** headless Chrome CDP checks passed across `320px–1280px` against disposable `EduScope_IT_P63_Browser` (dropped after test).
+- Protected Databases (`EduScopeDb`, `EduScopeDb_New`, `EduScope_IT_20261130_074913_77806c05`): Strictly untouched.
+
+---
+
 ## [Unreleased] - Phase 5 Manual Testing Failures Investigation & Hotfix (2026-11-19)
 
 ### Fixed & Resolved

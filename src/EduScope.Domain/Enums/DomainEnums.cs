@@ -164,7 +164,23 @@ public enum ActionStatus
     InProgress = 2,
     UnderReview = 3,
     Resolved = 4,
-    Closed = 5
+    Closed = 5,
+    ReturnedForWork = 6,
+    Cancelled = 7
+}
+
+public enum CorrectiveActionUpdateType
+{
+    ProgressNote = 1,
+    EvidenceAdded = 2,
+    SubmittedForVerification = 3,
+    ReturnedForWork = 4,
+    VerifiedAndClosed = 5,
+    Reopened = 6,
+    Cancelled = 7,
+    Reassigned = 8,
+    DetailsUpdated = 9,
+    SupervisorComment = 10
 }
 
 public enum EnrollmentStatus

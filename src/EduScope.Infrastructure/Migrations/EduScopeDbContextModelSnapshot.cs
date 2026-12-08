@@ -1155,9 +1155,13 @@ namespace EduScope.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AssessmentInstanceId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("AssignedToName")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<Guid>("AssignedToUserId")
                         .HasColumnType("uniqueidentifier");
@@ -1171,6 +1175,10 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<Guid?>("ClosedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ClosureRemarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1179,9 +1187,13 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.Property<string>("CreatedByName")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CriterionId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime?>("DeletedAtUtc")
@@ -1192,10 +1204,15 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.Property<string>("Description")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime>("DueDate")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("ExpectedOutcome")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1206,8 +1223,13 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<string>("LastModifiedBy")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("LastReturnReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<string>("LinkedItemReference")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<int>("Priority")
                         .HasColumnType("int");
@@ -1215,22 +1237,158 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<DateTime?>("ResolvedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("SubmittedForVerificationAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTime?>("VerifiedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("VerifiedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("WasClosedLate")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssessmentInstanceId");
+
+                    b.HasIndex("CriterionId");
+
+                    b.HasIndex("TenantId", "AssessmentInstanceId");
+
+                    b.HasIndex("TenantId", "AssignedToUserId", "Status");
+
+                    b.HasIndex("TenantId", "SchoolId", "BranchId", "Status");
+
                     b.ToTable("CorrectiveActions");
+                });
+
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveActionHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CorrectiveActionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<Guid?>("EvidenceFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("NewStatus")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("PreviousStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorrectiveActionId", "OccurredAtUtc");
+
+                    b.ToTable("CorrectiveActionHistories");
+                });
+
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveActionUpdate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("AuthorRole")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CorrectiveActionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("EvidenceFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EvidenceFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("UpdateType")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorrectiveActionId", "CreatedAtUtc");
+
+                    b.ToTable("CorrectiveActionUpdates");
                 });
 
             modelBuilder.Entity("EduScope.Domain.Entities.Quality.ObservationRelease", b =>
@@ -2831,6 +2989,45 @@ namespace EduScope.Infrastructure.Migrations
                     b.Navigation("Package");
                 });
 
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveAction", b =>
+                {
+                    b.HasOne("EduScope.Domain.Entities.Assessments.AssessmentInstance", "AssessmentInstance")
+                        .WithMany()
+                        .HasForeignKey("AssessmentInstanceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EduScope.Domain.Entities.Templates.TemplateCriterion", "Criterion")
+                        .WithMany()
+                        .HasForeignKey("CriterionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AssessmentInstance");
+
+                    b.Navigation("Criterion");
+                });
+
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveActionHistory", b =>
+                {
+                    b.HasOne("EduScope.Domain.Entities.Quality.CorrectiveAction", "CorrectiveAction")
+                        .WithMany("History")
+                        .HasForeignKey("CorrectiveActionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CorrectiveAction");
+                });
+
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveActionUpdate", b =>
+                {
+                    b.HasOne("EduScope.Domain.Entities.Quality.CorrectiveAction", "CorrectiveAction")
+                        .WithMany("Updates")
+                        .HasForeignKey("CorrectiveActionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CorrectiveAction");
+                });
+
             modelBuilder.Entity("EduScope.Domain.Entities.Quality.TeacherForm", b =>
                 {
                     b.HasOne("EduScope.Domain.Entities.Templates.TemplateVersion", "TemplateVersion")
@@ -3084,6 +3281,13 @@ namespace EduScope.Infrastructure.Migrations
                     b.Navigation("Features");
 
                     b.Navigation("Limits");
+                });
+
+            modelBuilder.Entity("EduScope.Domain.Entities.Quality.CorrectiveAction", b =>
+                {
+                    b.Navigation("History");
+
+                    b.Navigation("Updates");
                 });
 
             modelBuilder.Entity("EduScope.Domain.Entities.Quality.TeacherForm", b =>

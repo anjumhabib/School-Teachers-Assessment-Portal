@@ -80,6 +80,8 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
     public DbSet<TeacherFormResponse> TeacherFormResponses => Set<TeacherFormResponse>();
     public DbSet<ObservationRelease> ObservationReleases => Set<ObservationRelease>();
     public DbSet<CorrectiveAction> CorrectiveActions => Set<CorrectiveAction>();
+    public DbSet<CorrectiveActionUpdate> CorrectiveActionUpdates => Set<CorrectiveActionUpdate>();
+    public DbSet<CorrectiveActionHistory> CorrectiveActionHistories => Set<CorrectiveActionHistory>();
 
     // Storage
     public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
@@ -142,6 +144,60 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
         modelBuilder.Entity<TeacherForm>()
             .Property(f => f.RowVersion)
             .IsRowVersion();
+
+        modelBuilder.Entity<CorrectiveAction>(b =>
+        {
+            b.Property(a => a.RowVersion).IsRowVersion();
+            b.Property(a => a.Title).HasMaxLength(250);
+            b.Property(a => a.Description).HasMaxLength(2000);
+            b.Property(a => a.ExpectedOutcome).HasMaxLength(2000);
+            b.Property(a => a.AssignedToName).HasMaxLength(200);
+            b.Property(a => a.CreatedByName).HasMaxLength(200);
+            b.Property(a => a.VerifiedByName).HasMaxLength(200);
+            b.Property(a => a.ClosureRemarks).HasMaxLength(2000);
+            b.Property(a => a.LastReturnReason).HasMaxLength(2000);
+            b.Property(a => a.LinkedItemReference).HasMaxLength(100);
+
+            b.HasOne(a => a.AssessmentInstance)
+                .WithMany()
+                .HasForeignKey(a => a.AssessmentInstanceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(a => a.Criterion)
+                .WithMany()
+                .HasForeignKey(a => a.CriterionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasIndex(a => new { a.TenantId, a.SchoolId, a.BranchId, a.Status });
+            b.HasIndex(a => new { a.TenantId, a.AssignedToUserId, a.Status });
+            b.HasIndex(a => new { a.TenantId, a.AssessmentInstanceId });
+        });
+
+        modelBuilder.Entity<CorrectiveActionUpdate>(b =>
+        {
+            b.Property(u => u.AuthorName).HasMaxLength(200);
+            b.Property(u => u.AuthorRole).HasMaxLength(100);
+            b.Property(u => u.Notes).HasMaxLength(2000);
+            b.Property(u => u.EvidenceFileName).HasMaxLength(260);
+            b.HasIndex(u => new { u.CorrectiveActionId, u.CreatedAtUtc });
+            b.HasOne(u => u.CorrectiveAction)
+                .WithMany(a => a.Updates)
+                .HasForeignKey(u => u.CorrectiveActionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CorrectiveActionHistory>(b =>
+        {
+            b.Property(h => h.ActorName).HasMaxLength(200);
+            b.Property(h => h.ActorRole).HasMaxLength(100);
+            b.Property(h => h.EventType).HasMaxLength(60);
+            b.Property(h => h.Remarks).HasMaxLength(2000);
+            b.HasIndex(h => new { h.CorrectiveActionId, h.OccurredAtUtc });
+            b.HasOne(h => h.CorrectiveAction)
+                .WithMany(a => a.History)
+                .HasForeignKey(h => h.CorrectiveActionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Idempotency constraint on task occurrences
         modelBuilder.Entity<TaskOccurrence>()

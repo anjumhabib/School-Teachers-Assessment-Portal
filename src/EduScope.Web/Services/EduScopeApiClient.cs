@@ -5,6 +5,8 @@ using EduScope.Contracts.Common;
 using EduScope.Contracts.Dashboard;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
+using EduScope.Contracts.Quality;
+using EduScope.Contracts.Storage;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
 using EduScope.Contracts.Subscriptions;
@@ -1741,6 +1743,250 @@ public class EduScopeApiClient : IEduScopeApiClient
         if (!string.IsNullOrWhiteSpace(filter.Status)) query.Add($"status={Uri.EscapeDataString(filter.Status)}");
         if (filter.BranchId.HasValue) query.Add($"branchId={filter.BranchId.Value}");
         if (!string.IsNullOrWhiteSpace(filter.Search)) query.Add($"search={Uri.EscapeDataString(filter.Search)}");
+        return query.Count > 0 ? $"{basePath}?{string.Join("&", query)}" : basePath;
+    }
+
+    #endregion
+
+    #region Phase 6.3 Corrective Actions Tracker
+
+    public async Task<CorrectiveActionBoardDto?> GetCorrectiveActionsBoardAsync(CorrectiveActionFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildCorrectiveActionQueryUrl("/api/v1/corrective-actions", filter);
+            var result = await _httpClient.GetFromJsonAsync<ApiResponse<CorrectiveActionBoardDto>>(url, cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch corrective actions board.");
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<CorrectiveActionSummaryDto>> GetMyCorrectiveActionsAsync(CorrectiveActionFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildCorrectiveActionQueryUrl("/api/v1/corrective-actions/my", filter);
+            var result = await _httpClient.GetFromJsonAsync<ApiResponse<List<CorrectiveActionSummaryDto>>>(url, cancellationToken);
+            return result?.Data ?? new List<CorrectiveActionSummaryDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch my corrective actions.");
+            return Array.Empty<CorrectiveActionSummaryDto>();
+        }
+    }
+
+    public async Task<IReadOnlyList<CorrectiveActionSummaryDto>> GetCorrectiveActionsByAssessmentAsync(Guid assessmentInstanceId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _httpClient.GetFromJsonAsync<ApiResponse<List<CorrectiveActionSummaryDto>>>(
+                $"/api/v1/corrective-actions/by-assessment/{assessmentInstanceId}", cancellationToken);
+            return result?.Data ?? new List<CorrectiveActionSummaryDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch corrective actions for assessment '{AssessmentInstanceId}'", assessmentInstanceId);
+            return Array.Empty<CorrectiveActionSummaryDto>();
+        }
+    }
+
+    public async Task<IReadOnlyList<CorrectiveActionAssigneeOptionDto>> GetEligibleCorrectiveActionAssigneesAsync(Guid? branchId = null, Guid? assessmentInstanceId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>();
+            if (branchId.HasValue) query.Add($"branchId={branchId.Value}");
+            if (assessmentInstanceId.HasValue) query.Add($"assessmentInstanceId={assessmentInstanceId.Value}");
+            var url = query.Count > 0
+                ? $"/api/v1/corrective-actions/eligible-assignees?{string.Join("&", query)}"
+                : "/api/v1/corrective-actions/eligible-assignees";
+            var result = await _httpClient.GetFromJsonAsync<ApiResponse<List<CorrectiveActionAssigneeOptionDto>>>(url, cancellationToken);
+            return result?.Data ?? new List<CorrectiveActionAssigneeOptionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch eligible corrective action assignees.");
+            return Array.Empty<CorrectiveActionAssigneeOptionDto>();
+        }
+    }
+
+    public async Task<ApiResponse<CorrectiveActionDetailDto>?> GetCorrectiveActionDetailAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/corrective-actions/{id}", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                if (response.Content.Headers.ContentLength > 0)
+                {
+                    var err = await response.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>(cancellationToken: cancellationToken);
+                    if (err != null) return err;
+                }
+                return ApiResponse<CorrectiveActionDetailDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch corrective action detail '{Id}'", id);
+            return ApiResponse<CorrectiveActionDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> CreateCorrectiveActionAsync(CreateCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync("/api/v1/corrective-actions", request, cancellationToken);
+
+    public async Task<ApiResponse<CorrectiveActionDetailDto>?> UpdateCorrectiveActionAsync(Guid id, UpdateCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"/api/v1/corrective-actions/{id}", request, cancellationToken);
+            return await ReadCorrectiveActionResponseAsync(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update corrective action '{Id}'", id);
+            return ApiResponse<CorrectiveActionDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> AssignCorrectiveActionAsync(Guid id, AssignCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/assign", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> StartCorrectiveActionAsync(Guid id, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionEmptyAsync($"/api/v1/corrective-actions/{id}/start", cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> AddCorrectiveActionUpdateAsync(Guid id, AddCorrectiveActionUpdateRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/updates", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> SubmitCorrectiveActionAsync(Guid id, SubmitCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/submit", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> VerifyCorrectiveActionAsync(Guid id, VerifyCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/verify", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> ReturnCorrectiveActionAsync(Guid id, ReturnCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/return", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> ReopenCorrectiveActionAsync(Guid id, ReopenCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/reopen", request, cancellationToken);
+
+    public Task<ApiResponse<CorrectiveActionDetailDto>?> CancelCorrectiveActionAsync(Guid id, CancelCorrectiveActionRequest request, CancellationToken cancellationToken = default)
+        => PostCorrectiveActionJsonAsync($"/api/v1/corrective-actions/{id}/cancel", request, cancellationToken);
+
+    public async Task<ApiResponse<FileUploadResponseDto>?> UploadAttachmentAsync(
+        Stream fileStream,
+        string fileName,
+        string contentType,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            using var streamContent = new StreamContent(fileStream);
+            streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+            content.Add(streamContent, "file", fileName);
+
+            var response = await _httpClient.PostAsync("/api/v1/attachments/upload", content, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<FileUploadResponseDto>.Fail($"Upload failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<FileUploadResponseDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upload attachment '{FileName}'", fileName);
+            return ApiResponse<FileUploadResponseDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<(byte[] bytes, string contentType, string fileName)?> DownloadCorrectiveActionEvidenceAsync(
+        Guid correctiveActionId,
+        Guid fileId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/corrective-actions/{correctiveActionId}/evidence/{fileId}", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                           ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                           ?? "evidence";
+            return (bytes, contentType, fileName);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to download evidence '{FileId}' for action '{ActionId}'", fileId, correctiveActionId);
+            return null;
+        }
+    }
+
+    private async Task<ApiResponse<CorrectiveActionDetailDto>?> PostCorrectiveActionJsonAsync<TReq>(
+        string url,
+        TReq request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync(url, request, cancellationToken);
+            return await ReadCorrectiveActionResponseAsync(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "POST request failed for '{Url}'", url);
+            return ApiResponse<CorrectiveActionDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    private async Task<ApiResponse<CorrectiveActionDetailDto>?> PostCorrectiveActionEmptyAsync(
+        string url,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync(url, null, cancellationToken);
+            return await ReadCorrectiveActionResponseAsync(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "POST request failed for '{Url}'", url);
+            return ApiResponse<CorrectiveActionDetailDto>.Fail(ex.Message);
+        }
+    }
+
+    private static async Task<ApiResponse<CorrectiveActionDetailDto>?> ReadCorrectiveActionResponseAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        if (response.Content.Headers.ContentLength == 0)
+        {
+            return ApiResponse<CorrectiveActionDetailDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+        }
+        return await response.Content.ReadFromJsonAsync<ApiResponse<CorrectiveActionDetailDto>>(cancellationToken: cancellationToken);
+    }
+
+    private static string BuildCorrectiveActionQueryUrl(string basePath, CorrectiveActionFilter? filter)
+    {
+        if (filter == null) return basePath;
+        var query = new List<string>();
+        if (!string.IsNullOrWhiteSpace(filter.Status)) query.Add($"status={Uri.EscapeDataString(filter.Status)}");
+        if (!string.IsNullOrWhiteSpace(filter.Priority)) query.Add($"priority={Uri.EscapeDataString(filter.Priority)}");
+        if (filter.BranchId.HasValue) query.Add($"branchId={filter.BranchId.Value}");
+        if (filter.AssignedToUserId.HasValue) query.Add($"assignedToUserId={filter.AssignedToUserId.Value}");
+        if (filter.AssessmentInstanceId.HasValue) query.Add($"assessmentInstanceId={filter.AssessmentInstanceId.Value}");
+        if (!string.IsNullOrWhiteSpace(filter.Search)) query.Add($"search={Uri.EscapeDataString(filter.Search)}");
+        if (!string.IsNullOrWhiteSpace(filter.SortBy)) query.Add($"sortBy={Uri.EscapeDataString(filter.SortBy)}");
         return query.Count > 0 ? $"{basePath}?{string.Join("&", query)}" : basePath;
     }
 

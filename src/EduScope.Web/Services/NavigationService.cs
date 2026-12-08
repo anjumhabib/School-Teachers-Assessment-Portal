@@ -26,14 +26,24 @@ public class NavigationService : INavigationService
         // 1. PlatformAdmin Navigation
         if (isPlatformAdmin)
         {
-            sections.Add(new NavigationSection("Platform Administration", new List<NavigationItem>
+            var platformOps = new List<NavigationItem>
             {
                 Item("Platform Overview", "/platform", "▦", "platform", activePageKey),
                 Item("School Tenants", "/platform/organizations", "⌂", "tenants", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("SaaS Packages", "/platform/packages", "🏷", "packages", activePageKey),
                 Item("Subscriptions", "/platform/subscriptions", "💳", "subscriptions", activePageKey)
-            }));
+            };
+
+            bool hasSupportSchoolContext =
+                Guid.TryParse(user.FindFirst("school_id")?.Value, out var supportSchoolId) &&
+                supportSchoolId != Guid.Empty;
+            if (hasSupportSchoolContext)
+            {
+                platformOps.Add(Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey));
+            }
+
+            sections.Add(new NavigationSection("Platform Administration", platformOps));
 
             sections.Add(new NavigationSection("Administration", new List<NavigationItem>
             {
@@ -41,7 +51,7 @@ public class NavigationService : INavigationService
                 Item("Settings", "/settings", "⚙", "settings", activePageKey)
             }, IsCollapsible: true, IsCollapsed: false));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 2. Organization Owner Navigation
@@ -53,6 +63,7 @@ public class NavigationService : INavigationService
                 Item("Schools & Campuses", "/platform/organizations", "⌂", "tenants", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("Subscription & Plan", "/platform/subscriptions", "💳", "subscriptions", activePageKey),
                 Item("Analytics", "/analytics", "▥", "insights", activePageKey)
@@ -64,7 +75,7 @@ public class NavigationService : INavigationService
                 Item("Audit Trail", "/audit", "↻", "audit", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 3. Principal / Academic Head Navigation
@@ -77,6 +88,7 @@ public class NavigationService : INavigationService
                 Item("Assign Assessments", "/assignments", "⇄", "assignments", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey),
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey)
@@ -90,12 +102,11 @@ public class NavigationService : INavigationService
                 Item("People & Access", "/staff", "♙", "directory", activePageKey),
                 Item("Assessment Builder", "/templates", "◫", "templates", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Settings", "/settings", "⚙", "settings", activePageKey),
                 Item("Audit Trail", "/audit", "↻", "audit", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 4. Senior Coordinator Navigation
@@ -108,6 +119,7 @@ public class NavigationService : INavigationService
                 Item("Assign Assessments", "/assignments", "⇄", "assignments", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -115,20 +127,20 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Administration & Setup", new List<NavigationItem>
             {
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Notifications", "/notifications", "♧", "notifications", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 5. Coordinator Navigation
         if (isCoordinator)
         {
-            sections.Add(new NavigationSection("My Evaluations", new List<NavigationItem>
+            sections.Add(new NavigationSection("Daily Operations", new List<NavigationItem>
             {
                 Item("Dashboard", "/dashboard", "▦", "overview", activePageKey),
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
+                Item("My Improvement Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Schedule / Planner", "/calendar", "▤", "calendar", activePageKey),
                 Item("Completed Assessments", "/assessments", "📝", "assessments", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
@@ -137,11 +149,10 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Forms & Actions", new List<NavigationItem>
             {
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Notifications", "/notifications", "♧", "notifications", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 5b. Head of Department (HOD) Navigation
@@ -153,6 +164,7 @@ public class NavigationService : INavigationService
                 Item("My Tasks", "/tasks", "☑", "tasks", activePageKey),
                 Item("Pending Reviews", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Planner", "/calendar", "▤", "calendar", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -160,21 +172,20 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Forms & Actions", new List<NavigationItem>
             {
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Notifications", "/notifications", "♧", "notifications", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 6. Teacher Navigation
         if (isTeacher)
         {
-            sections.Add(new NavigationSection("Workspace", new List<NavigationItem>
+            sections.Add(new NavigationSection("Daily Operations", new List<NavigationItem>
             {
                 Item("My Assigned Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("My Observations", "/observations", "◈", "observations", activePageKey),
-                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey)
+                Item("My Improvement Actions", "/corrective-actions", "⚑", "actions", activePageKey)
             }));
 
             sections.Add(new NavigationSection("Intelligence", new List<NavigationItem>
@@ -182,7 +193,7 @@ public class NavigationService : INavigationService
                 Item("Notifications", "/notifications", "♧", "notifications", activePageKey)
             }));
 
-            return sections;
+            return DeduplicateSections(sections);
         }
 
         // 7. School Admin Navigation
@@ -193,6 +204,7 @@ public class NavigationService : INavigationService
                 Item("Overview", "/dashboard", "▦", "overview", activePageKey),
                 Item("Review Oversight", "/reviews", "✓", "reviews", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
+                Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Reports & Documents", "/reports", "▧", "reports", activePageKey)
             }));
@@ -267,7 +279,7 @@ public class NavigationService : INavigationService
             {
                 Item("Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Observations", "/observations", "◈", "observations", activePageKey),
-                Item("Actions", "/corrective-actions", "⚑", "actions", activePageKey),
+                Item("My Actions", "/corrective-actions", "⚑", "actions", activePageKey),
                 Item("Alerts", "/notifications", "♧", "notifications", activePageKey)
             };
         }
@@ -323,6 +335,32 @@ public class NavigationService : INavigationService
             Item("Reviews", "/reviews", "✓", "reviews", activePageKey),
             Item("Tasks", "/tasks", "☑", "tasks", activePageKey)
         };
+    }
+
+    private static IReadOnlyList<NavigationSection> DeduplicateSections(List<NavigationSection> sections)
+    {
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<NavigationSection>(sections.Count);
+
+        foreach (var section in sections)
+        {
+            var uniqueItems = new List<NavigationItem>();
+            foreach (var item in section.Items)
+            {
+                var key = item.Url.Trim().ToLowerInvariant();
+                if (seenUrls.Add(key))
+                {
+                    uniqueItems.Add(item);
+                }
+            }
+
+            if (uniqueItems.Count > 0)
+            {
+                result.Add(section with { Items = uniqueItems });
+            }
+        }
+
+        return result;
     }
 
     private static NavigationItem Item(string title, string url, string icon, string key, string activeKey)
