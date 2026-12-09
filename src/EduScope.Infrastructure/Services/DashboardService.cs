@@ -6,24 +6,32 @@ using EduScope.Domain.Entities.Assessments;
 using EduScope.Domain.Entities.Tasks;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace EduScope.Infrastructure.Services;
 
-public class DashboardService : IDashboardService
+public partial class DashboardService : IDashboardService
 {
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ReportingService _reportingService;
     private readonly ILogger<DashboardService> _logger;
 
     public DashboardService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
+        IHttpContextAccessor httpContextAccessor,
+        IReportingService reportingService,
         ILogger<DashboardService> logger)
     {
         _context = context;
         _tenantContext = tenantContext;
+        _httpContextAccessor = httpContextAccessor;
+        _reportingService = reportingService as ReportingService
+            ?? throw new InvalidOperationException("DashboardService requires ReportingService.");
         _logger = logger;
     }
 

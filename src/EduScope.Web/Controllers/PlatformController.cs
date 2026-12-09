@@ -1,6 +1,8 @@
+using EduScope.Contracts.Dashboard;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Subscriptions;
 using EduScope.Contracts.Tenancy;
+using EduScope.Web.Models;
 using EduScope.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -46,7 +48,7 @@ public class PlatformController : Controller
 
     [HttpGet("organization/dashboard")]
     [Authorize(Roles = "Owner,PlatformAdmin")]
-    public async Task<IActionResult> OrganizationDashboard()
+    public async Task<IActionResult> OrganizationDashboard([FromQuery] DashboardAnalyticsFilterRequest? filter, CancellationToken ct = default)
     {
         ViewBag.ActiveModule = "org-dashboard";
         ViewBag.Title = "Organization Dashboard — EduScope";
@@ -55,17 +57,32 @@ public class PlatformController : Controller
         if (!Guid.TryParse(tenantIdStr, out var tenantId))
         {
             // If PlatformAdmin accesses without tenant claim, fetch first available
-            var orgs = await _apiClient.GetOrganizationsAsync();
+            var orgs = await _apiClient.GetOrganizationsAsync(ct);
             var first = orgs.FirstOrDefault();
             if (first != null) tenantId = first.Id;
             else return RedirectToAction(nameof(Index));
         }
 
-        var org = await _apiClient.GetOrganizationByIdAsync(tenantId);
+        var org = await _apiClient.GetOrganizationByIdAsync(tenantId, ct);
         if (org == null) return NotFound();
 
-        var subs = await _apiClient.GetSubscriptionsAsync(tenantId);
+        var subs = await _apiClient.GetSubscriptionsAsync(tenantId, ct);
         ViewBag.ActiveSubscription = subs.FirstOrDefault(s => s.Status == "Active") ?? subs.FirstOrDefault();
+
+        var effectiveFilter = filter ?? new DashboardAnalyticsFilterRequest();
+        var analyticsRes = await _apiClient.GetDashboardAnalyticsAsync(effectiveFilter, ct);
+        if (analyticsRes.Success && analyticsRes.Data != null)
+        {
+            ViewBag.AnalyticsViewModel = new AnalyticsDashboardViewModel
+            {
+                Analytics = analyticsRes.Data,
+                Filter = effectiveFilter,
+                DataEndpoint = "/analytics/data",
+                ShowHeader = false,
+                ShowFilters = true,
+                ShowDetailedSections = true
+            };
+        }
 
         return View("OrganizationDashboard", org);
     }

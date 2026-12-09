@@ -38,10 +38,10 @@
   - **Phase 6.3 (TSK-603) — Corrective Actions Tracker (`docs/EDUSCOPE_PHASE_6_3_CORRECTIVE_ACTIONS_TRACKER_COMPLETION_REPORT.md`) — Done & Formally Accepted by Product Owner on December 8, 2026**
   - **Phase 7.1 (`TSK-701`) — Reporting Engine & Aggregations (`docs/EDUSCOPE_PHASE_7_1_REPORTING_ENGINE_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TSK701_FINAL_VISUAL_ACCEPTANCE.md`) — Done & Formally Accepted by Product Owner on December 9, 2026**
   - **Phase 7.2 (`TSK-702`) — Server-side Document Export (DOCX, PDF, CSV) (`docs/EDUSCOPE_PHASE_7_2_DOCUMENT_EXPORT_COMPLETION_REPORT.md`, `docs/EDUSCOPE_PHASE_7_2_FINAL_EXPORT_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`) — Done & Formally Accepted by Product Owner on December 10, 2026**
-- **Next Active Milestone**: **`TSK-703` (Dashboards & Real-time Analytics)** — `NotStarted` (alongside high-priority deferred `STAFF-DEBT-01` Staff Management enhancement and non-blocking `HIST-CA-01` historical data review).
-- **Overall Completion**: ~99.8%
+- **Active / In-Review Milestone**: **`TSK-703` (Dashboards & Real-time Analytics)** — `InReview — Awaiting Product Owner Acceptance` on branch `feature/phase-7-3-dashboards-analytics` (deferred `STAFF-DEBT-01`, `PRINT-DEBT-01..04`, `UX-DEBT-01`, and `HIST-CA-01` remain open; Phase 8 `TSK-801..TSK-804` remain `NotStarted`).
+- **Overall Completion**: ~99.9% (TSK-703 pending PO acceptance/merge)
 - **Last Updated**: 2026-12-10
-- **Test Suite Status**: Verified on `feature/phase-7-2-document-export`: clean Debug & Release builds (`0 errors, 0 warnings`); **121/121 Unit Tests (100% Green)**; **283/283 Integration Tests (100% Green)**; authenticated headless Chrome CDP browser verification & visual PDF inspection on disposable database. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched (historical `NULL` `AcademicSessionId` records not altered).
+- **Test Suite Status**: Verified on `feature/phase-7-3-dashboards-analytics`: clean Debug & Release builds (`0 errors, 0 warnings`); **130/130 Unit Tests (100% Green)**; **298/298 Integration Tests (100% Green)**; **38/38** authenticated headless Chrome CDP browser verification assertions passing across all roles and mobile viewports (`320px`, `375px`, `390px`, `768px`, `1280px`) on disposable database. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched (historical `NULL` `AcademicSessionId` records not altered).
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026. Phase 5.5.3 (TSK-519) formally accepted on 3 December 2026 (`MT-553-01`–`MT-553-07`: ALL PASS). Phase 5.5.4 (TSK-520) formally accepted on 3 December 2026 (`MT-554-01`–`MT-554-09`: ALL PASS). Phase 6.1 (TSK-601) formally accepted on 5 December 2026. Phase 6.2 (TSK-602) formally accepted on 6 December 2026. Phase 6.3 (TSK-603) formally accepted on 8 December 2026. **Phase 7.1 (TSK-701) formally accepted by Product Owner on 9 December 2026** based on independent SQL/API/MVC audit, `76/76` Unit, `276/276` Integration, `11/11` initial browser, `5/5` session hotfix browser, and `9/9` visual evidence checks (`TSK701_VISUAL_REVIEW.pdf`).
 
 ---
@@ -58,6 +58,17 @@
 ---
 
 ## Phase Execution Summary
+
+### Phase 7.3: Dashboards & Real-time Analytics (`TSK-703` — `InReview — Awaiting Product Owner Acceptance`)
+- **Report**: [EDUSCOPE_PHASE_7_3_DASHBOARDS_ANALYTICS_COMPLETION_REPORT.md](docs/EDUSCOPE_PHASE_7_3_DASHBOARDS_ANALYTICS_COMPLETION_REPORT.md)
+- **Branch**: `feature/phase-7-3-dashboards-analytics` (from `main` @ `7edc55264e160f4d95f5a03b366e69dd852b7b99`; unmerged)
+- **Implemented**:
+  - Contracts & Calculator: `src/EduScope.Contracts/Dashboard/DashboardAnalyticsContracts.cs`, `src/EduScope.Application/Common/Helpers/DashboardAnalyticsCalculator.cs`, `src/EduScope.Application/Interfaces/IDashboardService.cs`.
+  - Backend SQL-backed Analytics: `src/EduScope.Infrastructure/Services/DashboardService.Analytics.cs` (partial `DashboardService`, reusing `ReportingService`, `ReportingScopeResolver`, `ReportingMetricsCalculator`, and `SchoolDateTimeHelper`, `AsNoTracking()`, `CachePolicy = "private, no-store"`, zero migrations).
+  - API & Web Proxy: `GET /api/v1/dashboard/analytics` in `src/EduScope.Api/Controllers/v1/DashboardController.cs` (with `Cache-Control: private, no-store, no-cache, must-revalidate` and `Pragma: no-cache`), `EduScopeApiClient.GetDashboardAnalyticsAsync`, `AnalyticsController` (`/analytics`, `/insights`, `/analytics/data`), embedded `_AnalyticsDashboardPartial.cshtml` in `/dashboard` and `/platform/organization-dashboard`, plus `NavigationService` links.
+  - Client Charts & Styles: Accessible inline SVG charts and interactive filter/refresh controller in `src/EduScope.Web/TypeScript/charts/dashboardAnalytics.ts` compiled via Vite (`wwwroot/dist/bundle.iife.js`) and responsive mobile CSS (`src/EduScope.Web/wwwroot/css/site.css`).
+  - Also resolved the two minor historical TSK-702 documentation clarifications in `EDUSCOPE_PHASE_7_2_DOCUMENT_EXPORT_COMPLETION_REPORT.md` and `EDUSCOPE_PHASE_7_2_FINAL_EXPORT_ACCEPTANCE_AUDIT.md`.
+- **Verification**: Debug & Release builds `0 errors, 0 warnings`; **130/130 Unit Tests**, **298/298 Integration Tests** (disposable `EduScope_IT_*` DBs, including multi-role security, TSK-701 metric reconciliation, live mutation freshness, and 1,500-occurrence / 3,000-instance scale test), **38/38** Puppeteer browser checks across roles and `320px–1280px` viewports; protected DBs verified intact.
 
 ### Phase 7.2: Server-side Document Export (TSK-702)
 - **Status**: **Done — Formally Accepted by Product Owner on December 10, 2026**

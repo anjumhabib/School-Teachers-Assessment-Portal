@@ -20,7 +20,8 @@ All live audit requests and sample generations ran exclusively against disposabl
 ## 2. Priority 1 — Real PDF Browser Download
 - **Direct API & MVC Proxy**: `Invoke-WebRequest` against both `GET /api/v1/reports/export/pdf` and `GET /reports/export?format=pdf` (authenticated as Principal Nadia) returned **HTTP 200 OK**, `Content-Type: application/pdf`, `Content-Disposition: attachment; filename=EduScope_Assessment_Summary_2025-01-01_to_2027-12-31.pdf`, and **61,260 bytes** of valid PDF.
 - **Browser UI (`Index.cshtml` -> native `<a href="/reports/export?...">` download)**: Replaced `fetch()` + `blob:` URL with a native authenticated anchor download in `Index.cshtml` (removing the silent `204` return). Even with `--disable-extensions`, headless Chrome on this Windows host did not fire `Browser.downloadWillBegin` for `application/pdf` (while DOCX and CSV succeeded), confirming host-level PDF/download-manager interception on this machine.
-- **Classification**: **INCONCLUSIVE / HOST-BLOCKED FOR BROWSER-INITIATED PDF DOWNLOAD** on this Windows host (server-side API & MVC proxy PDF delivery is **PASS**; browser-initiated DOCX and CSV downloads are **PASS**).
+- **Classification (Initial Host Audit)**: **INCONCLUSIVE / HOST-BLOCKED FOR BROWSER-INITIATED PDF DOWNLOAD** on the original Windows test host with IDM active (server-side API & MVC proxy PDF delivery was **PASS**; browser-initiated DOCX and CSV downloads were **PASS**).
+- **Final Outcome**: **Resolved after IDM removal — actual authenticated browser PDF downloads passed** (verified in `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`: `Assessment Summary` `61,261` bytes and `Teacher Observations` `60,275` bytes downloaded cleanly in headless Chrome with `0` console errors and `AuditLog` persistence).
 
 ---
 
@@ -61,4 +62,4 @@ All live audit requests and sample generations ran exclusively against disposabl
 ---
 
 ## 7. Recommendation
-- **Status**: **READY FOR PRODUCT OWNER ACCEPTANCE** (with one host-specific note: verify PDF download in a clean desktop browser without IDM/download-manager interception).
+- **Status**: **READY FOR PRODUCT OWNER ACCEPTANCE** — **Final Outcome: Resolved after IDM removal; actual authenticated browser PDF downloads passed (`docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`).**

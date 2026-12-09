@@ -1500,7 +1500,7 @@ public class ReportingService : IReportingService
         };
     }
 
-    private async Task<ReportingScopeContext> ResolveAuthorizedScopeOrThrowAsync(CancellationToken ct)
+    internal async Task<ReportingScopeContext> ResolveAuthorizedScopeOrThrowAsync(CancellationToken ct)
     {
         var scope = await CreateResolver().ResolveAsync(ct);
         if (scope.IsPlatformAdmin && scope.RequiresSupportContext)
@@ -1510,7 +1510,7 @@ public class ReportingService : IReportingService
         return scope;
     }
 
-    private async Task<ReportFilterRequest> ValidateAndNormalizeFilterAsync(
+    internal async Task<ReportFilterRequest> ValidateAndNormalizeFilterAsync(
         ReportFilterRequest? raw,
         ReportingScopeContext scope,
         CancellationToken ct)
@@ -1642,7 +1642,7 @@ public class ReportingService : IReportingService
             throw new UnauthorizedAccessException($"The selected {label} does not belong to your organization.");
     }
 
-    private async Task<(IQueryable<TaskOccurrence> Occurrences, IQueryable<AssessmentInstance> Instances)> BuildScopedAssessmentQueriesAsync(
+    internal async Task<(IQueryable<TaskOccurrence> Occurrences, IQueryable<AssessmentInstance> Instances)> BuildScopedAssessmentQueriesAsync(
         ReportingScopeContext scope,
         ReportFilterRequest filter,
         AssessmentTargetType? targetTypeOverride,
@@ -2000,14 +2000,14 @@ public class ReportingService : IReportingService
         };
     }
 
-    private static Dictionary<Guid, DateTime> BuildBranchLocalTodayMap(ReportingScopeContext scope)
+    internal static Dictionary<Guid, DateTime> BuildBranchLocalTodayMap(ReportingScopeContext scope)
     {
         return scope.AuthorizedBranches.ToDictionary(
             b => b.Id,
             b => SchoolDateTimeHelper.GetLocalToday(ReportingScopeResolver.ResolveBranchTimeZone(b.TimeZoneId)));
     }
 
-    private static Expression<Func<AssessmentInstance, bool>> BuildAssessmentOverdueExpression(ReportingScopeContext scope)
+    internal static Expression<Func<AssessmentInstance, bool>> BuildAssessmentOverdueExpression(ReportingScopeContext scope)
     {
         var branchTodayMap = BuildBranchLocalTodayMap(scope);
         var distinctDates = branchTodayMap.Values.Distinct().ToList();
@@ -2053,7 +2053,7 @@ public class ReportingService : IReportingService
         return Expression.Lambda<Func<AssessmentInstance, bool>>(body, param);
     }
 
-    private static Expression<Func<CorrectiveAction, bool>> BuildCorrectiveActionOverdueExpression(ReportingScopeContext scope)
+    internal static Expression<Func<CorrectiveAction, bool>> BuildCorrectiveActionOverdueExpression(ReportingScopeContext scope)
     {
         var branchTodayMap = BuildBranchLocalTodayMap(scope);
         var distinctDates = branchTodayMap.Values.Distinct().ToList();
@@ -2411,7 +2411,7 @@ public class ReportingService : IReportingService
         };
     }
 
-    private static string ResolvePrimaryTimeZone(ReportingScopeContext scope)
+    internal static string ResolvePrimaryTimeZone(ReportingScopeContext scope)
     {
         var tz = scope.AuthorizedBranches.FirstOrDefault()?.TimeZoneId;
         return ReportingScopeResolver.ResolveBranchTimeZone(tz);

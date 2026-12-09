@@ -159,6 +159,8 @@ public interface IEduScopeApiClient
     // Dashboard
     Task<DashboardSummaryDto?> GetDashboardSummaryAsync(CancellationToken cancellationToken = default)
         => Task.FromResult<DashboardSummaryDto?>(null);
+    Task<DashboardAnalyticsApiResult> GetDashboardAnalyticsAsync(DashboardAnalyticsFilterRequest? filter = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(new DashboardAnalyticsApiResult { Success = false, StatusCode = 501, ErrorMessage = "Not implemented." });
 
     // Phase 6.2 Observations Release & Teacher Feedback
     Task<IReadOnlyList<ObservationSummaryDto>> GetObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
@@ -229,6 +231,14 @@ public interface IEduScopeApiClient
     // Phase 7.2 Server-Side Document Export
     Task<ReportExportApiResponse> ExportReportAsync(string reportKey, string format, ReportFilterRequest filter, CancellationToken cancellationToken = default)
         => Task.FromResult(new ReportExportApiResponse { Success = false, StatusCode = 501, ErrorMessage = "Not implemented." });
+}
+
+public sealed class DashboardAnalyticsApiResult
+{
+    public bool Success { get; init; }
+    public int StatusCode { get; init; }
+    public DashboardAnalyticsDto? Data { get; init; }
+    public string? ErrorMessage { get; init; }
 }
 
 public sealed class ReportExportApiResponse

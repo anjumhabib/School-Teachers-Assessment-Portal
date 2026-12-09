@@ -1,4 +1,5 @@
 using EduScope.Contracts.Dashboard;
+using EduScope.Web.Models;
 using EduScope.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,7 +20,7 @@ public class DashboardController : Controller
     }
 
     [HttpGet("")]
-    public async Task<IActionResult> Index(CancellationToken ct)
+    public async Task<IActionResult> Index([FromQuery] DashboardAnalyticsFilterRequest? filter, CancellationToken ct = default)
     {
         // Platform Admin redirected to Platform Overview
         if (User.IsInRole("PlatformAdmin") || User.FindFirst("is_platform_admin")?.Value == "True")
@@ -54,7 +55,18 @@ public class DashboardController : Controller
         ViewBag.ActiveModule = "overview";
         ViewBag.Title = "Overview — Academic Quality Hub";
 
-        var summary = await _apiClient.GetDashboardSummaryAsync(ct);
+        var summaryTask = _apiClient.GetDashboardSummaryAsync(ct);
+        var effectiveFilter = filter ?? new DashboardAnalyticsFilterRequest();
+        bool invalidDates = effectiveFilter.DateFrom.HasValue && effectiveFilter.DateTo.HasValue &&
+                            effectiveFilter.DateFrom.Value.Date > effectiveFilter.DateTo.Value.Date;
+
+        var analyticsTask = invalidDates
+            ? Task.FromResult(new DashboardAnalyticsApiResult { Success = false, StatusCode = 400, ErrorMessage = "From Date cannot be later than To Date." })
+            : _apiClient.GetDashboardAnalyticsAsync(effectiveFilter, ct);
+
+        await Task.WhenAll(summaryTask, analyticsTask);
+
+        var summary = summaryTask.Result;
         if (summary == null)
         {
             var userRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Principal";
@@ -69,6 +81,39 @@ public class DashboardController : Controller
                 Array.Empty<DashboardTaskItemDto>(),
                 Array.Empty<DashboardActivityItemDto>()
             );
+        }
+
+        var analyticsRes = analyticsTask.Result;
+        if (analyticsRes.StatusCode == StatusCodes.Status403Forbidden &&
+            User.IsInRole("ManagementViewer") &&
+            !User.IsInRole("Principal") &&
+            !User.IsInRole("Owner"))
+        {
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            ViewBag.AnalyticsViewModel = new AnalyticsDashboardViewModel
+            {
+                Filter = effectiveFilter,
+                IsUnauthorized = true,
+                ErrorMessage = analyticsRes.ErrorMessage ?? "Management Viewer access requires an explicit school scope or consolidated reporting permission."
+            };
+            return View(summary);
+        }
+
+        if (analyticsRes.Success && analyticsRes.Data != null)
+        {
+            ViewBag.AnalyticsViewModel = new AnalyticsDashboardViewModel
+            {
+                Analytics = analyticsRes.Data,
+                Filter = effectiveFilter,
+                DataEndpoint = "/analytics/data",
+                ShowHeader = false,
+                ShowFilters = true,
+                ShowDetailedSections = false
+            };
+        }
+        else if (invalidDates)
+        {
+            ViewBag.AnalyticsErrorMessage = analyticsRes.ErrorMessage;
         }
 
         return View(summary);

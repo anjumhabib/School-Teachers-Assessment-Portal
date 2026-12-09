@@ -2,23 +2,30 @@
 @{
     ViewData["Title"] = ViewBag.Title ?? $"{Model.Name} — Organization Dashboard";
     var sub = ViewBag.ActiveSubscription as EduScope.Contracts.Subscriptions.SubscriptionDto;
+    var analyticsVm = ViewBag.AnalyticsViewModel as EduScope.Web.Models.AnalyticsDashboardViewModel;
 }
 
 <div class="module-view">
-    <div class="module-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+    <div class="page-head" style="margin-bottom: 18px;">
         <div>
-            <h1 class="page-title" style="margin: 0; font-size: 24px; font-weight: 700;">@Model.Name — Director Overview</h1>
-            <p class="text-muted" style="margin: 4px 0 0 0; color: #64748b;">Consolidated organization health, campus network, and subscription package status.</p>
+            <div class="eyebrow">Organization Director Overview</div>
+            <h1>@Model.Name — Director Overview</h1>
+            <p class="lead">Consolidated multi-school performance, completion trends, campus network, and subscription status.</p>
         </div>
-        <div style="display: flex; gap: 10px;">
+        <div class="actions">
             <a href="/platform/organizations/@Model.Id" class="btn primary">
                 Manage Campuses
             </a>
-            <a href="/reports" class="btn secondary">
+            <a href="/reports?report=school-comparison" class="btn">
                 Executive Reports
             </a>
         </div>
     </div>
+
+    @if (analyticsVm != null)
+    {
+        @await Html.PartialAsync("_AnalyticsDashboardPartial", analyticsVm)
+    }
 
     <!-- Metrics Row -->
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">

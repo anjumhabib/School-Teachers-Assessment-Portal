@@ -123,7 +123,8 @@ Phase 7.2 implements server-side **DOCX, PDF, and CSV** document export across a
 - Verified live against `EduScope.Api` (`127.0.0.1:5172`) + `EduScope.Web` (`127.0.0.1:5173`) on disposable `EduScope_IT_P72_Browser_20261209` (dropped after verification):
   - Desktop (`1280px`) & Mobile (`320px`, `375px`, `390px`, `768px`) Export Report menu, zero horizontal overflow, applied-filter preservation, unsaved-edit isolation, DOCX/CSV browser downloads, Coordinator/Teacher/Owner/SchoolAdmin flows, and `403` direct route enforcement.
   - Visual inspection of `p72_export_menu_desktop.png`, `p72_export_mobile_375.png`, and `p72_pdf_page1.png` confirmed clean institutional formatting.
-  - *Environment note*: On the local Windows test host, Chrome's `fetch()` PDF download was intercepted with HTTP `204` by a host-level PDF/download-manager hook (`Invoke-WebRequest` directly against `/reports/export?format=pdf` returned `200 OK`, `61,260` bytes, `application/pdf`). Added a defensive `204`/empty-blob guard in `Index.cshtml`.
+  - *Historical initial finding*: On the local Windows test host prior to IDM removal, Chrome's initial `fetch()` PDF download was intercepted with HTTP `204` by a host-level PDF/download-manager hook (`Invoke-WebRequest` directly against `/reports/export?format=pdf` returned `200 OK`, `61,260` bytes, `application/pdf`). A defensive `204`/empty-blob guard was added in `Index.cshtml` and the download trigger was updated to a native anchor link.
+  - **Final post-IDM verification outcome**: **Resolved after IDM removal — actual authenticated browser PDF downloads passed** (`200 OK` / `downloadWillBegin` for `Assessment Summary` `61,261` bytes and `Teacher Observations` `60,275` bytes, `0` console errors, `0` HTTP 500s). See `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`.
 
 ---
 

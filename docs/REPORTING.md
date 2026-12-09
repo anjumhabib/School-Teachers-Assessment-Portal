@@ -33,9 +33,14 @@ Phase 7.1 implements the query-based reporting engine (`IReportingService`, `Rep
 3. **Overdue Semantics**: Evaluated against school-local today via `SchoolDateTimeHelper`. Assessments are overdue only when `TaskOccurrence.Status != Cancelled`, `AssessmentInstance.Status` is `Draft` or `Returned`, and `DueDate.Date < schoolLocalToday`. Corrective actions are overdue only when not `Closed`, `Resolved`, or `Cancelled` and `DueDate.Date < schoolLocalToday`.
 4. **Teacher Observation Privacy**: `IsReleased == false` observations are strictly excluded from Teacher counts, averages, rows, and linked corrective actions. Historical `IsReleased == true` rows with `ReleasedAtUtc == null` never fabricate timestamps.
 
-### Planned Future Reports & Exports (Deferred to TSK-702 / TSK-703)
-- **Syllabus Coverage Tracking** (Teacher Forms pacing & analytics — TSK-703).
-- **Server-Side Document Export (DOCX, PDF, CSV)** — TSK-702.
+### Dashboards & Real-Time Analytics (Phase 7.3 — TSK-703)
+- **Endpoint**: `GET /api/v1/dashboard/analytics` (plus preserved `GET /api/v1/dashboard/summary`), served with `Cache-Control: private, no-store, no-cache, must-revalidate` and zero cross-user shared caching.
+- **Canonical Metric & Scope Reuse**: Reuses `ReportingScopeResolver`, `ReportingMetricsCalculator`, `ReportingService` scoped query builders, and `SchoolDateTimeHelper` across all dashboard modules:
+  - Assessment Status Distribution (separating `Not Started`, `In Progress`, `Submitted — Awaiting Review`, `Under Review — Awaiting Final Approval`, `Returned`, `Finally Approved`, plus parent `TaskOccurrence` counts).
+  - Assessment Completion Trend (`ScheduledDate` cohort completion rate in monthly/weekly buckets, strictly separated from `AssessmentApprovalHistory.DecidedAtUtc` approval decision events).
+  - Coordinator Workload Comparison, Teacher Observation Quality (enforcing `Approved && IsReleased` confidentiality for Teachers), Student Assessment Progress (`DistinctStudentsAssessed` vs `AssessmentCount`), Corrective Actions (status + priority breakdown), and Owner School Comparison.
+- **Teacher Forms / Syllabus Progress Scope Limitation**:
+  - `TeacherForm` currently stores checklist/narrative responses and a manual scalar `CoveragePercentage` field (no structured curriculum-unit domain model). Therefore, TSK-703 surfaces accurate Teacher Form assignment, draft/submitted/reviewed, overdue-draft, and submission-rate metrics (`HasStructuredSyllabusData = false`), and does **not** invent syllabus coverage percentages from free-form text. Advanced syllabus attainment remains deferred.
 
 ---
 
