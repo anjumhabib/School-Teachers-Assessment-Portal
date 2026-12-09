@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 7.1 - TSK-701] - 2026-12-09 (InReview — P71-AUD-01 Hotfix Applied, Awaiting Product Owner Manual Acceptance)
+## [Phase 7.1 - TSK-701] - 2026-12-09 (Done — Formally Accepted by Product Owner)
 
 ### P71-AUD-01 Academic Session Linkage Hotfix
 - **Assignment Creation Session Resolution & Validation (`AssignmentPlanService.cs`)**:
