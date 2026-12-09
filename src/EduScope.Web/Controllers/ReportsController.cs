@@ -202,4 +202,66 @@ public class ReportsController : Controller
 
         return View(vm);
     }
+
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(
+        [FromQuery] string? report,
+        [FromQuery] string? format,
+        [FromQuery] DateTime? dateFrom,
+        [FromQuery] DateTime? dateTo,
+        [FromQuery] Guid? academicSessionId,
+        [FromQuery] Guid? schoolId,
+        [FromQuery] Guid? branchId,
+        [FromQuery] Guid? gradeClassId,
+        [FromQuery] Guid? classSectionId,
+        [FromQuery] Guid? subjectId,
+        [FromQuery] string? targetType,
+        [FromQuery] string? status,
+        [FromQuery] Guid? coordinatorId,
+        [FromQuery] Guid? teacherId,
+        [FromQuery] Guid? assignedToUserId,
+        [FromQuery] string? priority,
+        [FromQuery] string? search,
+        [FromQuery] string? sortBy,
+        [FromQuery] string? sortDir,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(report) || string.IsNullOrWhiteSpace(format))
+        {
+            return BadRequest(new { success = false, message = "Report and export format are required." });
+        }
+
+        var filter = new ReportFilterRequest
+        {
+            DateFrom = dateFrom,
+            DateTo = dateTo,
+            AcademicSessionId = academicSessionId,
+            SchoolId = schoolId,
+            BranchId = branchId,
+            GradeClassId = gradeClassId,
+            ClassSectionId = classSectionId,
+            SubjectId = subjectId,
+            TargetType = targetType,
+            Status = status,
+            CoordinatorId = coordinatorId,
+            TeacherId = teacherId,
+            AssignedToUserId = assignedToUserId,
+            Priority = priority,
+            Search = search,
+            SortBy = sortBy,
+            SortDir = sortDir
+        };
+
+        var resp = await _apiClient.ExportReportAsync(report, format, filter, ct);
+        if (!resp.Success)
+        {
+            return StatusCode(resp.StatusCode > 0 ? resp.StatusCode : StatusCodes.Status400BadRequest,
+                new { success = false, message = resp.ErrorMessage ?? "Unable to export report." });
+        }
+
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, private";
+        Response.Headers.Pragma = "no-cache";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(resp.Content, resp.ContentType, resp.FileName);
+    }
 }

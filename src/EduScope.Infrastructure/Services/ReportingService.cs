@@ -63,6 +63,9 @@ public class ReportingService : IReportingService
             DefaultDateTo = localToday,
             SchoolTimeZoneId = defaultTz,
             AvailableReports = availableReports,
+            CanExportDocx = scope.CanExportDocx,
+            CanExportPdf = scope.CanExportPdf,
+            CanExportCsv = scope.CanExportCsv,
             Schools = scope.AuthorizedSchools
                 .Select(s => new ReportLookupOptionDto { Id = s.Id, Name = s.Name, SecondaryLabel = s.Code })
                 .ToList(),
@@ -238,9 +241,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-01: School Assessment Summary
-    public async Task<SchoolAssessmentSummaryReportDto> GetAssessmentSummaryAsync(
+    public Task<SchoolAssessmentSummaryReportDto> GetAssessmentSummaryAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetAssessmentSummaryCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<SchoolAssessmentSummaryReportDto> GetAssessmentSummaryForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetAssessmentSummaryCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<SchoolAssessmentSummaryReportDto> GetAssessmentSummaryCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewAssessmentSummary)
@@ -291,7 +306,7 @@ public class ReportingService : IReportingService
 
         // Sort & Page rows
         var sortedQuery = ApplyAssessmentSorting(instQuery, normalized.SortBy, normalized.SortDir);
-        var paged = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: true, ct);
+        var paged = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct);
 
         return new SchoolAssessmentSummaryReportDto
         {
@@ -321,9 +336,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-02: Coordinator Work Summary
-    public async Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadAsync(
+    public Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetCoordinatorWorkloadCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetCoordinatorWorkloadCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewCoordinatorWorkload)
@@ -536,23 +563,31 @@ public class ReportingService : IReportingService
         // Sort & Page
         IEnumerable<CoordinatorWorkloadRowDto> sorted = (normalized.SortBy?.ToLowerInvariant(), normalized.SortDir?.ToLowerInvariant()) switch
         {
-            ("assigned", "asc") => allRows.OrderBy(r => r.AssignedAssessmentCount),
-            ("assigned", _) => allRows.OrderByDescending(r => r.AssignedAssessmentCount),
-            ("approved", "asc") => allRows.OrderBy(r => r.ApprovedCount),
-            ("approved", _) => allRows.OrderByDescending(r => r.ApprovedCount),
-            ("overdue", "asc") => allRows.OrderBy(r => r.OverdueCount),
-            ("overdue", _) => allRows.OrderByDescending(r => r.OverdueCount),
-            ("completion", "asc") => allRows.OrderBy(r => r.CompletionRate ?? -1m),
-            ("completion", _) => allRows.OrderByDescending(r => r.CompletionRate ?? -1m),
-            ("name", "desc") => allRows.OrderByDescending(r => r.CoordinatorName),
-            _ => allRows.OrderBy(r => r.CoordinatorName)
+            ("assigned", "asc") => allRows.OrderBy(r => r.AssignedAssessmentCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("assigned", _) => allRows.OrderByDescending(r => r.AssignedAssessmentCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("approved", "asc") => allRows.OrderBy(r => r.ApprovedCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("approved", _) => allRows.OrderByDescending(r => r.ApprovedCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("overdue", "asc") => allRows.OrderBy(r => r.OverdueCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("overdue", _) => allRows.OrderByDescending(r => r.OverdueCount).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("completion", "asc") => allRows.OrderBy(r => r.CompletionRate ?? -1m).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("completion", _) => allRows.OrderByDescending(r => r.CompletionRate ?? -1m).ThenBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId),
+            ("name", "desc") => allRows.OrderByDescending(r => r.CoordinatorName).ThenByDescending(r => r.CoordinatorUserId),
+            _ => allRows.OrderBy(r => r.CoordinatorName).ThenBy(r => r.CoordinatorUserId)
         };
 
         var totalRows = allRows.Count;
-        var pagedItems = sorted
-            .Skip((normalized.PageNumber - 1) * normalized.PageSize)
-            .Take(normalized.PageSize)
-            .ToList();
+        if (exportMaxRows.HasValue && totalRows > exportMaxRows.Value)
+        {
+            throw new InvalidOperationException(
+                $"Export exceeds the maximum supported limit of {exportMaxRows.Value:N0} rows ({totalRows:N0} matching records). Please narrow your date range or filters and try again.");
+        }
+
+        var pagedItems = exportMaxRows.HasValue
+            ? sorted.ToList()
+            : sorted
+                .Skip((normalized.PageNumber - 1) * normalized.PageSize)
+                .Take(normalized.PageSize)
+                .ToList();
 
         return new CoordinatorWorkloadReportDto
         {
@@ -574,9 +609,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-03: Teacher Observation Summary
-    public async Task<TeacherObservationReportDto> GetTeacherObservationsAsync(
+    public Task<TeacherObservationReportDto> GetTeacherObservationsAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetTeacherObservationsCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<TeacherObservationReportDto> GetTeacherObservationsForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetTeacherObservationsCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<TeacherObservationReportDto> GetTeacherObservationsCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewTeacherObservations)
@@ -625,18 +672,26 @@ public class ReportingService : IReportingService
 
         var sortedQuery = (normalized.SortBy?.ToLowerInvariant(), normalized.SortDir?.ToLowerInvariant()) switch
         {
-            ("teacher", "desc") => instQuery.OrderByDescending(a => a.TargetDisplayName),
-            ("teacher", _) => instQuery.OrderBy(a => a.TargetDisplayName),
-            ("score", "asc") => instQuery.OrderBy(a => a.NormalizedPercentage),
-            ("score", _) => instQuery.OrderByDescending(a => a.NormalizedPercentage),
-            ("date", "asc") => instQuery.OrderBy(a => a.TaskOccurrence!.ScheduledDate).ThenBy(a => a.CreatedAtUtc),
-            _ => instQuery.OrderByDescending(a => a.TaskOccurrence!.ScheduledDate).ThenByDescending(a => a.CreatedAtUtc)
+            ("teacher", "desc") => instQuery.OrderByDescending(a => a.TargetDisplayName).ThenByDescending(a => a.Id),
+            ("teacher", _) => instQuery.OrderBy(a => a.TargetDisplayName).ThenBy(a => a.Id),
+            ("score", "asc") => instQuery.OrderBy(a => a.NormalizedPercentage).ThenBy(a => a.Id),
+            ("score", _) => instQuery.OrderByDescending(a => a.NormalizedPercentage).ThenByDescending(a => a.Id),
+            ("date", "asc") => instQuery.OrderBy(a => a.TaskOccurrence!.ScheduledDate).ThenBy(a => a.CreatedAtUtc).ThenBy(a => a.Id),
+            _ => instQuery.OrderByDescending(a => a.TaskOccurrence!.ScheduledDate).ThenByDescending(a => a.CreatedAtUtc).ThenByDescending(a => a.Id)
         };
 
         int totalRows = await sortedQuery.CountAsync(ct);
-        var rawPage = await sortedQuery
-            .Skip((normalized.PageNumber - 1) * normalized.PageSize)
-            .Take(normalized.PageSize)
+        if (exportMaxRows.HasValue && totalRows > exportMaxRows.Value)
+        {
+            throw new InvalidOperationException(
+                $"Export exceeds the maximum supported limit of {exportMaxRows.Value:N0} rows ({totalRows:N0} matching records). Please narrow your date range or filters and try again.");
+        }
+
+        var pagedQuery = exportMaxRows.HasValue
+            ? sortedQuery
+            : sortedQuery.Skip((normalized.PageNumber - 1) * normalized.PageSize).Take(normalized.PageSize);
+
+        var rawPage = await pagedQuery
             .Select(a => new
             {
                 a.Id,
@@ -763,9 +818,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-04: Student Assessment Summary
-    public async Task<StudentAssessmentReportDto> GetStudentAssessmentsAsync(
+    public Task<StudentAssessmentReportDto> GetStudentAssessmentsAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetStudentAssessmentsCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<StudentAssessmentReportDto> GetStudentAssessmentsForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetStudentAssessmentsCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<StudentAssessmentReportDto> GetStudentAssessmentsCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewStudentAssessments)
@@ -922,7 +989,7 @@ public class ReportingService : IReportingService
             .ToList();
 
         var sortedQuery = ApplyAssessmentSorting(instQuery, normalized.SortBy, normalized.SortDir);
-        var pagedRows = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: true, ct);
+        var pagedRows = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct);
 
         var studentRows = new PagedResult<StudentAssessmentReportRowDto>
         {
@@ -985,9 +1052,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-05: Corrective Actions Summary
-    public async Task<CorrectiveActionReportDto> GetCorrectiveActionsAsync(
+    public Task<CorrectiveActionReportDto> GetCorrectiveActionsAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetCorrectiveActionsCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<CorrectiveActionReportDto> GetCorrectiveActionsForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetCorrectiveActionsCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<CorrectiveActionReportDto> GetCorrectiveActionsCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewCorrectiveActions)
@@ -1106,21 +1185,30 @@ public class ReportingService : IReportingService
         int closed = agg?.Closed ?? 0;
         int eligibleForClosure = Math.Max(0, totalActions - cancelled);
 
+        if (exportMaxRows.HasValue && totalActions > exportMaxRows.Value)
+        {
+            throw new InvalidOperationException(
+                $"Export exceeds the maximum supported limit of {exportMaxRows.Value:N0} rows ({totalActions:N0} matching records). Please narrow your date range or filters and try again.");
+        }
+
         IQueryable<CorrectiveAction> sorted = (normalized.SortBy?.ToLowerInvariant(), normalized.SortDir?.ToLowerInvariant()) switch
         {
-            ("priority", "asc") => query.OrderBy(a => a.Priority).ThenBy(a => a.DueDate),
-            ("priority", _) => query.OrderByDescending(a => a.Priority).ThenBy(a => a.DueDate),
-            ("status", "desc") => query.OrderByDescending(a => a.Status).ThenBy(a => a.DueDate),
-            ("status", _) => query.OrderBy(a => a.Status).ThenBy(a => a.DueDate),
-            ("duedate", "desc") => query.OrderByDescending(a => a.DueDate).ThenByDescending(a => a.Priority),
+            ("priority", "asc") => query.OrderBy(a => a.Priority).ThenBy(a => a.DueDate).ThenBy(a => a.Id),
+            ("priority", _) => query.OrderByDescending(a => a.Priority).ThenBy(a => a.DueDate).ThenBy(a => a.Id),
+            ("status", "desc") => query.OrderByDescending(a => a.Status).ThenBy(a => a.DueDate).ThenBy(a => a.Id),
+            ("status", _) => query.OrderBy(a => a.Status).ThenBy(a => a.DueDate).ThenBy(a => a.Id),
+            ("duedate", "desc") => query.OrderByDescending(a => a.DueDate).ThenByDescending(a => a.Priority).ThenBy(a => a.Id),
             _ => query.OrderBy(a => a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved || a.Status == ActionStatus.Cancelled ? 1 : 0)
                       .ThenBy(a => a.DueDate)
                       .ThenByDescending(a => a.Priority)
+                      .ThenBy(a => a.Id)
         };
 
-        var rawPage = await sorted
-            .Skip((normalized.PageNumber - 1) * normalized.PageSize)
-            .Take(normalized.PageSize)
+        var pagedActionsQuery = exportMaxRows.HasValue
+            ? sorted
+            : sorted.Skip((normalized.PageNumber - 1) * normalized.PageSize).Take(normalized.PageSize);
+
+        var rawPage = await pagedActionsQuery
             .Select(a => new
             {
                 a.Id,
@@ -1224,9 +1312,21 @@ public class ReportingService : IReportingService
     }
 
     // RPT-701-06: Organization / Multi-School Comparison
-    public async Task<SchoolComparisonReportDto> GetSchoolComparisonAsync(
+    public Task<SchoolComparisonReportDto> GetSchoolComparisonAsync(
         ReportFilterRequest filter,
         CancellationToken ct = default)
+        => GetSchoolComparisonCoreAsync(filter, exportMaxRows: null, ct);
+
+    internal Task<SchoolComparisonReportDto> GetSchoolComparisonForExportAsync(
+        ReportFilterRequest filter,
+        int maxRows,
+        CancellationToken ct = default)
+        => GetSchoolComparisonCoreAsync(filter, exportMaxRows: maxRows, ct);
+
+    private async Task<SchoolComparisonReportDto> GetSchoolComparisonCoreAsync(
+        ReportFilterRequest filter,
+        int? exportMaxRows,
+        CancellationToken ct)
     {
         var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewSchoolComparison)
@@ -1732,13 +1832,13 @@ public class ReportingService : IReportingService
         bool asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
         return sortBy?.ToLowerInvariant() switch
         {
-            "target" or "student" => asc ? query.OrderBy(a => a.TargetDisplayName) : query.OrderByDescending(a => a.TargetDisplayName),
-            "status" => asc ? query.OrderBy(a => a.Status) : query.OrderByDescending(a => a.Status),
-            "score" => asc ? query.OrderBy(a => a.NormalizedPercentage) : query.OrderByDescending(a => a.NormalizedPercentage),
-            "duedate" => asc ? query.OrderBy(a => a.TaskOccurrence!.DueDate) : query.OrderByDescending(a => a.TaskOccurrence!.DueDate),
+            "target" or "student" => asc ? query.OrderBy(a => a.TargetDisplayName).ThenBy(a => a.Id) : query.OrderByDescending(a => a.TargetDisplayName).ThenByDescending(a => a.Id),
+            "status" => asc ? query.OrderBy(a => a.Status).ThenBy(a => a.Id) : query.OrderByDescending(a => a.Status).ThenByDescending(a => a.Id),
+            "score" => asc ? query.OrderBy(a => a.NormalizedPercentage).ThenBy(a => a.Id) : query.OrderByDescending(a => a.NormalizedPercentage).ThenByDescending(a => a.Id),
+            "duedate" => asc ? query.OrderBy(a => a.TaskOccurrence!.DueDate).ThenBy(a => a.Id) : query.OrderByDescending(a => a.TaskOccurrence!.DueDate).ThenByDescending(a => a.Id),
             _ => asc
-                ? query.OrderBy(a => a.TaskOccurrence!.ScheduledDate).ThenBy(a => a.CreatedAtUtc)
-                : query.OrderByDescending(a => a.TaskOccurrence!.ScheduledDate).ThenByDescending(a => a.CreatedAtUtc)
+                ? query.OrderBy(a => a.TaskOccurrence!.ScheduledDate).ThenBy(a => a.CreatedAtUtc).ThenBy(a => a.Id)
+                : query.OrderByDescending(a => a.TaskOccurrence!.ScheduledDate).ThenByDescending(a => a.CreatedAtUtc).ThenByDescending(a => a.Id)
         };
     }
 
@@ -1747,13 +1847,21 @@ public class ReportingService : IReportingService
         ReportingScopeContext scope,
         ReportFilterRequest filter,
         bool includeDrillDown,
+        int? exportMaxRows,
         CancellationToken ct)
     {
         int totalCount = await sortedQuery.CountAsync(ct);
+        if (exportMaxRows.HasValue && totalCount > exportMaxRows.Value)
+        {
+            throw new InvalidOperationException(
+                $"Export exceeds the maximum supported limit of {exportMaxRows.Value:N0} rows ({totalCount:N0} matching records). Please narrow your date range or filters and try again.");
+        }
 
-        var rawPage = await sortedQuery
-            .Skip((filter.PageNumber - 1) * filter.PageSize)
-            .Take(filter.PageSize)
+        var pagedQuery = exportMaxRows.HasValue
+            ? sortedQuery
+            : sortedQuery.Skip((filter.PageNumber - 1) * filter.PageSize).Take(filter.PageSize);
+
+        var rawPage = await pagedQuery
             .Select(a => new
             {
                 a.Id,

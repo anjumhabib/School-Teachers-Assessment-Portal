@@ -225,4 +225,18 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<CorrectiveActionReportDto>?>(null);
     Task<ApiResponse<SchoolComparisonReportDto>?> GetSchoolComparisonReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
         => Task.FromResult<ApiResponse<SchoolComparisonReportDto>?>(null);
+
+    // Phase 7.2 Server-Side Document Export
+    Task<ReportExportApiResponse> ExportReportAsync(string reportKey, string format, ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult(new ReportExportApiResponse { Success = false, StatusCode = 501, ErrorMessage = "Not implemented." });
+}
+
+public sealed class ReportExportApiResponse
+{
+    public bool Success { get; init; }
+    public int StatusCode { get; init; }
+    public string? ErrorMessage { get; init; }
+    public byte[] Content { get; init; } = Array.Empty<byte>();
+    public string ContentType { get; init; } = "application/octet-stream";
+    public string FileName { get; init; } = "EduScope_Report";
 }

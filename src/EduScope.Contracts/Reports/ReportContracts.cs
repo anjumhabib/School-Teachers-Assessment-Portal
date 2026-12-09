@@ -72,6 +72,9 @@ public class ReportFilterMetadataDto
     public List<ReportLookupOptionDto> Coordinators { get; set; } = new();
     public List<ReportLookupOptionDto> Teachers { get; set; } = new();
     public List<ReportLookupOptionDto> StaffAssignees { get; set; } = new();
+    public bool CanExportDocx { get; set; }
+    public bool CanExportPdf { get; set; }
+    public bool CanExportCsv { get; set; }
 }
 
 public class ReportContextInfoDto

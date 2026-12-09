@@ -2016,6 +2016,74 @@ public class EduScopeApiClient : IEduScopeApiClient
     public async Task<ApiResponse<SchoolComparisonReportDto>?> GetSchoolComparisonReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
         => await GetReportApiAsync<SchoolComparisonReportDto>(BuildReportQueryUrl("/api/v1/reports/school-comparison", filter), cancellationToken);
 
+    public async Task<ReportExportApiResponse> ExportReportAsync(string reportKey, string format, ReportFilterRequest filter, CancellationToken cancellationToken = default)
+    {
+        var safeFormat = (format ?? string.Empty).Trim().ToLowerInvariant();
+        if (safeFormat != "docx" && safeFormat != "pdf" && safeFormat != "csv")
+        {
+            return new ReportExportApiResponse
+            {
+                Success = false,
+                StatusCode = 400,
+                ErrorMessage = $"Unsupported export format '{format}'."
+            };
+        }
+
+        try
+        {
+            var baseUrl = BuildReportQueryUrl($"/api/v1/reports/export/{safeFormat}", filter);
+            var separator = baseUrl.Contains('?') ? "&" : "?";
+            var url = $"{baseUrl}{separator}report={Uri.EscapeDataString(reportKey ?? string.Empty)}";
+
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                string? msg = null;
+                try
+                {
+                    var err = await response.Content.ReadFromJsonAsync<ApiResponse<object>>(cancellationToken: cancellationToken);
+                    msg = err?.Message;
+                }
+                catch
+                {
+                    // ignore non-JSON body
+                }
+
+                return new ReportExportApiResponse
+                {
+                    Success = false,
+                    StatusCode = (int)response.StatusCode,
+                    ErrorMessage = msg ?? $"Export failed with status {(int)response.StatusCode}."
+                };
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+            var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                           ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                           ?? $"EduScope_Report.{safeFormat}";
+
+            return new ReportExportApiResponse
+            {
+                Success = true,
+                StatusCode = (int)response.StatusCode,
+                Content = bytes,
+                ContentType = contentType,
+                FileName = fileName
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to export report '{ReportKey}' as '{Format}'", reportKey, format);
+            return new ReportExportApiResponse
+            {
+                Success = false,
+                StatusCode = 500,
+                ErrorMessage = "Unable to export report right now. Please try again."
+            };
+        }
+    }
+
     private async Task<ApiResponse<T>?> GetReportApiAsync<T>(string url, CancellationToken cancellationToken)
     {
         try

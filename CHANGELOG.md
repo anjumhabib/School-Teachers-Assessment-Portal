@@ -3,6 +3,26 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Phase 7.2 - TSK-702] - 2026-12-09 (InReview — Awaiting Product Owner Acceptance)
+
+### Server-Side Document Export (DOCX, PDF, CSV)
+- **Contracts, Helpers & Full-Dataset Reuse (`ReportExportContracts.cs`, `ReportContracts.cs`, `IReportExportService.cs`, `ReportExportHelper.cs`, `ReportingService.cs`)**:
+  - Added `ReportExportFormat` (`Docx`, `Pdf`, `Csv`), `ReportExportRequest`, `ReportExportMetadata`, `ReportExportResult`, and `CanExportDocx`/`CanExportPdf`/`CanExportCsv` on `ReportFilterMetadataDto`.
+  - Extended `ReportingService` with internal bounded full-dataset export queries (`MaxExportRows = 10,000`) and deterministic `.ThenBy(Id)` tie-breakers reusing 100% of TSK-701 filters, KPIs, and scope isolation.
+  - Added safe filename sanitization, MIME/extension mapping, and RFC 4180 CSV formula-injection neutralization (`SanitizeCsvTextCell`) while preserving typed numeric values (including `0` and negatives).
+- **Renderers, Branding & Auditing (`ReportDocxRenderer.cs`, `ReportPdfRenderer.cs`, `ReportCsvRenderer.cs`, `SchoolBrandingResolver.cs`, `ReportExportService.cs`)**:
+  - Implemented all 18 report/format combinations (6 reports × 3 formats):
+    - **DOCX**: Native OpenXML (`DocumentFormat.OpenXml` 3.5.1) with A4 landscape layout, school header, `PAGE`/`NUMPAGES` footer, KPI summary grid, `TableHeader` repeating headers, and `CantSplit` rows.
+    - **PDF**: `PDFsharp-MigraDoc` 6.2.0 (MIT, pure managed .NET, zero native binaries) with A4 landscape layout, school-local timestamps, KPI grid, repeating table headers, and `Page X of Y` footers.
+    - **CSV**: UTF-8 with BOM, descriptive headers, invariant numeric formatting, and formula-injection protection.
+  - Enforced report-view + format-export (`Reports.ExportDOCX`/`PDF`/`CSV`) authorization in `ReportingScopeResolver` (`SchoolAdmin` read-only by default; `Teacher` own released observations only; `PlatformAdmin` support-context gated) and recorded `ReportExport.Generated` / `ReportExport.Denied` in `AuditLog` with redacted search text.
+- **API, MVC Proxy & UI (`Api/Controllers/v1/ReportsController.cs`, `Web/Controllers/ReportsController.cs`, `EduScopeApiClient.cs`, `Views/Reports/Index.cshtml`, `site.css`)**:
+  - Implemented `GET /api/v1/reports/export/docx`, `pdf`, and `csv`, plus MVC `/reports/export` proxy with `Cache-Control: no-store, no-cache, must-revalidate, private` and `X-Content-Type-Options: nosniff`.
+  - Added responsive **Export Report** dropdown on `/reports` (`320px–1280px`) bound strictly to applied filters, with loading indicator, double-click lock, and inline error display.
+- **Verification**:
+  - Added `Phase72DocumentExportUnitTests.cs` (45 tests), `Phase72DocumentExportIntegrationTests.cs` (5 SQL Server tests covering all 18 combinations, 65-row & 500-row scale benchmarks, OpenXML/PdfPig/CSV parsing, role/privacy/audit/concurrency), and `Phase72ReportingWebTests.cs` (2 MVC proxy & UI tests).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **121/121** Unit tests, **283/283** Integration tests, headless Chrome CDP verification (`320px–1280px`), and visual PDF page inspection.
+
 ## [Phase 7.1 - TSK-701] - 2026-12-09 (Done — Formally Accepted by Product Owner)
 
 ### P71-AUD-01 Academic Session Linkage Hotfix

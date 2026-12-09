@@ -39,15 +39,20 @@ Phase 7.1 implements the query-based reporting engine (`IReportingService`, `Rep
 
 ---
 
-## 3. Server-Side Export Technologies
+## 3. Server-Side Export Technologies (Phase 7.2 — TSK-702)
 
-1. **DOCX Export**:
-   - Generates native `.docx` documents using OpenXML (`DocumentFormat.OpenXml`).
-   - Injects school branding, logo, header/footer, signature blocks, rubric scores, and evaluator remarks.
-2. **PDF Generation**:
-   - High-fidelity paginated PDF generation suitable for official school archives and printing.
-3. **CSV / Excel Export**:
-   - Clean, normalized tabular data for institutional spreadsheet analysis and board presentations.
+All 6 reports (`RPT-701-01` through `RPT-701-06`) support server-side export in **DOCX**, **PDF**, and **CSV** (18 total combinations), reusing the exact TSK-701 queries, KPIs, filters, and scope rules with bounded full-dataset retrieval (`MaxExportRows = 10,000`, deterministic ordering):
+
+1. **DOCX Export (`DocumentFormat.OpenXml` 3.5.1)**:
+   - Generates native `.docx` OpenXML packages with A4 landscape layout, institutional school/campus header, `PAGE`/`NUMPAGES` footer, KPI summary grid, `TableHeader` repeating table headers, and `CantSplit` data rows.
+   - Embeds trusted local school logos when configured; falls back cleanly to a text-based institutional header without outbound HTTP requests.
+2. **PDF Generation (`PDFsharp-MigraDoc` 6.2.0 — MIT License)**:
+   - Pure managed .NET (no native Skia/GDI dependencies; IIS/Plesk compatible) generating paginated A4 landscape PDFs with repeating table headers, `Page X of Y` footers, school-local timestamps, and non-clipped wrapped cells.
+3. **CSV Export (RFC 4180 + UTF-8 BOM)**:
+   - Clean, normalized tabular data with invariant numeric formatting (`0` preserved, `null` rendered empty), UTF-8 BOM for Excel interoperability, and spreadsheet formula-injection neutralization (`'=` / `'+'` / `'-'` / `'@'` prefixing on untrusted text cells).
+4. **Export Security & Auditing**:
+   - Enforces both report visibility and format-level export authority (`Reports.ExportDOCX`, `Reports.ExportPDF`, `Reports.ExportCSV`; `SchoolAdmin` is read-only by default).
+   - Records `ReportExport.Generated` and `ReportExport.Denied` / `ReportExport.Failed` entries in `AuditLog` with correlation ID, row count, duration, and redacted filter metadata.
 
 ---
 
