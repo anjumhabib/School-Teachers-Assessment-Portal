@@ -60,6 +60,18 @@ internal sealed class ReportingScopeContext
         IsOwnerOrOrgWide ||
         IsPrincipalScope ||
         (IsPlatformAdmin && !RequiresSupportContext && AllowedSchoolIds.Count > 0);
+
+    public bool CanExportDocx { get; init; }
+    public bool CanExportPdf { get; init; }
+    public bool CanExportCsv { get; init; }
+
+    public bool CanExportFormat(ReportExportFormat format) => format switch
+    {
+        ReportExportFormat.Docx => CanExportDocx,
+        ReportExportFormat.Pdf => CanExportPdf,
+        ReportExportFormat.Csv => CanExportCsv,
+        _ => false
+    };
 }
 
 internal sealed class ReportingScopeResolver
@@ -79,6 +91,69 @@ internal sealed class ReportingScopeResolver
     }
 
     public async Task<ReportingScopeContext> ResolveAsync(CancellationToken ct)
+    {
+        var raw = await ResolveCoreAsync(ct);
+        if (raw.RequiresSupportContext)
+            return raw;
+
+        var (canDocx, canPdf, canCsv) = ResolveExportPermissions(raw);
+        return new ReportingScopeContext
+        {
+            TenantId = raw.TenantId,
+            CurrentUserId = raw.CurrentUserId,
+            IsPlatformAdmin = raw.IsPlatformAdmin,
+            RequiresSupportContext = raw.RequiresSupportContext,
+            IsOwnerOrOrgWide = raw.IsOwnerOrOrgWide,
+            IsPrincipalScope = raw.IsPrincipalScope,
+            IsBranchSupervisorScope = raw.IsBranchSupervisorScope,
+            IsSchoolAdminOversight = raw.IsSchoolAdminOversight,
+            IsCoordinatorOnly = raw.IsCoordinatorOnly,
+            IsTeacherOnly = raw.IsTeacherOnly,
+            HasTeacherRole = raw.HasTeacherRole,
+            RoleDisplay = raw.RoleDisplay,
+            AllowedSchoolIds = raw.AllowedSchoolIds,
+            AllowedBranchIds = raw.AllowedBranchIds,
+            AuthorizedSchools = raw.AuthorizedSchools,
+            AuthorizedBranches = raw.AuthorizedBranches,
+            GrantConstraints = raw.GrantConstraints,
+            CanExportDocx = canDocx,
+            CanExportPdf = canPdf,
+            CanExportCsv = canCsv
+        };
+    }
+
+    private (bool CanDocx, bool CanPdf, bool CanCsv) ResolveExportPermissions(ReportingScopeContext scope)
+    {
+        var user = _httpContextAccessor.HttpContext?.User;
+        var exportClaims = user?.Claims
+            .Where(c => string.Equals(c.Type, "permission", StringComparison.OrdinalIgnoreCase) &&
+                        c.Value.StartsWith("Reports.Export", StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (exportClaims != null && exportClaims.Count > 0)
+        {
+            return (
+                exportClaims.Contains("Reports.ExportDOCX"),
+                exportClaims.Contains("Reports.ExportPDF"),
+                exportClaims.Contains("Reports.ExportCSV"));
+        }
+
+        // SchoolAdmin has read-only reporting access by default (ROLE_PERMISSION_MATRIX.md: Reports.Export = Read)
+        if (scope.IsSchoolAdminOversight)
+            return (false, false, false);
+
+        bool allowedByRole = scope.IsOwnerOrOrgWide ||
+                             scope.IsPrincipalScope ||
+                             scope.IsBranchSupervisorScope ||
+                             scope.IsCoordinatorOnly ||
+                             scope.HasTeacherRole ||
+                             (scope.IsPlatformAdmin && !scope.RequiresSupportContext && scope.AllowedSchoolIds.Count > 0);
+
+        return allowedByRole ? (true, true, true) : (false, false, false);
+    }
+
+    private async Task<ReportingScopeContext> ResolveCoreAsync(CancellationToken ct)
     {
         if (!_tenantContext.IsAuthenticated)
             throw new UnauthorizedAccessException("Authentication is required to access reports.");

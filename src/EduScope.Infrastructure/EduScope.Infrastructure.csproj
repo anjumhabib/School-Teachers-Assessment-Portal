@@ -17,6 +17,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.0" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -24,5 +25,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EduScope.UnitTests" />
+    <InternalsVisibleTo Include="EduScope.IntegrationTests" />
+  </ItemGroup>
 
 </Project>

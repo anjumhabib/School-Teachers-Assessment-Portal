@@ -37,10 +37,11 @@
   - **Phase 6.2 (TSK-602) — Observation Release, Teacher Visibility, Acknowledgement & Feedback (`docs/EDUSCOPE_PHASE_6_2_OBSERVATION_RELEASE_TEACHER_FEEDBACK_COMPLETION_REPORT.md`) — Done & Formally Accepted by Product Owner on December 6, 2026**
   - **Phase 6.3 (TSK-603) — Corrective Actions Tracker (`docs/EDUSCOPE_PHASE_6_3_CORRECTIVE_ACTIONS_TRACKER_COMPLETION_REPORT.md`) — Done & Formally Accepted by Product Owner on December 8, 2026**
   - **Phase 7.1 (`TSK-701`) — Reporting Engine & Aggregations (`docs/EDUSCOPE_PHASE_7_1_REPORTING_ENGINE_COMPLETION_REPORT.md`, `docs/EDUSCOPE_TSK701_FINAL_VISUAL_ACCEPTANCE.md`) — Done & Formally Accepted by Product Owner on December 9, 2026**
-- **Next Active Milestone**: **`TSK-702` (Server-side Document Export — DOCX, PDF, CSV)** — `NotStarted` (alongside high-priority deferred `STAFF-DEBT-01` Staff Management enhancement and non-blocking `HIST-CA-01` historical data review)
-- **Overall Completion**: ~99.7%
-- **Last Updated**: 2026-12-09
-- **Test Suite Status**: Verified on `feature/phase-7-1-reporting-engine`: clean Debug & Release builds (`0 errors, 0 warnings`); **76/76 Unit Tests (100% Green)**; **276/276 Integration Tests (100% Green)** (including `Phase71AcademicSessionHotfixIntegrationTests`); automated headless Chrome browser verification (`11/11` initial checks + `5/5` `P71-AUD-01` hotfix E2E checks on disposable databases). `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched (historical `NULL` `AcademicSessionId` records not altered).
+  - **Phase 7.2 (`TSK-702`) — Server-side Document Export (DOCX, PDF, CSV) (`docs/EDUSCOPE_PHASE_7_2_DOCUMENT_EXPORT_COMPLETION_REPORT.md`, `docs/EDUSCOPE_PHASE_7_2_FINAL_EXPORT_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`) — Done & Formally Accepted by Product Owner on December 10, 2026**
+- **Next Active Milestone**: **`TSK-703` (Dashboards & Real-time Analytics)** — `NotStarted` (alongside high-priority deferred `STAFF-DEBT-01` Staff Management enhancement and non-blocking `HIST-CA-01` historical data review).
+- **Overall Completion**: ~99.8%
+- **Last Updated**: 2026-12-10
+- **Test Suite Status**: Verified on `feature/phase-7-2-document-export`: clean Debug & Release builds (`0 errors, 0 warnings`); **121/121 Unit Tests (100% Green)**; **283/283 Integration Tests (100% Green)**; authenticated headless Chrome CDP browser verification & visual PDF inspection on disposable database. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain strictly untouched (historical `NULL` `AcademicSessionId` records not altered).
 - **Manual Acceptance Status**: Phase 5 officially accepted by user (T-100247). Phase 5.5.1 officially accepted on 24 November 2026 (HT-01 through HT-10 PASS). Phase 5.5.2 (TSK-516, TSK-517, TSK-518) formally accepted by Product Owner on 30 November 2026. Phase 5.5.3 (TSK-519) formally accepted on 3 December 2026 (`MT-553-01`–`MT-553-07`: ALL PASS). Phase 5.5.4 (TSK-520) formally accepted on 3 December 2026 (`MT-554-01`–`MT-554-09`: ALL PASS). Phase 6.1 (TSK-601) formally accepted on 5 December 2026. Phase 6.2 (TSK-602) formally accepted on 6 December 2026. Phase 6.3 (TSK-603) formally accepted on 8 December 2026. **Phase 7.1 (TSK-701) formally accepted by Product Owner on 9 December 2026** based on independent SQL/API/MVC audit, `76/76` Unit, `276/276` Integration, `11/11` initial browser, `5/5` session hotfix browser, and `9/9` visual evidence checks (`TSK701_VISUAL_REVIEW.pdf`).
 
 ---
@@ -58,8 +59,18 @@
 
 ## Phase Execution Summary
 
+### Phase 7.2: Server-side Document Export (TSK-702)
+- **Status**: **Done — Formally Accepted by Product Owner on December 10, 2026**
+- **Branch**: `feature/phase-7-2-document-export` (branched from `main` `94a8a78f57ecd1e863204be42ba64eb0893caf11`)
+- **Deliverables**: `docs/EDUSCOPE_PHASE_7_2_DOCUMENT_EXPORT_COMPLETION_REPORT.md`, `docs/EDUSCOPE_PHASE_7_2_FINAL_EXPORT_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`
+- **Implemented Changes**:
+  1. **Contracts, Helpers & Full-Dataset Reuse (`ReportExportContracts.cs`, `IReportExportService.cs`, `ReportExportHelper.cs`, `ReportingService.cs`)**: Reused all TSK-701 queries, KPIs, scope filters, and metrics without duplication; added bounded full-dataset export retrieval (`MaxExportRows = 10,000`) with deterministic tie-breaker ordering, safe filename sanitization, MIME type mapping, and CSV formula-injection neutralization.
+  2. **DOCX, PDF & CSV Renderers (`ReportDocxRenderer.cs`, `ReportPdfRenderer.cs`, `ReportCsvRenderer.cs`, `SchoolBrandingResolver.cs`, `ReportExportService.cs`)**: Implemented all 18 report/format combinations (6 reports × 3 formats) using `DocumentFormat.OpenXml` 3.5.1 (native Word tables, `TableHeader` repeating headers, `CantSplit`, page X of Y), `PDFsharp-MigraDoc` 6.2.0 (MIT, A4 landscape, repeating headers, page numbers, clean typography), and UTF-8 BOM RFC 4180 CSV. Enforced `Reports.ExportDOCX`/`PDF`/`CSV` + role/scope/privacy rules (`SchoolAdmin` read-only by default, `Teacher` own released observations only, `PlatformAdmin` support-context gated) and `AuditLog` (`ReportExport.Generated` / `ReportExport.Denied`).
+  3. **API, MVC Proxy & UI (`ReportsController.cs` API & Web, `EduScopeApiClient.cs`, `Views/Reports/Index.cshtml`, `site.css`)**: Added `/api/v1/reports/export/{docx,pdf,csv}` and `/reports/export` proxy with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`; added responsive **Export Report** dropdown using applied filters only.
+- **Verification**: Clean Debug & Release builds (`0 warnings, 0 errors`), **121/121 Unit tests**, **283/283 Integration tests** (including 18-combination reconciliation, 65-row & 500-row scale benchmarks, OpenXML/PdfPig/CSV parsing, and role/audit/concurrency checks), and headless Chrome CDP verification (`320px–1280px`) + rendered PDF visual inspection. `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain untouched.
+
 ### Phase 7.1: Reporting Engine & Aggregations (TSK-701)
-- **Status**: **InReview — Implemented & Verified, Awaiting Product Owner Manual Acceptance**
+- **Status**: **Done — Formally Accepted by Product Owner on December 9, 2026**
 - **Branch**: `feature/phase-7-1-reporting-engine` (branched from `main` `13f53c49036110e119f03597d2562d9a9ca0b5f8`)
 - **Deliverable**: `docs/EDUSCOPE_PHASE_7_1_REPORTING_ENGINE_COMPLETION_REPORT.md`
 - **Implemented Changes**:

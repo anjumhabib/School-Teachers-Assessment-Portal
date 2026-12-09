@@ -4,6 +4,7 @@ using EduScope.Application.Services;
 using EduScope.Infrastructure.Identity;
 using EduScope.Infrastructure.Persistence;
 using EduScope.Infrastructure.Services;
+using EduScope.Infrastructure.Services.ReportingExport;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -66,7 +67,9 @@ public static class DependencyInjection
         services.AddScoped<IObservationService, ObservationService>();
         services.AddScoped<ICorrectiveActionService, CorrectiveActionService>();
         services.AddScoped<IDashboardService, DashboardService>();
-        services.AddScoped<IReportingService, ReportingService>();
+        services.AddScoped<ReportingService>();
+        services.AddScoped<IReportingService>(sp => sp.GetRequiredService<ReportingService>());
+        services.AddScoped<IReportExportService, ReportExportService>();
 
         return services;
     }

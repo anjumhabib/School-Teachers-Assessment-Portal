@@ -182,6 +182,6 @@
 - `GET /api/v1/reports/student-assessments` — Student Assessment Summary KPIs, grade/section breakdown, and paged rows (`RPT-701-04`).
 - `GET /api/v1/reports/corrective-actions` — Corrective Actions Summary KPIs and paged rows (`RPT-701-05`).
 - `GET /api/v1/reports/school-comparison` — Organization / Multi-School Comparison (`RPT-701-06`).
-- `GET /api/v1/reports/export/docx` — Export report as DOCX *(Planned for TSK-702)*.
-- `GET /api/v1/reports/export/pdf` — Export report as PDF *(Planned for TSK-702)*.
-- `GET /api/v1/reports/export/csv` — Export raw dataset as CSV *(Planned for TSK-702)*.
+- `GET /api/v1/reports/export/docx?report={key}&...` — Export full filtered report as native DOCX (`TSK-702`).
+- `GET /api/v1/reports/export/pdf?report={key}&...` — Export full filtered report as paginated A4 PDF (`TSK-702`).
+- `GET /api/v1/reports/export/csv?report={key}&...` — Export full filtered report as RFC 4180 UTF-8 BOM CSV (`TSK-702`).

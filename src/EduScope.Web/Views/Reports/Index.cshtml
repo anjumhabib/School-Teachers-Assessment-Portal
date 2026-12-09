@@ -35,6 +35,10 @@
     var localToday = SchoolDateTimeHelper.GetLocalToday(meta.SchoolTimeZoneId);
     var monthStart = new DateTime(localToday.Year, localToday.Month, 1);
     var last30Start = localToday.AddDays(-29);
+    bool canExportAny = (meta.CanExportPdf || meta.CanExportDocx || meta.CanExportCsv)
+                        && !meta.RequiresSupportContext
+                        && !Model.IsUnauthorizedReport
+                        && ctx != null;
 }
 
 <div id="view-reports" class="module-view">
@@ -46,6 +50,47 @@
                 @(activeDef?.Description ?? "View accurate, live assessment, workload, observation, student, and improvement action summaries.")
             </p>
         </div>
+        @if (canExportAny)
+        {
+            <div class="report-export-wrap" id="report-export-wrap">
+                <button type="button"
+                        class="btn primary report-export-trigger"
+                        id="btn-export-report"
+                        aria-haspopup="true"
+                        aria-expanded="false"
+                        aria-controls="report-export-menu">
+                    <span id="btn-export-report-label">Export Report</span>
+                    <span aria-hidden="true" style="font-size:11px; margin-left:4px;">▾</span>
+                </button>
+                <div class="report-export-menu" id="report-export-menu" role="menu" aria-labelledby="btn-export-report" hidden>
+                    <div class="report-export-menu-head">
+                        <div class="report-export-menu-title">@ctx!.ReportTitle</div>
+                        <div class="subtle small">@ctx.PeriodSummary</div>
+                    </div>
+                    @if (meta.CanExportPdf)
+                    {
+                        <button type="button" class="report-export-item" role="menuitem" data-export-format="pdf" id="btn-export-pdf">
+                            <span>Export PDF</span>
+                            <span class="subtle small">Paginated (.pdf)</span>
+                        </button>
+                    }
+                    @if (meta.CanExportDocx)
+                    {
+                        <button type="button" class="report-export-item" role="menuitem" data-export-format="docx" id="btn-export-docx">
+                            <span>Export Word</span>
+                            <span class="subtle small">Document (.docx)</span>
+                        </button>
+                    }
+                    @if (meta.CanExportCsv)
+                    {
+                        <button type="button" class="report-export-item" role="menuitem" data-export-format="csv" id="btn-export-csv">
+                            <span>Export CSV</span>
+                            <span class="subtle small">Spreadsheet (.csv)</span>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
     </div>
 
     @if (meta.RequiresSupportContext)
@@ -378,6 +423,12 @@
             Loading updated report metrics...
         </div>
 
+        <div id="rpt-export-loading" class="callout" style="display:none; margin-bottom:16px;" role="status" aria-live="polite">
+            Generating your report document... Please wait.
+        </div>
+
+        <div id="rpt-export-error" class="callout" style="display:none; background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;" role="alert"></div>
+
         @if (active == ReportTypes.AssessmentSummary && Model.AssessmentSummary != null)
         {
             @await Html.PartialAsync("_AssessmentSummaryReport", Model)
@@ -451,6 +502,124 @@
                 btn.textContent = 'Applying...';
             }
             if (loader) loader.style.display = 'block';
+        });
+    })();
+
+    (function () {
+        var trigger = document.getElementById('btn-export-report');
+        var menu = document.getElementById('report-export-menu');
+        if (!trigger || !menu) return;
+
+        var appliedExportFilter = {
+            report: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(active)),
+            dateFrom: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.DateFrom?.ToString("yyyy-MM-dd"))),
+            dateTo: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.DateTo?.ToString("yyyy-MM-dd"))),
+            academicSessionId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.AcademicSessionId?.ToString())),
+            schoolId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.SchoolId?.ToString())),
+            branchId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.BranchId?.ToString())),
+            gradeClassId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.GradeClassId?.ToString())),
+            classSectionId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.ClassSectionId?.ToString())),
+            subjectId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.SubjectId?.ToString())),
+            targetType: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.TargetType)),
+            status: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.Status)),
+            coordinatorId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.CoordinatorId?.ToString())),
+            teacherId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.TeacherId?.ToString())),
+            assignedToUserId: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.AssignedToUserId?.ToString())),
+            priority: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.Priority)),
+            search: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.Search)),
+            sortBy: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.SortBy)),
+            sortDir: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(f.SortDir))
+        };
+
+        var isExporting = false;
+        var labelEl = document.getElementById('btn-export-report-label');
+        var loadingEl = document.getElementById('rpt-export-loading');
+        var errorEl = document.getElementById('rpt-export-error');
+
+        function setMenuOpen(open) {
+            menu.hidden = !open;
+            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        trigger.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (isExporting) return;
+            setMenuOpen(menu.hidden);
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!menu.hidden && !menu.contains(e.target) && e.target !== trigger) {
+                setMenuOpen(false);
+            }
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !menu.hidden) {
+                setMenuOpen(false);
+                trigger.focus();
+            }
+        });
+
+        function buildExportUrl(format) {
+            var params = new URLSearchParams();
+            params.set('format', format);
+            Object.keys(appliedExportFilter).forEach(function (key) {
+                var val = appliedExportFilter[key];
+                if (val !== null && val !== undefined && val !== '') {
+                    params.set(key, val);
+                }
+            });
+            return '/reports/export?' + params.toString();
+        }
+
+        function parseDownloadFilename(contentDisposition, format) {
+            if (contentDisposition) {
+                var utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(contentDisposition);
+                if (utf8Match && utf8Match[1]) {
+                    try { return decodeURIComponent(utf8Match[1]); } catch (_) { }
+                }
+                var plainMatch = /filename="?([^";]+)"?/i.exec(contentDisposition);
+                if (plainMatch && plainMatch[1]) {
+                    return plainMatch[1];
+                }
+            }
+            return 'EduScope_Report.' + format;
+        }
+
+        var items = menu.querySelectorAll('[data-export-format]');
+        items.forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                if (isExporting) return;
+                var format = btn.getAttribute('data-export-format');
+                if (!format) return;
+
+                isExporting = true;
+                setMenuOpen(false);
+                trigger.disabled = true;
+                if (labelEl) labelEl.textContent = 'Exporting ' + format.toUpperCase() + '...';
+                if (loadingEl) loadingEl.style.display = 'block';
+                if (errorEl) {
+                    errorEl.style.display = 'none';
+                    errorEl.textContent = '';
+                }
+
+                try {
+                    var exportUrl = buildExportUrl(format);
+                    var a = document.createElement('a');
+                    a.href = exportUrl;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                } finally {
+                    setTimeout(function () {
+                        isExporting = false;
+                        trigger.disabled = false;
+                        if (labelEl) labelEl.textContent = 'Export Report';
+                        if (loadingEl) loadingEl.style.display = 'none';
+                    }, 1200);
+                }
+            });
         });
     })();
 </script>
