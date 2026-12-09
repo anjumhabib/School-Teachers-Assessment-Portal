@@ -604,48 +604,20 @@
                 }
 
                 try {
-                    var res = await fetch(buildExportUrl(format), {
-                        method: 'GET',
-                        credentials: 'same-origin'
-                    });
-
-                    if (!res.ok) {
-                        var errMsg = 'Unable to export report (' + res.status + ').';
-                        try {
-                            var errJson = await res.json();
-                            if (errJson && errJson.message) errMsg = errJson.message;
-                        } catch (_) { }
-                        if (errorEl) {
-                            errorEl.innerHTML = '<b>Export Failed:</b> ';
-                            errorEl.appendChild(document.createTextNode(errMsg));
-                            errorEl.style.display = 'block';
-                        }
-                        return;
-                    }
-
-                    var blob = await res.blob();
-                    if (res.status === 204 || !blob || blob.size === 0) {
-                        return;
-                    }
-                    var fileName = parseDownloadFilename(res.headers.get('Content-Disposition'), format);
-                    var blobUrl = URL.createObjectURL(blob);
+                    var exportUrl = buildExportUrl(format);
                     var a = document.createElement('a');
-                    a.href = blobUrl;
-                    a.download = fileName;
+                    a.href = exportUrl;
+                    a.style.display = 'none';
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);
-                    setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 2000);
-                } catch (_) {
-                    if (errorEl) {
-                        errorEl.innerHTML = '<b>Export Failed:</b> Network error while generating your document. Please try again.';
-                        errorEl.style.display = 'block';
-                    }
                 } finally {
-                    isExporting = false;
-                    trigger.disabled = false;
-                    if (labelEl) labelEl.textContent = 'Export Report';
-                    if (loadingEl) loadingEl.style.display = 'none';
+                    setTimeout(function () {
+                        isExporting = false;
+                        trigger.disabled = false;
+                        if (labelEl) labelEl.textContent = 'Export Report';
+                        if (loadingEl) loadingEl.style.display = 'none';
+                    }, 1200);
                 }
             });
         });
