@@ -6,6 +6,7 @@ using EduScope.Contracts.Dashboard;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Quality;
+using EduScope.Contracts.Reports;
 using EduScope.Contracts.Storage;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
@@ -1988,6 +1989,75 @@ public class EduScopeApiClient : IEduScopeApiClient
         if (!string.IsNullOrWhiteSpace(filter.Search)) query.Add($"search={Uri.EscapeDataString(filter.Search)}");
         if (!string.IsNullOrWhiteSpace(filter.SortBy)) query.Add($"sortBy={Uri.EscapeDataString(filter.SortBy)}");
         return query.Count > 0 ? $"{basePath}?{string.Join("&", query)}" : basePath;
+    }
+
+    #endregion
+
+    #region Phase 7.1 Reporting Engine & Aggregations
+
+    public async Task<ApiResponse<ReportFilterMetadataDto>?> GetReportFilterMetadataAsync(CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<ReportFilterMetadataDto>("/api/v1/reports/metadata", cancellationToken);
+
+    public async Task<ApiResponse<SchoolAssessmentSummaryReportDto>?> GetAssessmentSummaryReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<SchoolAssessmentSummaryReportDto>(BuildReportQueryUrl("/api/v1/reports/assessment-summary", filter), cancellationToken);
+
+    public async Task<ApiResponse<CoordinatorWorkloadReportDto>?> GetCoordinatorWorkloadReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<CoordinatorWorkloadReportDto>(BuildReportQueryUrl("/api/v1/reports/coordinator-workload", filter), cancellationToken);
+
+    public async Task<ApiResponse<TeacherObservationReportDto>?> GetTeacherObservationReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<TeacherObservationReportDto>(BuildReportQueryUrl("/api/v1/reports/teacher-observations", filter), cancellationToken);
+
+    public async Task<ApiResponse<StudentAssessmentReportDto>?> GetStudentAssessmentReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<StudentAssessmentReportDto>(BuildReportQueryUrl("/api/v1/reports/student-assessments", filter), cancellationToken);
+
+    public async Task<ApiResponse<CorrectiveActionReportDto>?> GetCorrectiveActionReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<CorrectiveActionReportDto>(BuildReportQueryUrl("/api/v1/reports/corrective-actions", filter), cancellationToken);
+
+    public async Task<ApiResponse<SchoolComparisonReportDto>?> GetSchoolComparisonReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        => await GetReportApiAsync<SchoolComparisonReportDto>(BuildReportQueryUrl("/api/v1/reports/school-comparison", filter), cancellationToken);
+
+    private async Task<ApiResponse<T>?> GetReportApiAsync<T>(string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return ApiResponse<T>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            }
+            return await response.Content.ReadFromJsonAsync<ApiResponse<T>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch report endpoint '{Url}'", url);
+            return ApiResponse<T>.Fail("Unable to load report data right now.");
+        }
+    }
+
+    private static string BuildReportQueryUrl(string basePath, ReportFilterRequest? filter)
+    {
+        if (filter == null) return basePath;
+        var q = new List<string>();
+        if (filter.DateFrom.HasValue) q.Add($"dateFrom={filter.DateFrom.Value:yyyy-MM-dd}");
+        if (filter.DateTo.HasValue) q.Add($"dateTo={filter.DateTo.Value:yyyy-MM-dd}");
+        if (filter.AcademicSessionId.HasValue) q.Add($"academicSessionId={filter.AcademicSessionId.Value}");
+        if (filter.SchoolId.HasValue) q.Add($"schoolId={filter.SchoolId.Value}");
+        if (filter.BranchId.HasValue) q.Add($"branchId={filter.BranchId.Value}");
+        if (filter.GradeClassId.HasValue) q.Add($"gradeClassId={filter.GradeClassId.Value}");
+        if (filter.ClassSectionId.HasValue) q.Add($"classSectionId={filter.ClassSectionId.Value}");
+        if (filter.SubjectId.HasValue) q.Add($"subjectId={filter.SubjectId.Value}");
+        if (!string.IsNullOrWhiteSpace(filter.TargetType)) q.Add($"targetType={Uri.EscapeDataString(filter.TargetType)}");
+        if (!string.IsNullOrWhiteSpace(filter.Status)) q.Add($"status={Uri.EscapeDataString(filter.Status)}");
+        if (filter.CoordinatorId.HasValue) q.Add($"coordinatorId={filter.CoordinatorId.Value}");
+        if (filter.TeacherId.HasValue) q.Add($"teacherId={filter.TeacherId.Value}");
+        if (filter.AssignedToUserId.HasValue) q.Add($"assignedToUserId={filter.AssignedToUserId.Value}");
+        if (!string.IsNullOrWhiteSpace(filter.Priority)) q.Add($"priority={Uri.EscapeDataString(filter.Priority)}");
+        if (!string.IsNullOrWhiteSpace(filter.Search)) q.Add($"search={Uri.EscapeDataString(filter.Search)}");
+        if (!string.IsNullOrWhiteSpace(filter.SortBy)) q.Add($"sortBy={Uri.EscapeDataString(filter.SortBy)}");
+        if (!string.IsNullOrWhiteSpace(filter.SortDir)) q.Add($"sortDir={Uri.EscapeDataString(filter.SortDir)}");
+        q.Add($"pageNumber={Math.Max(1, filter.PageNumber)}");
+        q.Add($"pageSize={Math.Clamp(filter.PageSize <= 0 ? 25 : filter.PageSize, 1, 100)}");
+        return $"{basePath}?{string.Join("&", q)}";
     }
 
     #endregion

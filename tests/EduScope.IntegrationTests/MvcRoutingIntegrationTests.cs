@@ -5,6 +5,7 @@ using EduScope.Contracts.Academic;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Packages;
+using EduScope.Contracts.Reports;
 using EduScope.Contracts.Staff;
 using EduScope.Contracts.Students;
 using EduScope.Contracts.Subscriptions;
@@ -565,6 +566,25 @@ public class MvcRoutingIntegrationTests : IClassFixture<EduScopeWebTestFactory>
             );
 
             return Task.FromResult<DashboardSummaryDto?>(summary);
+        }
+
+        public Task<ApiResponse<ReportFilterMetadataDto>?> GetReportFilterMetadataAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ApiResponse<ReportFilterMetadataDto>?>(ApiResponse<ReportFilterMetadataDto>.Ok(new ReportFilterMetadataDto
+            {
+                DefaultReportKey = ReportTypes.AssessmentSummary,
+                DefaultDateFrom = new DateTime(2026, 12, 1),
+                DefaultDateTo = new DateTime(2026, 12, 8),
+                AvailableReports = new List<ReportDefinitionDto>
+                {
+                    new() { Key = ReportTypes.AssessmentSummary, Title = "Assessment Summary", Description = "Summary." }
+                }
+            }));
+        }
+
+        public Task<ApiResponse<SchoolAssessmentSummaryReportDto>?> GetAssessmentSummaryReportAsync(ReportFilterRequest filter, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ApiResponse<SchoolAssessmentSummaryReportDto>?>(ApiResponse<SchoolAssessmentSummaryReportDto>.Ok(new SchoolAssessmentSummaryReportDto()));
         }
     }
 }

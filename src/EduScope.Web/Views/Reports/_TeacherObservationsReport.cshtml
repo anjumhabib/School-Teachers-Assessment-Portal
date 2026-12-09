@@ -1,0 +1,134 @@
+@model EduScope.Web.Models.ReportsIndexViewModel
+@{
+    var rpt = Model.TeacherObservations!;
+    var s = rpt.Summary;
+    var rows = rpt.Rows;
+}
+
+<div class="grid cols4" style="margin-bottom:16px;">
+    <div class="card metric">
+        <div class="k">@(s.IsTeacherSelfView ? "Released Observations" : "Total Observations")</div>
+        <div class="v">@s.TotalObservationsCount</div>
+        <div class="sub">@(s.IsTeacherSelfView ? "Visible released evaluations" : $"Awaiting review: {s.AwaitingReviewCount}")</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Approved / Released</div>
+        <div class="v" style="color:var(--green);">@s.ReleasedCount</div>
+        <div class="sub">
+            @if (s.IsTeacherSelfView)
+            {
+                <span>All released to you</span>
+            }
+            else
+            {
+                <span>Approved: @s.ApprovedCount · Awaiting release: @s.AwaitingReleaseCount</span>
+            }
+        </div>
+    </div>
+    <div class="card metric">
+        <div class="k">Acknowledged</div>
+        <div class="v" style="color:var(--blue);">@s.AcknowledgedCount</div>
+        <div class="sub">Released &amp; not yet acknowledged: @s.ReleasedNotAcknowledgedCount</div>
+    </div>
+    <div class="card metric">
+        <div class="k">Average Approved Score</div>
+        <div class="v">@(s.AverageApprovedScore.HasValue ? $"{s.AverageApprovedScore:0.##}%" : "N/A")</div>
+        <div class="sub">@s.ScoredObservationsCount scored approved observation(s)</div>
+    </div>
+</div>
+
+@if (rows.Items.Count == 0)
+{
+    <div class="card card-pad" id="reports-empty-state" style="text-align:center; padding:36px 20px;">
+        <h3>No Teacher Observations Found</h3>
+        <p class="subtle">
+            @(s.IsTeacherSelfView
+                ? "You have no released teacher observations matching this period and filter."
+                : "No teacher observations matched your selected date range and filters.")
+        </p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h2 class="section-title">Teacher Observations</h2>
+                <div class="subtle small">Approval, release, and teacher acknowledgement states are tracked independently.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th>Teacher</th>
+                        <th>Observation / Subject</th>
+                        <th>Observer</th>
+                        <th>Scheduled Date</th>
+                        <th>Status</th>
+                        <th>Release / Acknowledgement</th>
+                        <th>Score</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows.Items)
+                    {
+                        var tagCls = row.Status == "Approved"
+                            ? (row.IsReleased ? (row.IsAcknowledged ? "green" : "blue") : "amber")
+                            : (row.Status == "Returned" ? "red" : "purple");
+                        <tr>
+                            <td>
+                                <strong>@row.TeacherName</strong>
+                                <div class="subtle small">@row.BranchName</div>
+                            </td>
+                            <td>
+                                <div>@row.TemplateName</div>
+                                <div class="subtle small">@(string.IsNullOrWhiteSpace(row.GradeName) ? "-" : row.GradeName) · @(string.IsNullOrWhiteSpace(row.SubjectName) ? "-" : row.SubjectName)</div>
+                            </td>
+                            <td>@row.EvaluatorName</td>
+                            <td>@row.ScheduledDate.ToString("MMM d, yyyy")</td>
+                            <td><span class="tag @tagCls">@row.StatusLabel</span></td>
+                            <td>
+                                @if (row.IsReleased)
+                                {
+                                    <div>Released: @(row.ReleasedAtUtc.HasValue ? row.ReleasedAtUtc.Value.ToString("MMM d, yyyy") : "Yes (Historical)")</div>
+                                    <div class="subtle small">
+                                        @(row.IsAcknowledged && row.AcknowledgedAtUtc.HasValue
+                                            ? $"Acknowledged {row.AcknowledgedAtUtc.Value:MMM d, yyyy}"
+                                            : "Not yet acknowledged")
+                                    </div>
+                                }
+                                else if (row.Status == "Approved")
+                                {
+                                    <span class="subtle small">Awaiting supervisor release</span>
+                                }
+                                else
+                                {
+                                    <span class="subtle small">Pending approval</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.NormalizedPercentage.HasValue)
+                                {
+                                    <strong>@row.NormalizedPercentage.Value.ToString("0.##")%</strong>
+                                }
+                                else
+                                {
+                                    <span class="subtle">N/A</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(row.DrillDownUrl))
+                                {
+                                    <a href="@row.DrillDownUrl" class="btn sm">View →</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_ReportPagination", (rows.PageNumber, rows.PageSize, rows.TotalCount, rows.TotalPages, rows.HasPreviousPage, rows.HasNextPage))
+    </div>
+}

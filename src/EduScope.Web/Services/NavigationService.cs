@@ -36,11 +36,14 @@ public class NavigationService : INavigationService
             };
 
             bool hasSupportSchoolContext =
-                Guid.TryParse(user.FindFirst("school_id")?.Value, out var supportSchoolId) &&
-                supportSchoolId != Guid.Empty;
+                (Guid.TryParse(user.FindFirst("school_id")?.Value, out var supportSchoolId) &&
+                 supportSchoolId != Guid.Empty) ||
+                (Guid.TryParse(user.FindFirst("tenant_id")?.Value, out var supportTenantId) &&
+                 supportTenantId != Guid.Empty);
             if (hasSupportSchoolContext)
             {
                 platformOps.Add(Item("Corrective Actions", "/corrective-actions", "⚑", "actions", activePageKey));
+                platformOps.Add(Item("Reports & Documents", "/reports", "▧", "reports", activePageKey));
             }
 
             sections.Add(new NavigationSection("Platform Administration", platformOps));
