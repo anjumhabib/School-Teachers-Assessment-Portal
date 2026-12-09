@@ -4,7 +4,7 @@
 **Branch:** `feature/phase-7-2-document-export`  
 **Implementation Commit SHA:** `6c73312cac11f5b785bef311827f8d801044767a`  
 **Base `main` SHA:** `94a8a78f57ecd1e863204be42ba64eb0893caf11`  
-**Task Status:** `TSK-702 = InReview` (unchanged; no code changes, no merge)
+**Task Status:** `TSK-702 = Done — Formally Accepted by Product Owner on December 10, 2026` (merged into `main` after post-IDM browser verification in `docs/EDUSCOPE_TSK702_POST_IDM_PDF_DOWNLOAD_VERIFICATION.md`)
 
 ---
 

@@ -1,6 +1,6 @@
 # EduScope — Phase 7.2 Document Export Completion Report (`TSK-702`)
 
-**Status:** `InReview — Implemented & Verified, Awaiting Product Owner Acceptance`  
+**Status:** `Done — Formally Accepted by Product Owner on December 10, 2026`  
 **Branch:** `feature/phase-7-2-document-export` (branched from `main` `94a8a78f57ecd1e863204be42ba64eb0893caf11`)  
 **Date:** December 9, 2026  
 

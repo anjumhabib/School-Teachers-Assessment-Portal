@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 7.2 - TSK-702] - 2026-12-09 (InReview — Awaiting Product Owner Acceptance)
+## [Phase 7.2 - TSK-702] - 2026-12-10 (Done — Formally Accepted by Product Owner)
 
 ### Server-Side Document Export (DOCX, PDF, CSV)
 - **Contracts, Helpers & Full-Dataset Reuse (`ReportExportContracts.cs`, `ReportContracts.cs`, `IReportExportService.cs`, `ReportExportHelper.cs`, `ReportingService.cs`)**:
