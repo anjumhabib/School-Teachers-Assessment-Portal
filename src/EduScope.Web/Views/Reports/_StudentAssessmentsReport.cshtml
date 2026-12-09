@@ -98,6 +98,7 @@ else
                 <thead>
                     <tr>
                         <th>Student</th>
+                        <th>Session</th>
                         <th>Grade / Subject</th>
                         <th>Assessment Form</th>
                         <th>Coordinator</th>
@@ -121,6 +122,16 @@ else
                             <td>
                                 <strong>@row.StudentDisplayName</strong>
                                 <div class="subtle small">@row.BranchName</div>
+                            </td>
+                            <td>
+                                @if (row.AcademicSessionName == "Unassigned")
+                                {
+                                    <span class="subtle">Unassigned</span>
+                                }
+                                else
+                                {
+                                    <span>@row.AcademicSessionName</span>
+                                }
                             </td>
                             <td>
                                 <div>@(string.IsNullOrWhiteSpace(row.GradeName) ? "-" : row.GradeName) @(row.SectionName != "-" ? $"· {row.SectionName}" : "")</div>

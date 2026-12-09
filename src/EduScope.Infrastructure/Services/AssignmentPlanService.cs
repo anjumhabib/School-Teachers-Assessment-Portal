@@ -68,6 +68,14 @@ public class AssignmentPlanService : IAssignmentPlanService
             throw new InvalidOperationException("The recurrence end date cannot be earlier than the start date.");
         }
 
+        // Resolve & validate Academic Session before creating the plan
+        var resolvedSessionId = await ResolveAndValidateAcademicSessionAsync(
+            tenantId,
+            schoolId,
+            branchId,
+            request.AcademicSessionId,
+            ct);
+
         // 1. Validate Template
         var template = await _context.AssessmentTemplates
             .Include(t => t.Versions)
@@ -167,7 +175,7 @@ public class AssignmentPlanService : IAssignmentPlanService
             AssigneeUserId = request.AssigneeUserId,
             SupervisorUserId = request.SupervisorUserId,
             TargetType = targetType,
-            AcademicSessionId = request.AcademicSessionId,
+            AcademicSessionId = resolvedSessionId,
             GradeClassId = request.GradeClassId,
             ClassSectionId = request.ClassSectionId,
             SubjectId = request.SubjectId,
@@ -206,6 +214,75 @@ public class AssignmentPlanService : IAssignmentPlanService
         }
 
         return await MapToDtoAsync(plan, ct);
+    }
+
+    /// <summary>
+    /// Validates an explicitly supplied academic session against tenant/school/branch and open status,
+    /// or resolves the single active current academic session configured for the campus.
+    /// </summary>
+    private async Task<Guid> ResolveAndValidateAcademicSessionAsync(
+        Guid tenantId,
+        Guid schoolId,
+        Guid branchId,
+        Guid? requestedSessionId,
+        CancellationToken ct)
+    {
+        if (requestedSessionId.HasValue)
+        {
+            var explicitSession = await _context.AcademicSessions
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == requestedSessionId.Value && !s.IsDeleted, ct);
+
+            if (explicitSession == null)
+                throw new KeyNotFoundException($"Academic session '{requestedSessionId.Value}' was not found.");
+
+            if (explicitSession.TenantId != tenantId ||
+                explicitSession.SchoolId != schoolId ||
+                explicitSession.BranchId != branchId)
+            {
+                throw new UnauthorizedAccessException(
+                    "The selected academic session does not belong to the authorized tenant, school, or campus.");
+            }
+
+            if (explicitSession.IsClosed)
+            {
+                throw new InvalidOperationException(
+                    $"Academic session '{explicitSession.Name}' is closed and cannot be used for new assignments.");
+            }
+
+            return explicitSession.Id;
+        }
+
+        var currentSessions = await _context.AcademicSessions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.TenantId == tenantId &&
+                        s.SchoolId == schoolId &&
+                        s.BranchId == branchId &&
+                        s.IsCurrent &&
+                        !s.IsDeleted)
+            .ToListAsync(ct);
+
+        if (currentSessions.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No active current academic session is configured for this campus. Please configure a current academic session in Academic Setup before creating an assessment assignment.");
+        }
+
+        if (currentSessions.Count > 1)
+        {
+            throw new InvalidOperationException(
+                "Multiple current academic sessions are configured for this campus. Please resolve the duplicate current session in Academic Setup before creating an assessment assignment.");
+        }
+
+        if (currentSessions[0].IsClosed)
+        {
+            throw new InvalidOperationException(
+                $"The current academic session '{currentSessions[0].Name}' is closed. Please configure an open current academic session in Academic Setup.");
+        }
+
+        return currentSessions[0].Id;
     }
 
     public async Task<List<AssignmentPlanDto>> GetAssignmentPlansAsync(

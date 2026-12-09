@@ -3,7 +3,19 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Phase 7.1 - TSK-701] - 2026-12-08 (InReview — Awaiting Product Owner Manual Acceptance)
+## [Phase 7.1 - TSK-701] - 2026-12-09 (InReview — P71-AUD-01 Hotfix Applied, Awaiting Product Owner Manual Acceptance)
+
+### P71-AUD-01 Academic Session Linkage Hotfix
+- **Assignment Creation Session Resolution & Validation (`AssignmentPlanService.cs`)**:
+  - Added `ResolveAndValidateAcademicSessionAsync`: when `request.AcademicSessionId` is omitted, automatically resolves the single active open `IsCurrent` session for the assignment's `TenantId`/`SchoolId`/`BranchId`, and rejects missing (`0`) or ambiguous (`>1`) current-session configurations with `InvalidOperationException` (`400 Bad Request`) guiding the Principal to Academic Setup.
+  - When `AcademicSessionId` is explicitly supplied, validates tenant/school/branch ownership (`403 Forbidden` on cross-tenant/cross-branch mismatch) and open status (`!IsClosed`).
+  - Confirmed propagation through `AssignmentPlan`, `TaskOccurrence`, `AssessmentInstance`, One-Time immediate generation, recurring/`generate-due` generation, student batch expansion (including lazy roster expansion in `AssessmentExecutionService`), and coordinator reassignment without overwriting existing plan history when the branch's current session changes.
+- **Reporting UI & Contracts (`ReportContracts.cs`, `ReportingService.cs`, `Views/Reports/Index.cshtml`, `_AssessmentSummaryReport.cshtml`, `_StudentAssessmentsReport.cshtml`)**:
+  - Added `AcademicSessionName` (`"2026–2027"` when linked, `"Unassigned"` when `AcademicSessionId` is `null`) to `AssessmentSummaryRowDto`, `StudentAssessmentReportRowDto`, and the **Session** column in `RPT-701-01` and `RPT-701-04`.
+  - Added helper text under the Academic Session filter: `"Older assessments without an assigned academic session are included under All Sessions."`
+- **Verification**:
+  - Added `Phase71AcademicSessionHotfixIntegrationTests.cs` (2 end-to-end SQL Server tests covering all 17 regression scenarios).
+  - Clean Debug & Release builds (`0 warnings, 0 errors`), **76/76** Unit tests, **276/276** Integration tests, and headless Chrome E2E verification (`5/5` checks) on disposable `EduScope_IT_P71_AuditHotfix`. Historical `NULL` records in `EduScopeDb_New` remain untouched.
 
 ### Reporting Engine & Aggregations
 - **Contracts & Pure Metric Helpers (`ReportContracts.cs`, `ReportingMetricsCalculator.cs`, `IReportingService.cs`)**:

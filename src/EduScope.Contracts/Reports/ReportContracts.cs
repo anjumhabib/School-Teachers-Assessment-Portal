@@ -117,6 +117,7 @@ public class AssessmentSummaryRowDto
     public string SchoolName { get; set; } = string.Empty;
     public Guid BranchId { get; set; }
     public string BranchName { get; set; } = string.Empty;
+    public string AcademicSessionName { get; set; } = "Unassigned";
     public string GradeName { get; set; } = string.Empty;
     public string SectionName { get; set; } = string.Empty;
     public string SubjectName { get; set; } = string.Empty;
@@ -212,6 +213,7 @@ public class TeacherObservationReportRowDto
     public string TeacherName { get; set; } = string.Empty;
     public string SchoolName { get; set; } = string.Empty;
     public string BranchName { get; set; } = string.Empty;
+    public string AcademicSessionName { get; set; } = "Unassigned";
     public string GradeName { get; set; } = string.Empty;
     public string SubjectName { get; set; } = string.Empty;
     public string TemplateName { get; set; } = string.Empty;
@@ -254,6 +256,7 @@ public class StudentGradeSectionSummaryDto
 {
     public string SchoolName { get; set; } = string.Empty;
     public string BranchName { get; set; } = string.Empty;
+    public string AcademicSessionName { get; set; } = "Unassigned";
     public string GradeName { get; set; } = string.Empty;
     public string SectionName { get; set; } = string.Empty;
     public int ScheduledTasksCount { get; set; }
@@ -276,6 +279,7 @@ public class StudentAssessmentReportRowDto
     public string StudentDisplayName { get; set; } = string.Empty;
     public string SchoolName { get; set; } = string.Empty;
     public string BranchName { get; set; } = string.Empty;
+    public string AcademicSessionName { get; set; } = "Unassigned";
     public string GradeName { get; set; } = string.Empty;
     public string SectionName { get; set; } = string.Empty;
     public string SubjectName { get; set; } = string.Empty;

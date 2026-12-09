@@ -937,6 +937,7 @@ public class ReportingService : IReportingService
                 StudentDisplayName = r.TargetDisplayName,
                 SchoolName = r.SchoolName,
                 BranchName = r.BranchName,
+                AcademicSessionName = r.AcademicSessionName,
                 GradeName = r.GradeName,
                 SectionName = r.SectionName,
                 SubjectName = r.SubjectName,
@@ -1766,6 +1767,7 @@ public class ReportingService : IReportingService
                 a.TargetDisplayName,
                 a.SchoolId,
                 a.BranchId,
+                AcademicSessionId = a.AcademicSessionId ?? a.TaskOccurrence.AcademicSessionId,
                 a.TaskOccurrence.GradeName,
                 SectionId = a.ClassSectionId ?? a.TaskOccurrence.ClassSectionId,
                 a.TaskOccurrence.SubjectName,
@@ -1787,6 +1789,7 @@ public class ReportingService : IReportingService
 
         var evalIds = rawPage.Select(r => r.EvaluatorUserId).Distinct().ToList();
         var sectionIds = rawPage.Where(r => r.SectionId.HasValue).Select(r => r.SectionId!.Value).Distinct().ToList();
+        var sessionIds = rawPage.Where(r => r.AcademicSessionId.HasValue).Select(r => r.AcademicSessionId!.Value).Distinct().ToList();
 
         var evalNames = evalIds.Count > 0
             ? await _context.DomainUsers.IgnoreQueryFilters()
@@ -1800,6 +1803,13 @@ public class ReportingService : IReportingService
                 .AsNoTracking()
                 .Where(s => sectionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
+            : new Dictionary<Guid, string>();
+
+        var sessionNames = sessionIds.Count > 0
+            ? await _context.AcademicSessions.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => sessionIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Name, ct)
             : new Dictionary<Guid, string>();
 
         var schoolLookup = scope.AuthorizedSchools.ToDictionary(s => s.Id, s => s.Name);
@@ -1851,6 +1861,9 @@ public class ReportingService : IReportingService
                 SchoolName = schoolLookup.TryGetValue(r.SchoolId, out var sn) ? sn : "School",
                 BranchId = r.BranchId,
                 BranchName = branchLookup.TryGetValue(r.BranchId, out var bn) ? bn : "Campus",
+                AcademicSessionName = r.AcademicSessionId.HasValue && sessionNames.TryGetValue(r.AcademicSessionId.Value, out var sesName)
+                    ? sesName
+                    : "Unassigned",
                 GradeName = r.GradeName,
                 SectionName = r.SectionId.HasValue && sectionNames.TryGetValue(r.SectionId.Value, out var secN) ? secN : "-",
                 SubjectName = r.SubjectName,

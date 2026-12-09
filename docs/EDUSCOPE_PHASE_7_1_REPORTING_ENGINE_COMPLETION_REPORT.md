@@ -137,3 +137,12 @@ If the Product Owner wishes to test **2-school comparison** manually in `EduScop
 | **MT-701-10** | Report Drill-down | `nadia@greenfield.edu.pk` | `/reports` across tabs | Click **Open →** on an Assessment, **View →** on an Observation, and **View Action →** on a Corrective Action. | Each drill-down opens the exact corresponding `/tasks/{id}`, `/observations/{id}`, or `/corrective-actions/{id}` page with matching target & status. | `[ ] PASS / FAIL` |
 | **MT-701-11** | Mobile Responsiveness | `nadia@greenfield.edu.pk` | `/reports` in DevTools responsive mode | Resize viewport to `320px`, `375px`, `390px`, `768px`, and `1280px`. | Filters stack cleanly into 1 column on narrow screens; zero page horizontal overflow; tables scroll inside `.table-wrap`; bottom nav does not obscure controls. | `[ ] PASS / FAIL` |
 | **MT-701-12** | Regression & Data Integrity | `nadia@greenfield.edu.pk`, `sana`, `ayesha` | `/reviews`, `/observations`, `/corrective-actions`, `/tasks` | Spot-check existing pending reviews, observations, and corrective actions (`HIST-CA-01`). | Phase 6.1 multi-tier approvals, Phase 6.2 release/acknowledgement, Phase 6.3 corrective actions, and existing `EduScopeDb_New` records remain completely unaffected. | `[ ] PASS / FAIL` |
+
+---
+
+## 8. Post-Audit Remediation (`P71-AUD-01` — December 9, 2026)
+
+Following the independent reporting audit (`docs/EDUSCOPE_PHASE_7_1_INDEPENDENT_REPORTING_AUDIT.md`), **P71-AUD-01** was resolved on `feature/phase-7-1-reporting-engine` without schema/migration changes and without altering historical `EduScopeDb_New` data:
+- **`AssignmentPlanService.ResolveAndValidateAcademicSessionAsync`**: Defaults `AcademicSessionId` to the campus's single active open `IsCurrent` session when omitted; rejects missing (`0`) or duplicate (`>1`) current-session configurations (`400 Bad Request`) and cross-tenant/cross-branch/closed sessions (`403 Forbidden` / `400 Bad Request`).
+- **Reporting UI & Contracts**: Added `AcademicSessionName` (`2026–2027` or `Unassigned`) to `AssessmentSummaryRowDto` / `StudentAssessmentReportRowDto` and the **Session** column in `RPT-701-01` and `RPT-701-04`, plus the filter helper note `"Older assessments without an assigned academic session are included under All Sessions."`
+- **Verification**: Clean Debug & Release builds (`0 warnings, 0 errors`), **76/76** Unit tests, **276/276** Integration tests (including `Phase71AcademicSessionHotfixIntegrationTests`), and **5/5** headless Chrome E2E checks on disposable `EduScope_IT_P71_AuditHotfix`.

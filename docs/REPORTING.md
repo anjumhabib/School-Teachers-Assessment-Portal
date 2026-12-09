@@ -55,3 +55,8 @@ Phase 7.1 implements the query-based reporting engine (`IReportingService`, `Rep
 - All report queries enforce `TenantId`, `SchoolId`, and `BranchId` parameters.
 - Data export endpoints verify the user's role and permission scope before streaming files.
 - Downloads are audited in `AuditLog` capturing user ID, report type, filter parameters, and timestamp.
+
+## Academic Session Display & Filtering (`RPT-701-01` & `RPT-701-04`)
+- New assignment plans resolve and persist an active open `AcademicSessionId` (either explicitly validated for the authorized tenant/school/branch or defaulted from the campus's single `IsCurrent` session), propagating it to `TaskOccurrence` and `AssessmentInstance` records.
+- `RPT-701-01` (`School Assessment Summary`) and `RPT-701-04` (`Student Assessment Summary`) display a **Session** column on detailed rows showing the linked `AcademicSession.Name` (e.g., `2026–2027`) or `Unassigned` when `AcademicSessionId` is `null`.
+- Historical records with `AcademicSessionId = NULL` are never inferred as belonging to the current session; they remain visible under **All Sessions** (documented inline beneath the Academic Session filter).
