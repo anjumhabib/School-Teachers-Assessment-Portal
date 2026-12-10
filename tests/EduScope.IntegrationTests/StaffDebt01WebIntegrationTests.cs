@@ -74,8 +74,11 @@ public class StaffDebt01WebIntegrationTests : IClassFixture<EduScopeWebTestFacto
         var anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var resetPageResp = await anonClient.GetAsync($"/auth/reset-password?userId={Guid.NewGuid()}&token=sample-token");
         Assert.Equal(HttpStatusCode.OK, resetPageResp.StatusCode);
+        Assert.True(resetPageResp.Headers.CacheControl != null && resetPageResp.Headers.CacheControl.NoStore);
+        Assert.True(resetPageResp.Headers.TryGetValues("Referrer-Policy", out var refVals) && refVals.Contains("no-referrer"));
         var resetHtml = await resetPageResp.Content.ReadAsStringAsync();
         Assert.Contains("Reset Your Password", resetHtml);
+        Assert.Contains("name=\"referrer\" content=\"no-referrer\"", resetHtml);
     }
 
     private static IEduScopeApiClient CreateStubApiClient()

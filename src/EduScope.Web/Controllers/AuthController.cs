@@ -151,6 +151,9 @@ public class AuthController : Controller
     [HttpGet("auth/reset-password")]
     public IActionResult ResetPassword([FromQuery] Guid userId, [FromQuery] string? token)
     {
+        Response.Headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
         ViewBag.Title = "Reset Password — EduScope";
         ViewBag.UserId = userId;
         ViewBag.Token = token ?? string.Empty;
@@ -171,6 +174,9 @@ public class AuthController : Controller
         [FromForm] string confirmPassword,
         CancellationToken cancellationToken)
     {
+        Response.Headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
         ViewBag.Title = "Reset Password — EduScope";
         ViewBag.UserId = userId;
         ViewBag.Token = token;

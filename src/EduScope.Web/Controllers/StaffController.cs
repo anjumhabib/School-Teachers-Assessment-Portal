@@ -153,6 +153,7 @@ public class StaffController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestPasswordReset([FromForm] Guid userId, CancellationToken cancellationToken)
     {
+        ApplySensitiveNoStoreHeaders();
         if (userId == Guid.Empty)
         {
             return BadRequest(new { success = false, message = "Invalid staff member identifier." });
@@ -182,6 +183,7 @@ public class StaffController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SetPassword([FromForm] Guid userId, [FromForm] string newPassword, [FromForm] string confirmPassword, CancellationToken cancellationToken)
     {
+        ApplySensitiveNoStoreHeaders();
         if (userId == Guid.Empty)
         {
             return BadRequest(new { success = false, message = "Invalid staff member identifier." });
@@ -251,5 +253,12 @@ public class StaffController : Controller
     {
         var scopes = await _apiClient.GetScopeGrantsAsync(userId, cancellationToken);
         return Json(scopes);
+    }
+
+    private void ApplySensitiveNoStoreHeaders()
+    {
+        Response.Headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
     }
 }

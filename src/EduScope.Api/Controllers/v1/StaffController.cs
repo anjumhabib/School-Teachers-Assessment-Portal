@@ -127,6 +127,7 @@ public class StaffController : ControllerBase
     [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
     public async Task<IActionResult> RequestPasswordReset(Guid userId, CancellationToken cancellationToken)
     {
+        ApplySensitiveNoStoreHeaders();
         try
         {
             var result = await _staffService.RequestPasswordResetAsync(userId, cancellationToken);
@@ -150,6 +151,7 @@ public class StaffController : ControllerBase
     [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
     public async Task<IActionResult> AdminResetPassword(Guid userId, [FromBody] AdminSetPasswordRequest request, CancellationToken cancellationToken)
     {
+        ApplySensitiveNoStoreHeaders();
         try
         {
             await _staffService.AdminResetPasswordAsync(userId, request, cancellationToken);
@@ -216,5 +218,12 @@ public class StaffController : ControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
         }
+    }
+
+    private void ApplySensitiveNoStoreHeaders()
+    {
+        Response.Headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate";
+        Response.Headers["Pragma"] = "no-cache";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
     }
 }

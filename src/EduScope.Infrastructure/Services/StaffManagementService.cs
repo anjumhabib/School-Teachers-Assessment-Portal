@@ -68,6 +68,19 @@ public class StaffManagementService : IStaffManagementService
         }
     }
 
+    private void EnsureGlobalIdentityOwnership(ApplicationUser identityUser, Guid tenantId)
+    {
+        if (_tenantContext.IsPlatformAdmin)
+        {
+            return;
+        }
+
+        if (!identityUser.CurrentTenantId.HasValue || identityUser.CurrentTenantId.Value != tenantId)
+        {
+            throw new KeyNotFoundException($"Staff member with ID {identityUser.Id} not found in this organization.");
+        }
+    }
+
     private async Task EnsureBranchManagerScopeAsync(Guid targetUserId, Guid tenantId, CancellationToken cancellationToken)
     {
         var actorRoles = GetActorRoles();
@@ -305,46 +318,57 @@ public class StaffManagementService : IStaffManagementService
         // Check user limit quota
         await _entitlementService.EnsureWithinQuotaAsync(tenantId, LimitKey.MaxActiveUsers, 1, cancellationToken);
 
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-        var existingIdentityUser = await _userManager.FindByEmailAsync(normalizedEmail);
-        ApplicationUser appUser;
+        var trimmedEmail = request.Email.Trim();
+        var lowerEmail = trimmedEmail.ToLowerInvariant();
+        var existingByEmail = await _userManager.FindByEmailAsync(trimmedEmail);
+        var existingByName = await _userManager.FindByNameAsync(trimmedEmail);
 
-        if (existingIdentityUser == null)
+        if (existingByEmail != null || existingByName != null)
         {
-            appUser = new ApplicationUser
-            {
-                UserName = normalizedEmail,
-                Email = normalizedEmail,
-                FullName = request.FullName.Trim(),
-                PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
-                CurrentTenantId = tenantId,
-                CurrentSchoolId = request.SchoolId,
-                CurrentBranchId = request.BranchId,
-                EmailConfirmed = true,
-                IsActive = true
-            };
-
-            var pwd = !string.IsNullOrWhiteSpace(request.Password) ? request.Password : "Password123!";
-            var createResult = await _userManager.CreateAsync(appUser, pwd);
-            if (!createResult.Succeeded)
-            {
-                var errors = string.Join(", ", createResult.Errors.Select(e => e.Description));
-                throw new InvalidOperationException($"Failed to create user account: {errors}");
-            }
-
-            await _userManager.AddToRoleAsync(appUser, systemRole.ToString());
+            throw new InvalidOperationException("An account with this email address already exists.");
         }
-        else
+
+        // BranchManager: must create within their assigned branch
+        var actorRolesForBranch = GetActorRoles();
+        var isOrgWideAdmin = actorRolesForBranch.Any(r =>
+            string.Equals(r, nameof(SystemRole.PlatformAdmin), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r, nameof(SystemRole.Owner), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r, nameof(SystemRole.Principal), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r, nameof(SystemRole.AcademicHead), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r, nameof(SystemRole.SchoolAdmin), StringComparison.OrdinalIgnoreCase));
+        if (!isOrgWideAdmin && _tenantContext.ActiveBranchId.HasValue && request.BranchId != _tenantContext.ActiveBranchId.Value)
         {
-            var existingMembershipCheck = await _context.UserTenantMemberships.IgnoreQueryFilters()
-                .AnyAsync(m => m.UserId == existingIdentityUser.Id && m.TenantId == tenantId && !m.IsDeleted, cancellationToken);
-            if (existingMembershipCheck)
-            {
-                throw new InvalidOperationException("A staff account with this email address already exists in this organization.");
-            }
-
-            appUser = existingIdentityUser;
+            throw new UnauthorizedAccessException("Branch Managers can only create staff within their assigned branch.");
         }
+
+        var appUser = new ApplicationUser
+        {
+            UserName = lowerEmail,
+            Email = lowerEmail,
+            FullName = request.FullName.Trim(),
+            PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
+            CurrentTenantId = tenantId,
+            CurrentSchoolId = request.SchoolId,
+            CurrentBranchId = request.BranchId,
+            EmailConfirmed = true,
+            IsActive = true
+        };
+
+        var pwd = !string.IsNullOrWhiteSpace(request.Password) ? request.Password : "Password123!";
+        var createResult = await _userManager.CreateAsync(appUser, pwd);
+        if (!createResult.Succeeded)
+        {
+            var isDuplicate = createResult.Errors.Any(e =>
+                e.Code.Contains("Duplicate", StringComparison.OrdinalIgnoreCase));
+            if (isDuplicate)
+            {
+                throw new InvalidOperationException("An account with this email address already exists.");
+            }
+            var errors = string.Join(", ", createResult.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Failed to create user account: {errors}");
+        }
+
+        await _userManager.AddToRoleAsync(appUser, systemRole.ToString());
 
         // Domain User
         var domainUser = await _context.DomainUsers.IgnoreQueryFilters()
@@ -355,7 +379,7 @@ public class StaffManagementService : IStaffManagementService
             domainUser = new User
             {
                 Id = appUser.Id,
-                Email = appUser.Email ?? normalizedEmail,
+                Email = appUser.Email ?? lowerEmail,
                 FullName = request.FullName.Trim(),
                 PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
                 IsActive = true
@@ -440,6 +464,8 @@ public class StaffManagementService : IStaffManagementService
         var identityUser = await _userManager.FindByIdAsync(userId.ToString());
         if (identityUser == null)
             throw new KeyNotFoundException($"Identity account for staff member {userId} not found.");
+
+        EnsureGlobalIdentityOwnership(identityUser, tenantId);
 
         var actorUserId = ResolveActorUserId();
         var actorRoles = GetActorRoles();
@@ -634,6 +660,8 @@ public class StaffManagementService : IStaffManagementService
         if (identityUser == null)
             throw new KeyNotFoundException($"Identity account for staff member {userId} not found.");
 
+        EnsureGlobalIdentityOwnership(identityUser, tenantId);
+
         var currentlyActive = domainUser.IsActive && membership.IsActive && identityUser.IsActive;
         var (otherAdmins, otherPrincipalsOrOwners) = await CountOtherActiveAdminsAsync(tenantId, userId, cancellationToken);
 
@@ -702,6 +730,8 @@ public class StaffManagementService : IStaffManagementService
         if (identityUser == null)
             throw new KeyNotFoundException($"Identity account for staff member {userId} not found.");
 
+        EnsureGlobalIdentityOwnership(identityUser, tenantId);
+
         var isActive = domainUser.IsActive && membership.IsActive && identityUser.IsActive;
         StaffManagementRules.ValidatePasswordResetEligibility(
             GetActorRoles(),
@@ -757,6 +787,8 @@ public class StaffManagementService : IStaffManagementService
         var identityUser = await _userManager.FindByIdAsync(userId.ToString());
         if (identityUser == null)
             throw new KeyNotFoundException($"Identity account for staff member {userId} not found.");
+
+        EnsureGlobalIdentityOwnership(identityUser, tenantId);
 
         var isActive = domainUser.IsActive && membership.IsActive && identityUser.IsActive;
         StaffManagementRules.ValidatePasswordResetEligibility(
@@ -819,6 +851,11 @@ public class StaffManagementService : IStaffManagementService
     {
         var tenantId = ResolveTenantId();
         EnsureCanManageStaff();
+
+        var targetIdentity = await _userManager.FindByIdAsync(request.UserId.ToString());
+        if (targetIdentity == null)
+            throw new KeyNotFoundException($"Staff member with ID {request.UserId} not found.");
+        EnsureGlobalIdentityOwnership(targetIdentity, tenantId);
 
         var branch = await _context.Branches.IgnoreQueryFilters()
             .FirstOrDefaultAsync(b => b.Id == request.BranchId && b.TenantId == tenantId && !b.IsDeleted, cancellationToken);

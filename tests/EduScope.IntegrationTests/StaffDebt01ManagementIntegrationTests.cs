@@ -338,4 +338,160 @@ public class StaffDebt01ManagementIntegrationTests : IClassFixture<EduScopeApiTe
         var lastPrincipalDeact = await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{soloPrincipal.Id}/deactivate", soloAdminLogin.Token, new StaffStatusChangeRequest());
         Assert.Equal(HttpStatusCode.BadRequest, lastPrincipalDeact.StatusCode);
     }
+
+    [Fact]
+    public async Task Blocker01_CrossTenantAccountAttachment_CaseInsensitive_ForgedMembership_And_ConcurrentCreation_AreBlocked()
+    {
+        var gfPrincipal = await LoginAsync("nadia@greenfield.edu.pk");
+        var beaconOwner = await LoginAsync("owner@beacon.edu.pk");
+        var (gfBranchId, _, gfTenantId) = await GetGreenfieldBranchAsync();
+
+        Guid beaconBranchId;
+        Guid beaconTenantId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var beaconBranch = await db.Branches.IgnoreQueryFilters()
+                .Where(b => !b.IsDeleted && b.TenantId != gfTenantId)
+                .FirstAsync();
+            beaconBranchId = beaconBranch.Id;
+            beaconTenantId = beaconBranch.TenantId;
+        }
+
+        // Create a fresh Greenfield Teacher and sign them in
+        var targetEmail = $"gf.protected.{Guid.NewGuid():N}@greenfield.edu.pk";
+        var createRes = await SendJsonAsync(HttpMethod.Post, "/api/v1/staff", gfPrincipal.Token, new CreateStaffRequest
+        {
+            FullName = "Greenfield Protected Teacher",
+            Email = targetEmail,
+            PhoneNumber = "0300-1110000",
+            Role = "Teacher",
+            BranchId = gfBranchId,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var targetUserId = (await createRes.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>())!.Data!.UserId;
+
+        var gfSession = await LoginAsync(targetEmail, "Password123!");
+        string origStamp;
+        string origHash;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = await userManager.FindByIdAsync(targetUserId.ToString());
+            origStamp = u!.SecurityStamp!;
+            origHash = u.PasswordHash!;
+        }
+
+        // Test A: Beacon Owner attempts to attach Greenfield Teacher's email -> MUST FAIL
+        var attachAttempt = await SendJsonAsync(HttpMethod.Post, "/api/v1/staff", beaconOwner.Token, new CreateStaffRequest
+        {
+            FullName = "Hijacked Staff",
+            Email = targetEmail,
+            Role = "Teacher",
+            BranchId = beaconBranchId,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, attachAttempt.StatusCode);
+
+        // Test B: Case-insensitive collision attempt -> MUST FAIL
+        var caseAttempt = await SendJsonAsync(HttpMethod.Post, "/api/v1/staff", beaconOwner.Token, new CreateStaffRequest
+        {
+            FullName = "Hijacked Case",
+            Email = targetEmail.ToUpperInvariant(),
+            Role = "Teacher",
+            BranchId = beaconBranchId,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, caseAttempt.StatusCode);
+
+        // Assert no Beacon membership created & Greenfield account/session untouched
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var hasBeaconMembership = await db.UserTenantMemberships.IgnoreQueryFilters()
+                .AnyAsync(m => m.UserId == targetUserId && m.TenantId == beaconTenantId);
+            Assert.False(hasBeaconMembership);
+
+            var u = await userManager.FindByIdAsync(targetUserId.ToString());
+            Assert.True(u!.IsActive);
+            Assert.Equal(origStamp, u.SecurityStamp);
+            Assert.Equal(origHash, u.PasswordHash);
+        }
+
+        var gfMeCheck = await SendJsonAsync(HttpMethod.Get, "/api/v1/auth/me", gfSession.Token);
+        Assert.Equal(HttpStatusCode.OK, gfMeCheck.StatusCode);
+
+        // Test C: Simulate inconsistent/forged cross-tenant UserTenantMembership -> global mutations MUST FAIL
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            db.UserTenantMemberships.Add(new EduScope.Domain.Entities.Identity.UserTenantMembership
+            {
+                UserId = targetUserId,
+                TenantId = beaconTenantId,
+                PrimaryRole = SystemRole.Teacher,
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendJsonAsync(HttpMethod.Put, $"/api/v1/staff/{targetUserId}", beaconOwner.Token,
+            new UpdateStaffRequest { FullName = "Tampered", Email = targetEmail, Role = "Coordinator", IsActive = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{targetUserId}/deactivate", beaconOwner.Token,
+            new StaffStatusChangeRequest { Reason = "Forged" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{targetUserId}/activate", beaconOwner.Token,
+            new StaffStatusChangeRequest { Reason = "Forged" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{targetUserId}/password-reset/request", beaconOwner.Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{targetUserId}/password-reset", beaconOwner.Token,
+            new AdminSetPasswordRequest { NewPassword = "Tampered@2026" })).StatusCode);
+
+        // Greenfield session still valid after all forged-membership attacks
+        Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(HttpMethod.Get, "/api/v1/auth/me", gfSession.Token)).StatusCode);
+
+        // Test D: Concurrent creation with same normalized email -> only 1 succeeds
+        var concurrentEmail = $"concurrent.{Guid.NewGuid():N}@greenfield.edu.pk";
+        var tasks = Enumerable.Range(0, 4).Select(i => SendJsonAsync(HttpMethod.Post, "/api/v1/staff", gfPrincipal.Token, new CreateStaffRequest
+        {
+            FullName = $"Concurrent {i}",
+            Email = i % 2 == 0 ? concurrentEmail : concurrentEmail.ToUpperInvariant(),
+            Role = "Teacher",
+            BranchId = gfBranchId,
+            Password = "Password123!"
+        })).ToArray();
+        var responses = await Task.WhenAll(tasks);
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(3, responses.Count(r => r.StatusCode == HttpStatusCode.BadRequest));
+    }
+
+    [Fact]
+    public async Task Gap02_PasswordResetEndpoints_EmitNoStoreAndNoReferrerHeaders_OnSuccessAndError()
+    {
+        var principal = await LoginAsync("nadia@greenfield.edu.pk");
+        var teacher = await LoginAsync("ayesha@greenfield.edu.pk");
+
+        var reqResp = await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{teacher.User.Id}/password-reset/request", principal.Token);
+        reqResp.EnsureSuccessStatusCode();
+        AssertSensitiveHeaders(reqResp);
+
+        var badAdminReset = await SendJsonAsync(HttpMethod.Post, $"/api/v1/staff/{teacher.User.Id}/password-reset", principal.Token,
+            new AdminSetPasswordRequest { NewPassword = "12" });
+        Assert.Equal(HttpStatusCode.BadRequest, badAdminReset.StatusCode);
+        AssertSensitiveHeaders(badAdminReset);
+
+        var badAnonReset = await _client.PostAsJsonAsync("/api/v1/auth/reset-password",
+            new CompletePasswordResetRequest(teacher.User.Id, "invalid-token", "Password123!"));
+        Assert.Equal(HttpStatusCode.BadRequest, badAnonReset.StatusCode);
+        AssertSensitiveHeaders(badAnonReset);
+    }
+
+    private static void AssertSensitiveHeaders(HttpResponseMessage resp)
+    {
+        Assert.True(resp.Headers.CacheControl != null && resp.Headers.CacheControl.NoStore && resp.Headers.CacheControl.Private,
+            "Cache-Control must include private, no-store");
+        Assert.Contains("no-cache", resp.Headers.Pragma.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.True(resp.Headers.TryGetValues("Referrer-Policy", out var refVals) && refVals.Contains("no-referrer"),
+            "Referrer-Policy must be no-referrer");
+    }
 }
