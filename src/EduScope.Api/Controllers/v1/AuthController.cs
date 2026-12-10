@@ -1,6 +1,7 @@
 using EduScope.Application.Common.Interfaces;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
+using EduScope.Domain.Entities.Audit;
 using EduScope.Infrastructure.Identity;
 using EduScope.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
@@ -89,7 +90,8 @@ public class AuthController : ControllerBase
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Email, user.Email ?? string.Empty),
             new(ClaimTypes.Name, user.FullName),
-            new("is_platform_admin", user.IsPlatformAdmin.ToString())
+            new("is_platform_admin", user.IsPlatformAdmin.ToString()),
+            new("security_stamp", user.SecurityStamp ?? string.Empty)
         };
 
         if (roles.Count > 0)
@@ -175,5 +177,62 @@ public class AuthController : ControllerBase
         );
 
         return Ok(ApiResponse<UserProfileDto>.Ok(profile));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> CompletePasswordReset([FromBody] CompletePasswordResetRequest request)
+    {
+        if (request.UserId == Guid.Empty || string.IsNullOrWhiteSpace(request.Token) || string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            return BadRequest(ApiResponse<object>.Fail("Reset link and new password are required."));
+        }
+
+        var user = await _userManager.FindByIdAsync(request.UserId.ToString());
+        if (user == null || !user.IsActive)
+        {
+            return BadRequest(ApiResponse<object>.Fail("Invalid or expired password reset link."));
+        }
+
+        var result = await _userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            var errText = string.Join(" ", result.Errors.Select(e => e.Description));
+            _context.AuditLogs.Add(new AuditLog
+            {
+                TenantId = user.CurrentTenantId,
+                SchoolId = user.CurrentSchoolId,
+                BranchId = user.CurrentBranchId,
+                UserId = user.Id,
+                UserEmail = user.Email,
+                Action = "Staff.PasswordResetFailed",
+                EntityType = "StaffAccount",
+                EntityId = user.Id.ToString(),
+                NewValuesJson = "{\"Method\":\"SelfServiceResetLink\"}",
+                TimestampUtc = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+
+            return BadRequest(ApiResponse<object>.Fail(errText));
+        }
+
+        await _userManager.UpdateSecurityStampAsync(user);
+
+        _context.AuditLogs.Add(new AuditLog
+        {
+            TenantId = user.CurrentTenantId,
+            SchoolId = user.CurrentSchoolId,
+            BranchId = user.CurrentBranchId,
+            UserId = user.Id,
+            UserEmail = user.Email,
+            Action = "Staff.PasswordResetCompleted",
+            EntityType = "StaffAccount",
+            EntityId = user.Id.ToString(),
+            NewValuesJson = "{\"Method\":\"SelfServiceResetLink\",\"SessionsRevoked\":true}",
+            TimestampUtc = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { completed = true }, "Your password has been reset successfully. Please sign in with your new password."));
     }
 }

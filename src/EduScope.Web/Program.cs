@@ -2,7 +2,10 @@ using EduScope.Application;
 using EduScope.Infrastructure;
 using EduScope.Infrastructure.Persistence;
 using EduScope.Web.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,6 +49,47 @@ builder.Services.AddAuthentication(options =>
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = true;
+    options.Events = new CookieAuthenticationEvents
+    {
+        OnValidatePrincipal = async context =>
+        {
+            var userIdStr = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(userIdStr, out var userId))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<EduScopeDbContext>();
+            var userState = await db.Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.IsActive, u.SecurityStamp, u.IsPlatformAdmin, u.CurrentTenantId })
+                .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+            var cookieStamp = context.Principal?.FindFirstValue("security_stamp");
+            var env = context.HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>();
+            if (userState == null)
+            {
+                if (!string.IsNullOrEmpty(cookieStamp) || !env.IsEnvironment("Testing"))
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    context.HttpContext.Response.Cookies.Delete("eduscope_jwt");
+                }
+                return;
+            }
+
+            var stampMismatch = !string.IsNullOrEmpty(cookieStamp) && !string.Equals(cookieStamp, userState.SecurityStamp ?? string.Empty, StringComparison.Ordinal);
+
+            if (!userState.IsActive || stampMismatch)
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                context.HttpContext.Response.Cookies.Delete("eduscope_jwt");
+            }
+        }
+    };
 });
 
 // Configure ASP.NET Core Identity Application Cookie to also redirect to /auth/login and /auth/access-denied

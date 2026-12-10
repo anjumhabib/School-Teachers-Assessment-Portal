@@ -1,8 +1,10 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using EduScope.Contracts.Auth;
 using EduScope.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EduScope.Web.Controllers;
@@ -145,6 +147,64 @@ public class AuthController : Controller
         return View();
     }
 
+    [AllowAnonymous]
+    [HttpGet("auth/reset-password")]
+    public IActionResult ResetPassword([FromQuery] Guid userId, [FromQuery] string? token)
+    {
+        ViewBag.Title = "Reset Password — EduScope";
+        ViewBag.UserId = userId;
+        ViewBag.Token = token ?? string.Empty;
+        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token))
+        {
+            ViewBag.ErrorMessage = "This password reset link is incomplete or invalid. Please ask your school administrator for a new reset link.";
+        }
+        return View();
+    }
+
+    [AllowAnonymous]
+    [HttpPost("auth/reset-password")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(
+        [FromForm] Guid userId,
+        [FromForm] string token,
+        [FromForm] string newPassword,
+        [FromForm] string confirmPassword,
+        CancellationToken cancellationToken)
+    {
+        ViewBag.Title = "Reset Password — EduScope";
+        ViewBag.UserId = userId;
+        ViewBag.Token = token;
+
+        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(token))
+        {
+            ViewBag.ErrorMessage = "This password reset link is invalid or expired.";
+            return View();
+        }
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 6)
+        {
+            ViewBag.ErrorMessage = "Password must be at least 6 characters long.";
+            return View();
+        }
+
+        if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+        {
+            ViewBag.ErrorMessage = "New password and confirmation do not match.";
+            return View();
+        }
+
+        var res = await _apiClient.CompletePasswordResetAsync(new CompletePasswordResetRequest(userId, token, newPassword), cancellationToken);
+        if (res?.Success == true)
+        {
+            ViewBag.SuccessMessage = res.Message ?? "Your password has been reset successfully. You may now sign in.";
+            ViewBag.Token = string.Empty;
+            return View();
+        }
+
+        ViewBag.ErrorMessage = res?.Message ?? "Unable to reset password. The reset link may have expired or already been used.";
+        return View();
+    }
+
     private async Task<ClaimsPrincipal> SignInUserAsync(LoginResponse data)
     {
         var claims = new List<Claim>
@@ -156,6 +216,20 @@ public class AuthController : Controller
             new("access_token", data.Token),
             new("is_platform_admin", data.User.IsPlatformAdmin.ToString())
         };
+
+        try
+        {
+            var jwt = new JwtSecurityTokenHandler().ReadJwtToken(data.Token);
+            var stamp = jwt.Claims.FirstOrDefault(c => c.Type == "security_stamp")?.Value;
+            if (!string.IsNullOrEmpty(stamp))
+            {
+                claims.Add(new Claim("security_stamp", stamp));
+            }
+        }
+        catch
+        {
+            // Ignore malformed token parse; API validation will enforce
+        }
 
         // Also add role claim if is_platform_admin is true
         if (data.User.IsPlatformAdmin && !claims.Any(c => c.Type == ClaimTypes.Role && c.Value == "PlatformAdmin"))

@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [STAFF-DEBT-01] - 2026-12-10 (InReview — Awaiting Product Owner Acceptance)
+### Added & Enhanced
+- **Staff Management Rules & Validation (`StaffManagementRules.cs`, `StaffContracts.cs`)**:
+  - Added pure validation, role-escalation prevention (`PlatformAdmin`, `Owner`, `BranchManager`, self-role-change), self-deactivation/last-administrator/last-Principal-or-Owner guards, password reset eligibility checks, and `AuditLog` secret redaction.
+- **Staff Lifecycle Service & API (`StaffManagementService.cs`, `Api/Controllers/v1/StaffController.cs`, `Api/Controllers/v1/AuthController.cs`)**:
+  - Enhanced `PUT /api/v1/staff/{userId}` with email editing & normalized uniqueness checks, role-change synchronization (`UserTenantMemberships.PrimaryRole` + `AspNetUserRoles` without altering `UserScopeGrants`), and `SecurityStamp` revocation.
+  - Added `POST /api/v1/staff/{userId}/activate`, `POST /api/v1/staff/{userId}/deactivate`, `POST /api/v1/staff/{userId}/password-reset/request` (single-use Identity reset token/link), `POST /api/v1/staff/{userId}/password-reset` (admin-assisted Identity reset), and `[AllowAnonymous] POST /api/v1/auth/reset-password`.
+  - Added `AuditLog` entries (`Staff.Created`, `Staff.ProfileUpdated`, `Staff.RoleChanged`, `Staff.Deactivated`, `Staff.Reactivated`, `Staff.PasswordResetRequested`, `Staff.PasswordResetCompleted`, `Staff.PasswordResetFailed`, `Staff.ScopeGranted`, `Staff.ScopeRevoked`) with zero secret storage.
+- **Immediate Session Revocation (`Api/Program.cs`, `Web/Program.cs`, `AuthController.cs`)**:
+  - Emitted `security_stamp` claim on login and enforced `IsActive` + `SecurityStamp` validation in `JwtBearerEvents.OnTokenValidated` and `CookieAuthenticationEvents.OnValidatePrincipal` so role changes, deactivations, and password resets revoke active sessions on the next request.
+- **MVC Directory & Password Reset UI (`Web/Controllers/StaffController.cs`, `Web/Controllers/AuthController.cs`, `Views/Staff/Index.cshtml`, `Views/Auth/ResetPassword.cshtml`)**:
+  - Added accessible, responsive (`320px–1280px`) **Edit Staff**, **Deactivate / Reactivate Account** (with outstanding workload warning), and **Reset Password** modals on `/staff`, plus `/auth/reset-password` completion view.
+- **Tests & Documentation**:
+  - Added `StaffDebt01ManagementUnitTests.cs` (6 unit tests), `StaffDebt01ManagementIntegrationTests.cs` (2 SQL Server suites), and `StaffDebt01WebIntegrationTests.cs` (1 MVC suite).
+  - Updated `TASKS.md`, `PROGRESS.md`, `CHANGELOG.md`, `docs/API_CONTRACTS.md`, and authored `docs/EDUSCOPE_STAFF_DEBT_01_MANAGEMENT_COMPLETION_REPORT.md`.
+
 ## [Backlog Update] - 2026-12-10
 ### Added
 - Recorded **`TEACHER-FORMS-ENH-01` — Dedicated Teacher Self-Reporting Forms & Review Workflow** (`Medium`, `Deferred — Future Development`) in `TASKS.md` and `PROGRESS.md` per Product Owner decision to focus on core module completion/stabilization first. Existing `TSK-403` (`/teacher-forms`) remains `Done` and untouched.

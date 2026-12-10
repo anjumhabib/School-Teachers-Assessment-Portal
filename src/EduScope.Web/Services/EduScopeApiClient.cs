@@ -740,6 +740,76 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<ApiResponse<StaffDto>?> ActivateStaffAsync(Guid userId, StaffStatusChangeRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/staff/{userId}/activate", request ?? new StaffStatusChangeRequest(), cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reactivate staff member");
+            return ApiResponse<StaffDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<StaffDto>?> DeactivateStaffAsync(Guid userId, StaffStatusChangeRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/staff/{userId}/deactivate", request ?? new StaffStatusChangeRequest(), cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to deactivate staff member");
+            return ApiResponse<StaffDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<AdminPasswordResetLinkResponse>?> RequestPasswordResetAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/staff/{userId}/password-reset/request", null, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AdminPasswordResetLinkResponse>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to request password reset link");
+            return ApiResponse<AdminPasswordResetLinkResponse>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<object>?> AdminResetPasswordAsync(Guid userId, AdminSetPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/staff/{userId}/password-reset", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<object>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reset staff password");
+            return ApiResponse<object>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<object>?> CompletePasswordResetAsync(CompletePasswordResetRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/auth/reset-password", request, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<ApiResponse<object>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to complete password reset");
+            return ApiResponse<object>.Fail(ex.Message);
+        }
+    }
+
     public async Task<IReadOnlyList<UserScopeGrantDto>> GetScopeGrantsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         try

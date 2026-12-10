@@ -44,6 +44,10 @@ public class StaffController : ControllerBase
             var staff = await _staffService.CreateStaffAsync(request, cancellationToken);
             return CreatedAtAction(nameof(GetStaffById), new { userId = staff.UserId }, ApiResponse<StaffDto>.Ok(staff, "Staff account created successfully."));
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
         catch (Exception ex)
         {
             return BadRequest(ApiResponse<object>.Fail(ex.Message));
@@ -58,6 +62,102 @@ public class StaffController : ControllerBase
         {
             var staff = await _staffService.UpdateStaffAsync(userId, request, cancellationToken);
             return Ok(ApiResponse<StaffDto>.Ok(staff, "Staff member updated successfully."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("{userId}/activate")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    public async Task<IActionResult> ActivateStaff(Guid userId, [FromBody] StaffStatusChangeRequest? request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var staff = await _staffService.ActivateStaffAsync(userId, request, cancellationToken);
+            return Ok(ApiResponse<StaffDto>.Ok(staff, "Staff account reactivated successfully."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("{userId}/deactivate")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    public async Task<IActionResult> DeactivateStaff(Guid userId, [FromBody] StaffStatusChangeRequest? request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var staff = await _staffService.DeactivateStaffAsync(userId, request, cancellationToken);
+            return Ok(ApiResponse<StaffDto>.Ok(staff, "Staff account deactivated successfully."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("{userId}/password-reset/request")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    public async Task<IActionResult> RequestPasswordReset(Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _staffService.RequestPasswordResetAsync(userId, cancellationToken);
+            return Ok(ApiResponse<AdminPasswordResetLinkResponse>.Ok(result, "Single-use password reset link generated."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPost("{userId}/password-reset")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
+    public async Task<IActionResult> AdminResetPassword(Guid userId, [FromBody] AdminSetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _staffService.AdminResetPasswordAsync(userId, request, cancellationToken);
+            return Ok(ApiResponse<object>.Ok(new { reset = true }, "Password updated and existing sessions revoked."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
         }
         catch (KeyNotFoundException ex)
         {
@@ -86,6 +186,10 @@ public class StaffController : ControllerBase
             var grant = await _staffService.CreateScopeGrantAsync(request, cancellationToken);
             return Ok(ApiResponse<UserScopeGrantDto>.Ok(grant, "Scope grant created successfully."));
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
         catch (KeyNotFoundException ex)
         {
             return NotFound(ApiResponse<object>.Fail(ex.Message));
@@ -100,10 +204,17 @@ public class StaffController : ControllerBase
     [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SchoolAdmin")]
     public async Task<IActionResult> RevokeScopeGrant(Guid grantId, CancellationToken cancellationToken)
     {
-        var success = await _staffService.RevokeScopeGrantAsync(grantId, cancellationToken);
-        if (!success)
-            return NotFound(ApiResponse<object>.Fail($"Scope grant '{grantId}' not found."));
+        try
+        {
+            var success = await _staffService.RevokeScopeGrantAsync(grantId, cancellationToken);
+            if (!success)
+                return NotFound(ApiResponse<object>.Fail($"Scope grant '{grantId}' not found."));
 
-        return Ok(ApiResponse<bool>.Ok(true, "Scope grant revoked successfully."));
+            return Ok(ApiResponse<bool>.Ok(true, "Scope grant revoked successfully."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
     }
 }
