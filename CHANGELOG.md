@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [STAFF-DEBT-01] - 2026-12-10 (InReview — Awaiting Product Owner Acceptance)
+## [STAFF-DEBT-01] - 2026-12-11 (Done — Formally Accepted by Product Owner)
 ### Added & Enhanced
 - **Staff Management Rules & Validation (`StaffManagementRules.cs`, `StaffContracts.cs`)**:
   - Added pure validation, role-escalation prevention (`PlatformAdmin`, `Owner`, `BranchManager`, self-role-change), self-deactivation/last-administrator/last-Principal-or-Owner guards, password reset eligibility checks, and `AuditLog` secret redaction.
@@ -16,10 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **MVC Directory & Password Reset UI (`Web/Controllers/StaffController.cs`, `Web/Controllers/AuthController.cs`, `Views/Staff/Index.cshtml`, `Views/Auth/ResetPassword.cshtml`)**:
   - Added accessible, responsive (`320px–1280px`) **Edit Staff**, **Deactivate / Reactivate Account** (with outstanding workload warning), and **Reset Password** modals on `/staff`, plus `/auth/reset-password` completion view.
 - **Tests & Documentation**:
-  - Added `StaffDebt01ManagementUnitTests.cs` (6 unit tests), `StaffDebt01ManagementIntegrationTests.cs` (4 SQL Server suites including `Blocker01_*` and `Gap02_*`), and `StaffDebt01WebIntegrationTests.cs` (1 MVC suite).
+  - Added `StaffDebt01ManagementUnitTests.cs` (6 unit tests), `StaffDebt01ManagementIntegrationTests.cs` (5 SQL Server suites including `Blocker01_*`, `Gap02_*`, and `PlatformAdmin_SupportContext_*`), and `StaffDebt01WebIntegrationTests.cs` (1 MVC suite).
   - Updated `TASKS.md`, `PROGRESS.md`, `CHANGELOG.md`, `docs/API_CONTRACTS.md`, and authored `docs/EDUSCOPE_STAFF_DEBT_01_MANAGEMENT_COMPLETION_REPORT.md`, `docs/EDUSCOPE_STAFF_DEBT_01_FINAL_ACCEPTANCE_AUDIT.md`, and `docs/EDUSCOPE_STAFF_DEBT_01_SECURITY_REMEDIATION_REPORT.md`.
 - **Security Remediation (`BLOCKER-01` & `GAP-02`)**:
-  - Enforced single-tenant Identity invariant in `StaffManagementService.CreateStaffAsync` (rejecting existing foreign-tenant emails/usernames) and added `EnsureGlobalIdentityOwnership` across all global Identity mutation methods (`UpdateStaffAsync`, `SetStaffActiveStateAsync`, `RequestPasswordResetAsync`, `AdminResetPasswordAsync`, `CreateScopeGrantAsync`).
+  - Enforced single-tenant Identity invariant in `StaffManagementService.CreateStaffAsync` (rejecting existing foreign-tenant emails/usernames) and added `EnsureGlobalIdentityOwnership` + DB-verified `IsVerifiedPlatformAdmin` support-context resolution across all global Identity mutation methods (`UpdateStaffAsync`, `SetStaffActiveStateAsync`, `RequestPasswordResetAsync`, `AdminResetPasswordAsync`, `CreateScopeGrantAsync`) so accounts outside the active support tenant can never be mutated.
   - Applied `Cache-Control: private, no-store, no-cache, must-revalidate`, `Pragma: no-cache`, and `Referrer-Policy: no-referrer` to all password-reset API & MVC endpoints (`StaffController`, `AuthController`, `ResetPassword.cshtml`).
 
 ## [Backlog Update] - 2026-12-10

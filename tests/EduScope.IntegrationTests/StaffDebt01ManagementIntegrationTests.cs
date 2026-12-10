@@ -494,4 +494,119 @@ public class StaffDebt01ManagementIntegrationTests : IClassFixture<EduScopeApiTe
         Assert.True(resp.Headers.TryGetValues("Referrer-Policy", out var refVals) && refVals.Contains("no-referrer"),
             "Referrer-Policy must be no-referrer");
     }
+
+    [Fact]
+    public async Task PlatformAdmin_SupportContext_RequiresSupportScope_AllowsInScope_BlocksOutOfScopeAndForgedHeaders()
+    {
+        var platformAdmin = await LoginAsync("admin@eduscope.app", "Admin@123!");
+        var gfPrincipal = await LoginAsync("nadia@greenfield.edu.pk");
+        var beaconOwner = await LoginAsync("owner@beacon.edu.pk");
+        var (gfBranchId, _, gfTenantId) = await GetGreenfieldBranchAsync();
+
+        Guid beaconBranchId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            beaconBranchId = await db.Branches.IgnoreQueryFilters()
+                .Where(b => !b.IsDeleted && b.TenantId != gfTenantId)
+                .Select(b => b.Id)
+                .FirstAsync();
+        }
+
+        // Create disposable Greenfield and Beacon staff targets
+        var gfEmail = $"pa.gf.{Guid.NewGuid():N}@greenfield.edu.pk";
+        var gfCreate = await SendJsonAsync(HttpMethod.Post, "/api/v1/staff", gfPrincipal.Token, new CreateStaffRequest
+        {
+            FullName = "PA Support Greenfield Staff",
+            Email = gfEmail,
+            Role = "Teacher",
+            BranchId = gfBranchId,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.Created, gfCreate.StatusCode);
+        var gfStaffId = (await gfCreate.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>())!.Data!.UserId;
+
+        var beaconEmail = $"pa.bc.{Guid.NewGuid():N}@beacon.edu.pk";
+        var bcCreate = await SendJsonAsync(HttpMethod.Post, "/api/v1/staff", beaconOwner.Token, new CreateStaffRequest
+        {
+            FullName = "PA Support Beacon Staff",
+            Email = beaconEmail,
+            Role = "Teacher",
+            BranchId = beaconBranchId,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.Created, bcCreate.StatusCode);
+        var bcStaffId = (await bcCreate.Content.ReadFromJsonAsync<ApiResponse<StaffDto>>())!.Data!.UserId;
+
+        // 1. PlatformAdmin WITHOUT support context -> 403 Forbidden
+        var noSupportResp = await SendJsonAsync(HttpMethod.Put, $"/api/v1/staff/{gfStaffId}", platformAdmin.Token, new UpdateStaffRequest
+        {
+            FullName = "No Support Context",
+            Email = gfEmail,
+            Role = "Teacher",
+            IsActive = true
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, noSupportResp.StatusCode);
+
+        // 2. PlatformAdmin WITH valid Greenfield X-Branch-Context -> 200 OK for Greenfield target
+        using (var inScopeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/staff/{gfStaffId}"))
+        {
+            inScopeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", platformAdmin.Token);
+            inScopeReq.Headers.Add("X-Branch-Context", gfBranchId.ToString());
+            inScopeReq.Content = JsonContent.Create(new UpdateStaffRequest
+            {
+                FullName = "PA In-Scope Updated",
+                Email = gfEmail,
+                Role = "Teacher",
+                IsActive = true
+            });
+            var inScopeResp = await _client.SendAsync(inScopeReq);
+            Assert.Equal(HttpStatusCode.OK, inScopeResp.StatusCode);
+        }
+
+        // 3. PlatformAdmin in Greenfield support context CANNOT modify Beacon account (even if corrupted Greenfield membership exists!)
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            db.UserTenantMemberships.Add(new EduScope.Domain.Entities.Identity.UserTenantMembership
+            {
+                UserId = bcStaffId,
+                TenantId = gfTenantId,
+                PrimaryRole = SystemRole.Teacher,
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using (var outOfScopeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/staff/{bcStaffId}"))
+        {
+            outOfScopeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", platformAdmin.Token);
+            outOfScopeReq.Headers.Add("X-Branch-Context", gfBranchId.ToString());
+            outOfScopeReq.Content = JsonContent.Create(new UpdateStaffRequest
+            {
+                FullName = "Out Of Support Scope",
+                Email = beaconEmail,
+                Role = "Coordinator",
+                IsActive = true
+            });
+            var outOfScopeResp = await _client.SendAsync(outOfScopeReq);
+            Assert.Equal(HttpStatusCode.NotFound, outOfScopeResp.StatusCode);
+        }
+
+        // 4. Ordinary Principal sending forged Beacon X-Branch-Context header -> denied (404 NotFound)
+        using (var forgedHeaderReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/staff/{bcStaffId}"))
+        {
+            forgedHeaderReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", gfPrincipal.Token);
+            forgedHeaderReq.Headers.Add("X-Branch-Context", beaconBranchId.ToString());
+            forgedHeaderReq.Content = JsonContent.Create(new UpdateStaffRequest
+            {
+                FullName = "Forged Branch Header",
+                Email = beaconEmail,
+                Role = "Coordinator",
+                IsActive = true
+            });
+            var forgedResp = await _client.SendAsync(forgedHeaderReq);
+            Assert.Equal(HttpStatusCode.NotFound, forgedResp.StatusCode);
+        }
+    }
 }

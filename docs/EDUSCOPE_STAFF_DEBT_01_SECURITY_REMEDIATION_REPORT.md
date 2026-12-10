@@ -1,6 +1,6 @@
 # EduScope — STAFF-DEBT-01 Security Remediation Report
 
-**Status**: `InReview — Awaiting Product Owner Acceptance`  
+**Status**: `Done — Formally Accepted by Product Owner (December 11, 2026)`  
 **Date**: December 10, 2026  
 **Branch**: `feature/staff-debt-01-management-completion`  
 
@@ -27,7 +27,7 @@
 
 ## 3. Security Regression & Verification Evidence
 - **Unit Tests**: **136/136 Passed**.
-- **SQL Server Integration Tests**: **303/303 Passed** (298 baseline + 3 original `STAFF-DEBT-01` + 2 new `Blocker01_*` and `Gap02_*` suites in `StaffDebt01ManagementIntegrationTests.cs` and `StaffDebt01WebIntegrationTests.cs`), covering:
+- **SQL Server Integration Tests**: **304/304 Passed** (298 baseline + 3 original `STAFF-DEBT-01` + 3 security regression suites: `Blocker01_*`, `Gap02_*`, and `PlatformAdmin_SupportContext_*` in `StaffDebt01ManagementIntegrationTests.cs` and `StaffDebt01WebIntegrationTests.cs`), covering:
   - Test A: Original cross-tenant attachment exploit rejected (`400`), zero Beacon membership created, Greenfield session (`200`) and credentials untouched.
   - Test B: Case-insensitive email collision rejected (`400`).
   - Test C: Forged/existing cross-tenant `UserTenantMembership` denied (`404`) across Edit, Deactivate, Reactivate, Request Reset, and Admin Reset; Greenfield session untouched.

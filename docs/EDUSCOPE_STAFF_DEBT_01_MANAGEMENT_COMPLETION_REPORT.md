@@ -1,6 +1,6 @@
 # EduScope — STAFF-DEBT-01: Staff Management Completion Report
 
-**Status**: `InReview — Awaiting Product Owner Acceptance`  
+**Status**: `Done — Formally Accepted by Product Owner (December 11, 2026 — Security-Remediated Implementation)`  
 **Date**: December 10, 2026  
 **Feature Branch**: `feature/staff-debt-01-management-completion`  
 **Baseline `main` / `origin/main` SHA**: `d88522f9276a4574d8cd964d90a748cfb59c264b`  
@@ -91,8 +91,8 @@
 - Full Unit suite: **136/136 Passed** (130 baseline + 6 new).
 
 ## 14. Integration Test Results
-- `tests/EduScope.IntegrationTests/StaffDebt01ManagementIntegrationTests.cs` (4 end-to-end SQL Server suites including `BLOCKER-01` and `GAP-02` security regression) + `tests/EduScope.IntegrationTests/StaffDebt01WebIntegrationTests.cs` (1 MVC authorization/rendering/header suite).
-- Full SQL Server Integration suite on disposable `EduScope_IT_*` databases: **303/303 Passed** (298 baseline + 5 new).
+- `tests/EduScope.IntegrationTests/StaffDebt01ManagementIntegrationTests.cs` (5 end-to-end SQL Server suites including `BLOCKER-01`, `GAP-02`, and `PlatformAdmin` support-context regression) + `tests/EduScope.IntegrationTests/StaffDebt01WebIntegrationTests.cs` (1 MVC authorization/rendering/header suite).
+- Full SQL Server Integration suite on disposable `EduScope_IT_*` databases: **304/304 Passed** (298 baseline + 6 new).
 
 ## 15. Browser E2E Results
 - Live headless Chrome CDP E2E acceptance suite against disposable `EduScope_IT_STAFF_DEBT01_E2E`: **19/19 assertions Passed** (Principal login, staff creation, Teacher login & `/staff` 403 denial, Edit Staff validation + persistence, immediate session revocation on role change, deactivation session revocation + login block, reactivation, single-use `/auth/reset-password` completion + sign-in, and `320px–1280px` zero-overflow checks).
@@ -101,7 +101,8 @@
 - Verified `EduScopeDb`, `EduScopeDb_New`, and `EduScope_IT_20261130_074913_77806c05` remain `ONLINE` and strictly untouched. Disposable `EduScope_IT_STAFF_DEBT01_E2E` was dropped after verification.
 
 ## 17. Unresolved Issues or Security Limitations
-- Out-of-band delivery of single-use password reset links remains manual until Phase 8 (`TSK-801` Notifications / SMTP) is implemented.
+- Out-of-band delivery of single-use password reset links remains manual until Phase 8 (`TSK-801` Notifications / SMTP) is implemented; email notifications are NOT implemented.
+- Anonymous password-reset abuse protection / rate limiting is tracked under Phase 9 (`TSK-901`).
 - All deferred backlog items (`UX-DEBT-01`, `PRINT-DEBT-01..04`, `HIST-CA-01`, `P73-UX-01..05`, `P73-PERF-01`, `TEACHER-FORMS-ENH-01`) and `TSK-801`–`TSK-903` remain untouched.
 
 ## 18. Final Commit & Remote Push

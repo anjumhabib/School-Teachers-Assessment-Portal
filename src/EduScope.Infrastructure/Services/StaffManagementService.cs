@@ -31,22 +31,56 @@ public class StaffManagementService : IStaffManagementService
         _entitlementService = entitlementService;
     }
 
+    private bool IsVerifiedPlatformAdmin()
+    {
+        if (!_tenantContext.IsPlatformAdmin || !_tenantContext.UserId.HasValue)
+            return false;
+
+        var uid = _tenantContext.UserId.Value;
+        return _context.Users.AsNoTracking()
+            .Any(u => u.Id == uid && u.IsPlatformAdmin && u.IsActive);
+    }
+
     private Guid ResolveTenantId()
     {
         if (_tenantContext.TenantId != Guid.Empty)
             return _tenantContext.TenantId;
 
-        throw new UnauthorizedAccessException("Active tenant context is required.");
+        if (IsVerifiedPlatformAdmin())
+        {
+            if (_tenantContext.ActiveBranchId.HasValue)
+            {
+                var branchTenantId = _context.Branches.IgnoreQueryFilters().AsNoTracking()
+                    .Where(b => b.Id == _tenantContext.ActiveBranchId.Value && !b.IsDeleted)
+                    .Select(b => b.TenantId)
+                    .FirstOrDefault();
+                if (branchTenantId != Guid.Empty)
+                    return branchTenantId;
+            }
+
+            if (_tenantContext.SchoolId.HasValue)
+            {
+                var schoolTenantId = _context.Schools.IgnoreQueryFilters().AsNoTracking()
+                    .Where(s => s.Id == _tenantContext.SchoolId.Value && !s.IsDeleted)
+                    .Select(s => s.TenantId)
+                    .FirstOrDefault();
+                if (schoolTenantId != Guid.Empty)
+                    return schoolTenantId;
+            }
+        }
+
+        throw new UnauthorizedAccessException("Active tenant support context is required.");
     }
 
     private List<string> GetActorRoles()
     {
+        var verifiedPlatformAdmin = IsVerifiedPlatformAdmin();
         var roles = Enum.GetValues<SystemRole>()
-            .Where(r => _tenantContext.HasRole(r))
+            .Where(r => r != SystemRole.PlatformAdmin && _tenantContext.HasRole(r))
             .Select(r => r.ToString())
             .ToList();
 
-        if (_tenantContext.IsPlatformAdmin && !roles.Contains(nameof(SystemRole.PlatformAdmin), StringComparer.OrdinalIgnoreCase))
+        if (verifiedPlatformAdmin)
         {
             roles.Add(nameof(SystemRole.PlatformAdmin));
         }
@@ -68,13 +102,8 @@ public class StaffManagementService : IStaffManagementService
         }
     }
 
-    private void EnsureGlobalIdentityOwnership(ApplicationUser identityUser, Guid tenantId)
+    private static void EnsureGlobalIdentityOwnership(ApplicationUser identityUser, Guid tenantId)
     {
-        if (_tenantContext.IsPlatformAdmin)
-        {
-            return;
-        }
-
         if (!identityUser.CurrentTenantId.HasValue || identityUser.CurrentTenantId.Value != tenantId)
         {
             throw new KeyNotFoundException($"Staff member with ID {identityUser.Id} not found in this organization.");
