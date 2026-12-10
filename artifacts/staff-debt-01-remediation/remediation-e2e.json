@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "passed": 5,
+  "results": [
+    {
+      "name": "Greenfield Teacher logged in",
+      "pass": true,
+      "detail": "/teacher-forms"
+    },
+    {
+      "name": "Beacon Owner sees safe duplicate-account validation message",
+      "pass": true,
+      "detail": "Error: An account with this email address already exists."
+    },
+    {
+      "name": "No horizontal overflow at 320px with error banner",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Greenfield Teacher remains logged in and functional",
+      "pass": true,
+      "detail": "/teacher-forms"
+    },
+    {
+      "name": "Web /auth/reset-password emits no-store and no-referrer",
+      "pass": true,
+      "detail": "cc=private, no-store, no-cache, must-revalidate, rp=no-referrer"
+    }
+  ]
+}

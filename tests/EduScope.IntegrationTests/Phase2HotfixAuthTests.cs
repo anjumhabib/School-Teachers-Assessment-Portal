@@ -781,6 +781,11 @@ public class Phase2HotfixAuthTests : IClassFixture<EduScopeWebTestFactory>
         public Task<StaffDto?> GetStaffByIdAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<StaffDto?>(null);
         public Task<ApiResponse<StaffDto>?> CreateStaffAsync(CreateStaffRequest request, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<StaffDto>?>(null);
         public Task<ApiResponse<StaffDto>?> UpdateStaffAsync(Guid userId, UpdateStaffRequest request, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<StaffDto>?>(null);
+        public Task<ApiResponse<StaffDto>?> ActivateStaffAsync(Guid userId, StaffStatusChangeRequest? request = null, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<StaffDto>?>(null);
+        public Task<ApiResponse<StaffDto>?> DeactivateStaffAsync(Guid userId, StaffStatusChangeRequest? request = null, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<StaffDto>?>(null);
+        public Task<ApiResponse<AdminPasswordResetLinkResponse>?> RequestPasswordResetAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<AdminPasswordResetLinkResponse>?>(null);
+        public Task<ApiResponse<object>?> AdminResetPasswordAsync(Guid userId, AdminSetPasswordRequest request, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<object>?>(null);
+        public Task<ApiResponse<object>?> CompletePasswordResetAsync(Contracts.Auth.CompletePasswordResetRequest request, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<object>?>(null);
         public Task<IReadOnlyList<UserScopeGrantDto>> GetScopeGrantsAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UserScopeGrantDto>>(new List<UserScopeGrantDto>());
         public Task<ApiResponse<UserScopeGrantDto>?> CreateScopeGrantAsync(Guid userId, CreateScopeGrantRequest request, CancellationToken cancellationToken = default) => Task.FromResult<ApiResponse<UserScopeGrantDto>?>(null);
         public Task<bool> RevokeScopeGrantAsync(Guid grantId, CancellationToken cancellationToken = default) => Task.FromResult(true);

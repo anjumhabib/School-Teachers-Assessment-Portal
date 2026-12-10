@@ -1,6 +1,18 @@
+@using System.Text.Encodings.Web
+@using System.Text.Json
 @model EduScope.Web.Models.StaffIndexViewModel
 @{
     ViewData["Title"] = "People & Role Access Directory — EduScope";
+    string FormatRoleLabel(string role) => role switch
+    {
+        "PlatformAdmin" => "Platform Admin",
+        "SeniorCoordinator" => "Senior Coordinator",
+        "AcademicHead" => "Academic Head",
+        "BranchManager" => "Branch Manager",
+        "SchoolAdmin" => "School Admin",
+        "ManagementViewer" => "Management Viewer",
+        _ => role
+    };
 }
 
 <div id="view-directory" class="module-view">
@@ -8,25 +20,26 @@
         <div>
             <div class="eyebrow">Staff &amp; Access Control</div>
             <h1>People &amp; Role Access Directory</h1>
-            <p class="lead">Staff directory, coordinator scope assignments, academic leadership and user permissions.</p>
+            <p class="lead">Manage staff profiles, account roles, branch/subject access, account status, and password resets.</p>
         </div>
         <div class="actions">
-            <button class="btn primary" onclick="document.getElementById('modal-add-staff').showModal()">+ Add Staff Member</button>
+            <button type="button" class="btn primary" id="btn-open-add-staff" onclick="openStaffModal('modal-add-staff', this)">+ Add Staff Member</button>
         </div>
     </div>
 
     @if (!string.IsNullOrEmpty(Model.SuccessMessage))
     {
-        <div class="callout" style="border-left:4px solid var(--green); margin-bottom:18px; background:#eef9f5; color:#0e5845;">
+        <div class="callout" id="staff-success-banner" style="border-left:4px solid var(--green); margin-bottom:18px; background:#eef9f5; color:#0e5845;">
             <strong>Success:</strong> @Model.SuccessMessage
         </div>
     }
     @if (!string.IsNullOrEmpty(Model.ErrorMessage))
     {
-        <div class="callout" style="border-left:4px solid var(--red); margin-bottom:18px; background:#fdf2f2; color:#842029;">
+        <div class="callout" id="staff-error-banner" style="border-left:4px solid var(--red); margin-bottom:18px; background:#fdf2f2; color:#842029;">
             <strong>Error:</strong> @Model.ErrorMessage
         </div>
     }
+    <div class="callout" id="staff-ajax-banner" style="display:none; margin-bottom:18px;" role="status" aria-live="polite"></div>
 
     <!-- Role Filters -->
     <div class="tabs" style="margin-bottom:18px;">
@@ -41,14 +54,14 @@
 
     <div class="card">
         <div class="table-wrap">
-            <table class="tbl">
+            <table class="tbl staff-directory-table">
                 <thead>
                     <tr>
-                        <th>Name &amp; Email</th>
-                        <th>Account Roles</th>
-                        <th>Assigned Campus / Branch</th>
-                        <th>Active Scope Grants</th>
-                        <th>Status</th>
+                        <th>Staff Member</th>
+                        <th>Account Role</th>
+                        <th>Branch / Campus</th>
+                        <th>Scope Access</th>
+                        <th>Account Status</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -66,23 +79,41 @@
                         var roleBadge = s.Role switch
                         {
                             "Principal" => "tag purple",
+                            "Owner" => "tag purple",
                             "SeniorCoordinator" => "tag blue",
                             "Coordinator" => "tag blue",
                             "Teacher" => "tag green",
                             "HOD" => "tag amber",
                             _ => "tag"
                         };
+                        var isSelf = s.UserId == Model.CurrentUserId;
+                        var staffPayload = JsonSerializer.Serialize(new
+                        {
+                            userId = s.UserId,
+                            fullName = s.FullName,
+                            email = s.Email,
+                            phoneNumber = s.PhoneNumber ?? string.Empty,
+                            role = s.Role,
+                            isActive = s.IsActive,
+                            assignedBranches = s.AssignedBranches,
+                            activeScopesCount = s.ActiveScopesCount,
+                            outstandingTaskCount = s.OutstandingTaskCount,
+                            outstandingActionCount = s.OutstandingActionCount,
+                            activeAssignmentPlanCount = s.ActiveAssignmentPlanCount,
+                            createdDate = s.CreatedAtUtc.ToString("MMM dd, yyyy"),
+                            isSelf = isSelf
+                        });
 
-                        <tr>
+                        <tr data-staff-id="@s.UserId">
                             <td>
-                                <div class="name">@s.FullName</div>
+                                <div class="name">@s.FullName @(isSelf ? "(You)" : "")</div>
                                 <div class="line2">@s.Email @(!string.IsNullOrEmpty(s.PhoneNumber) ? $" · {s.PhoneNumber}" : "")</div>
                             </td>
                             <td>
-                                <span class="@roleBadge">@s.Role</span>
+                                <span class="@roleBadge">@FormatRoleLabel(s.Role)</span>
                                 @foreach (var sr in s.ActiveScopeRoles.Where(r => !string.Equals(r, s.Role, StringComparison.OrdinalIgnoreCase)))
                                 {
-                                    <span class="tag sm" title="Branch/Grade/Subject Scope Grant Role (does not change Account Role)" style="margin-left:4px;">Scope: @sr</span>
+                                    <span class="tag sm" title="Branch/Grade/Subject Access Role (does not change Account Role)" style="margin-left:4px;">Access: @FormatRoleLabel(sr)</span>
                                 }
                             </td>
                             <td>
@@ -96,7 +127,7 @@
                                 }
                             </td>
                             <td>
-                                <span class="tag">@s.ActiveScopesCount Grants</span>
+                                <span class="tag">@s.ActiveScopesCount @(s.ActiveScopesCount == 1 ? "Rule" : "Rules")</span>
                             </td>
                             <td>
                                 @if (s.IsActive)
@@ -109,7 +140,22 @@
                                 }
                             </td>
                             <td>
-                                <button class="btn sm soft" onclick="openScopeModal('@s.UserId', '@s.FullName', '@s.Role')">Manage Scopes</button>
+                                <div class="staff-row-actions">
+                                    <button type="button" class="btn sm soft" data-action="edit-staff" data-staff='@Html.Raw(staffPayload)' onclick="openEditStaffModal(this)">Edit Staff</button>
+                                    <button type="button" class="btn sm soft" data-action="manage-scopes" onclick="openScopeModal('@s.UserId', '@Html.Raw(JavaScriptEncoder.Default.Encode(s.FullName))', '@s.Role', this)">Manage Access</button>
+                                    @if (s.IsActive)
+                                    {
+                                        <button type="button" class="btn sm soft" data-action="reset-password" data-staff='@Html.Raw(staffPayload)' onclick="openResetPasswordModal(this)">Reset Password</button>
+                                        @if (!isSelf)
+                                        {
+                                            <button type="button" class="btn sm danger" data-action="deactivate-staff" data-staff='@Html.Raw(staffPayload)' onclick="openStatusModal(this)">Deactivate</button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn sm primary" data-action="reactivate-staff" data-staff='@Html.Raw(staffPayload)' onclick="openStatusModal(this)">Reactivate</button>
+                                    }
+                                </div>
                             </td>
                         </tr>
                     }
@@ -119,44 +165,49 @@
     </div>
 
     <div class="callout" style="margin-top:17px">
-        <b>Tenancy &amp; RBAC Architecture:</b> Scope Grants control coordinator assessment authority additively. A coordinator granted access to Grade 7 in Campus 1 can only evaluate occurrences within those explicit bounds.
+        <b>Account Role vs Branch / Subject Access:</b> A staff member's <b>Account Role</b> controls what they can do across EduScope, while <b>Manage Branch / Subject Access</b> controls which campuses, grades, and subjects they can access. Deactivating an account preserves all historical assessments and audit records.
     </div>
 </div>
 
-<!-- Modal 1: Add Staff Member -->
-<dialog id="modal-add-staff" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:480px; width:100%; box-shadow:var(--shadow);">
-    <form method="post" action="/staff">
+<!-- Modal 1: Add Staff Member (Existing) -->
+<dialog id="modal-add-staff" class="staff-dialog" aria-modal="true" aria-labelledby="add-staff-title">
+    <form method="post" action="/staff" onsubmit="return lockFormSubmit(this)">
         @Html.AntiForgeryToken()
-        <h3 style="margin-top:0;">Add Staff Member</h3>
+        <h3 id="add-staff-title" style="margin-top:0;">Add Staff Member</h3>
         <p class="subtle small">Create a staff user account with primary role and campus assignment.</p>
-        <div style="display:flex; flex-direction:column; gap:12px; margin:16px 0;">
+        <div class="staff-modal-fields">
             <div>
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Full Name *</label>
-                <input class="input" name="FullName" placeholder="e.g. Tariq Mehmood" required style="width:100%;" />
+                <label class="staff-label" for="add-fullname">Full Name *</label>
+                <input class="input" id="add-fullname" name="FullName" placeholder="e.g. Tariq Mehmood" required style="width:100%;" />
             </div>
             <div>
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Email Address *</label>
-                <input class="input" type="email" name="Email" placeholder="e.g. tariq@greenfield.edu.pk" required style="width:100%;" />
+                <label class="staff-label" for="add-email">Email Address *</label>
+                <input class="input" id="add-email" type="email" name="Email" placeholder="e.g. tariq@greenfield.edu.pk" required style="width:100%;" />
             </div>
             <div>
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Phone Number</label>
-                <input class="input" name="PhoneNumber" placeholder="e.g. 0300-1234567" style="width:100%;" />
+                <label class="staff-label" for="add-phone">Phone Number</label>
+                <input class="input" id="add-phone" name="PhoneNumber" placeholder="e.g. 0300-1234567" style="width:100%;" />
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <div class="staff-modal-grid">
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px;">Primary Role *</label>
-                    <select class="select" name="Role" required style="width:100%;">
-                        <option value="Teacher" selected>Teacher</option>
-                        <option value="Coordinator">Coordinator</option>
-                        <option value="SeniorCoordinator">Senior Coordinator</option>
-                        <option value="HOD">HOD</option>
-                        <option value="Principal">Principal</option>
-                        <option value="SchoolAdmin">School Admin</option>
+                    <label class="staff-label" for="add-role">Account Role *</label>
+                    <select class="select" id="add-role" name="Role" required style="width:100%;">
+                        @foreach (var r in Model.AssignableRoles)
+                        {
+                            if (r == "Teacher")
+                            {
+                                <option value="@r" selected>@FormatRoleLabel(r)</option>
+                            }
+                            else
+                            {
+                                <option value="@r">@FormatRoleLabel(r)</option>
+                            }
+                        }
                     </select>
                 </div>
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px;">Primary Campus *</label>
-                    <select class="select" name="BranchId" required style="width:100%;">
+                    <label class="staff-label" for="add-branch">Primary Campus *</label>
+                    <select class="select" id="add-branch" name="BranchId" required style="width:100%;">
                         @foreach (var b in Model.Branches)
                         {
                             <option value="@b.Id">@b.Name</option>
@@ -165,41 +216,39 @@
                 </div>
             </div>
             <div>
-                <label style="font-weight:600; display:block; margin-bottom:4px;">Temporary Password</label>
-                <input class="input" type="password" name="Password" value="Password123!" style="width:100%;" />
+                <label class="staff-label" for="add-password">Temporary Password</label>
+                <input class="input" id="add-password" type="password" name="Password" value="Password123!" style="width:100%;" />
             </div>
         </div>
-        <div style="display:flex; justify-content:flex-end; gap:8px;">
-            <button type="button" class="btn" onclick="document.getElementById('modal-add-staff').close()">Cancel</button>
+        <div class="staff-modal-footer">
+            <button type="button" class="btn" onclick="closeStaffModal('modal-add-staff')">Cancel</button>
             <button type="submit" class="btn primary">Create Staff Account</button>
         </div>
     </form>
 </dialog>
 
-<!-- Modal 2: Manage Scopes -->
-<dialog id="modal-manage-scopes" style="border:1px solid var(--line); border-radius:14px; padding:24px; max-width:620px; width:100%; box-shadow:var(--shadow);">
+<!-- Modal 2: Manage Branch / Subject Access (Reused) -->
+<dialog id="modal-manage-scopes" class="staff-dialog staff-dialog-wide" aria-modal="true" aria-labelledby="scope-modal-title">
     <div>
-        <h3 style="margin-top:0;" id="scope-modal-title">Coordinator Scope Grants</h3>
+        <h3 style="margin-top:0;" id="scope-modal-title">Manage Branch / Subject Access</h3>
         <p class="subtle small" id="scope-modal-subtitle">Manage granular permissions across campuses, grades, and subjects.</p>
 
-        <!-- Existing Scopes Table -->
         <div style="margin:16px 0;">
-            <h4 style="margin-bottom:8px;">Branch / Grade / Subject Access</h4>
+            <h4 style="margin-bottom:8px;">Current Branch / Grade / Subject Access</h4>
             <div id="scope-list-container" style="max-height:180px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:8px;">
-                <p class="subtle small" style="text-align:center;">Loading scopes...</p>
+                <p class="subtle small" style="text-align:center;">Loading access rules...</p>
             </div>
         </div>
 
-        <!-- Add Scope Form -->
-        <form method="post" action="/staff/scopes" style="border-top:1px solid var(--line); padding-top:14px; margin-top:14px;">
+        <form method="post" action="/staff/scopes" style="border-top:1px solid var(--line); padding-top:14px; margin-top:14px;" onsubmit="return lockFormSubmit(this)">
             @Html.AntiForgeryToken()
             <input type="hidden" name="UserId" id="scope-user-id" />
-            <h4 style="margin-top:0; margin-bottom:4px;">+ Grant New Scope</h4>
-            <p class="subtle small" style="margin-top:0; margin-bottom:10px;">Adds a new scope grant. To change an existing grant's role, revoke it first and create a new one.</p>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+            <h4 style="margin-top:0; margin-bottom:4px;">+ Grant New Access Rule</h4>
+            <p class="subtle small" style="margin-top:0; margin-bottom:10px;">Adds a new branch/grade/subject rule. To change an existing rule's role, revoke it first and create a new one.</p>
+            <div class="staff-modal-grid" style="margin-bottom:12px;">
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Branch / Campus *</label>
-                    <select class="select" name="BranchId" required style="width:100%;">
+                    <label class="staff-label" for="scope-branch">Branch / Campus *</label>
+                    <select class="select" id="scope-branch" name="BranchId" required style="width:100%;">
                         @foreach (var b in Model.Branches)
                         {
                             <option value="@b.Id">@b.Name</option>
@@ -207,8 +256,8 @@
                     </select>
                 </div>
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Role in Scope</label>
-                    <select class="select" name="Role" style="width:100%;">
+                    <label class="staff-label" for="scope-role">Role in Scope</label>
+                    <select class="select" id="scope-role" name="Role" style="width:100%;">
                         <option value="Coordinator" selected>Coordinator</option>
                         <option value="SeniorCoordinator">Senior Coordinator</option>
                         <option value="HOD">HOD</option>
@@ -216,8 +265,8 @@
                     </select>
                 </div>
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Grade Scope (Optional)</label>
-                    <select class="select" name="ScopedGrade" style="width:100%;">
+                    <label class="staff-label" for="scope-grade">Grade Scope (Optional)</label>
+                    <select class="select" id="scope-grade" name="ScopedGrade" style="width:100%;">
                         <option value="">All Grades in Campus</option>
                         @foreach (var g in Model.Grades)
                         {
@@ -226,8 +275,8 @@
                     </select>
                 </div>
                 <div>
-                    <label style="font-weight:600; display:block; margin-bottom:4px; font-size:12px;">Subject Scope (Optional)</label>
-                    <select class="select" name="ScopedSubject" style="width:100%;">
+                    <label class="staff-label" for="scope-subject">Subject Scope (Optional)</label>
+                    <select class="select" id="scope-subject" name="ScopedSubject" style="width:100%;">
                         <option value="">All Subjects</option>
                         @foreach (var sub in Model.Subjects)
                         {
@@ -236,47 +285,679 @@
                     </select>
                 </div>
             </div>
-            <div style="display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn" onclick="document.getElementById('modal-manage-scopes').close()">Done</button>
-                <button type="submit" class="btn primary">Save Scope Grant</button>
+            <div class="staff-modal-footer">
+                <button type="button" class="btn" onclick="closeStaffModal('modal-manage-scopes')">Done</button>
+                <button type="submit" class="btn primary">Save Access Rule</button>
             </div>
         </form>
     </div>
 </dialog>
 
+<!-- Modal 3: Edit Staff -->
+<dialog id="modal-edit-staff" class="staff-dialog" aria-modal="true" aria-labelledby="edit-staff-title">
+    <form id="form-edit-staff" onsubmit="return submitEditStaff(event)">
+        @Html.AntiForgeryToken()
+        <input type="hidden" id="edit-user-id" name="userId" />
+        <input type="hidden" id="edit-is-active" name="IsActive" value="true" />
+        <h3 id="edit-staff-title" style="margin-top:0;">Edit Staff</h3>
+        <p class="subtle small" id="edit-staff-subtitle">Update profile details and account role. Changing an account role signs out active sessions immediately.</p>
+
+        <div id="edit-staff-error" class="staff-inline-error" style="display:none;" role="alert"></div>
+
+        <div class="staff-readonly-summary" id="edit-readonly-summary"></div>
+
+        <div class="staff-modal-fields">
+            <div>
+                <label class="staff-label" for="edit-fullname">Full Name *</label>
+                <input class="input" id="edit-fullname" name="FullName" required minlength="2" maxlength="150" style="width:100%;" />
+            </div>
+            <div>
+                <label class="staff-label" for="edit-email">Email Address *</label>
+                <input class="input" id="edit-email" type="email" name="Email" required maxlength="256" style="width:100%;" />
+            </div>
+            <div>
+                <label class="staff-label" for="edit-phone">Phone Number</label>
+                <input class="input" id="edit-phone" name="PhoneNumber" placeholder="Optional" maxlength="25" style="width:100%;" />
+            </div>
+            <div>
+                <label class="staff-label" for="edit-role">Account Role *</label>
+                <select class="select" id="edit-role" name="Role" style="width:100%;">
+                    @foreach (var r in Model.AssignableRoles)
+                    {
+                        <option value="@r">@FormatRoleLabel(r)</option>
+                    }
+                </select>
+                <div class="subtle small" id="edit-role-hint" style="margin-top:4px;"></div>
+            </div>
+        </div>
+
+        <div class="staff-modal-footer">
+            <button type="button" class="btn" onclick="closeStaffModal('modal-edit-staff')">Cancel</button>
+            <button type="submit" class="btn primary" id="btn-save-edit-staff">Save Changes</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 4: Deactivate / Reactivate Account -->
+<dialog id="modal-status-staff" class="staff-dialog" aria-modal="true" aria-labelledby="status-staff-title">
+    <form id="form-status-staff" onsubmit="return submitStatusChange(event)">
+        @Html.AntiForgeryToken()
+        <input type="hidden" id="status-user-id" name="userId" />
+        <input type="hidden" id="status-target-action" value="deactivate" />
+        <h3 id="status-staff-title" style="margin-top:0;">Deactivate Account</h3>
+        <p class="subtle small" id="status-staff-identity"></p>
+
+        <div id="status-staff-error" class="staff-inline-error" style="display:none;" role="alert"></div>
+
+        <div id="status-staff-explanation" class="callout" style="margin:12px 0; font-size:13px;"></div>
+        <div id="status-staff-workload-warning" class="callout" style="display:none; margin:12px 0; border-left:4px solid #d97706; background:#fffbeb; color:#92400e; font-size:13px;"></div>
+
+        <div class="staff-modal-fields">
+            <div>
+                <label class="staff-label" for="status-reason">Reason (Optional)</label>
+                <input class="input" id="status-reason" name="reason" maxlength="300" placeholder="e.g. End of term, leave of absence" style="width:100%;" />
+            </div>
+        </div>
+
+        <div class="staff-modal-footer">
+            <button type="button" class="btn" onclick="closeStaffModal('modal-status-staff')">Cancel</button>
+            <button type="submit" class="btn danger" id="btn-confirm-status-staff">Confirm</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Modal 5: Reset Password -->
+<dialog id="modal-reset-password" class="staff-dialog" aria-modal="true" aria-labelledby="reset-pwd-title">
+    <div>
+        <h3 id="reset-pwd-title" style="margin-top:0;">Reset Password</h3>
+        <p class="subtle small" id="reset-pwd-identity"></p>
+
+        <div id="reset-pwd-error" class="staff-inline-error" style="display:none;" role="alert"></div>
+        <div id="reset-pwd-success" class="staff-inline-success" style="display:none;" role="status"></div>
+
+        <div class="tabs" style="margin:12px 0;">
+            <button type="button" class="tab active" id="tab-reset-link" onclick="switchResetTab('link')">Single-Use Reset Link</button>
+            <button type="button" class="tab" id="tab-reset-direct" onclick="switchResetTab('direct')">Set New Password Now</button>
+        </div>
+
+        <!-- Tab 1: Generate Single-Use Reset Link -->
+        <div id="panel-reset-link">
+            <p class="subtle small" style="margin-bottom:12px;">
+                Email delivery is not enabled yet. Generate a secure, single-use reset link and share it directly with the staff member. It expires automatically.
+            </p>
+            <form id="form-reset-link" onsubmit="return submitRequestResetLink(event)">
+                @Html.AntiForgeryToken()
+                <input type="hidden" id="reset-link-user-id" name="userId" />
+                <div id="reset-link-result" style="display:none; margin-bottom:12px; padding:10px; border:1px solid var(--line); border-radius:8px; background:#f8fafc;">
+                    <label class="staff-label" for="reset-link-output">Single-Use Reset Link</label>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <input class="input" id="reset-link-output" type="text" readonly style="width:100%; font-size:12px;" />
+                        <button type="button" class="btn sm soft" onclick="copyResetLink()">Copy</button>
+                    </div>
+                    <div class="subtle small" id="reset-link-notice" style="margin-top:6px;"></div>
+                </div>
+                <div class="staff-modal-footer">
+                    <button type="button" class="btn" onclick="closeStaffModal('modal-reset-password')">Close</button>
+                    <button type="submit" class="btn primary" id="btn-generate-reset-link">Generate Reset Link</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Tab 2: Set Password Directly -->
+        <div id="panel-reset-direct" style="display:none;">
+            <p class="subtle small" style="margin-bottom:12px;">
+                Set a new password immediately using EduScope's secure Identity reset. All existing sessions for this staff member will be signed out.
+            </p>
+            <form id="form-reset-direct" onsubmit="return submitDirectPasswordReset(event)">
+                @Html.AntiForgeryToken()
+                <input type="hidden" id="reset-direct-user-id" name="userId" />
+                <div class="staff-modal-fields">
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                            <label class="staff-label" for="reset-new-password" style="margin-bottom:0;">New Password *</label>
+                            <button type="button" class="btn sm soft" onclick="generateStrongPassword()">Generate Random</button>
+                        </div>
+                        <input class="input" id="reset-new-password" type="password" name="newPassword" minlength="6" required autocomplete="new-password" style="width:100%;" />
+                    </div>
+                    <div>
+                        <label class="staff-label" for="reset-confirm-password">Confirm New Password *</label>
+                        <input class="input" id="reset-confirm-password" type="password" name="confirmPassword" minlength="6" required autocomplete="new-password" style="width:100%;" />
+                    </div>
+                </div>
+                <div class="staff-modal-footer">
+                    <button type="button" class="btn" onclick="closeStaffModal('modal-reset-password')">Cancel</button>
+                    <button type="submit" class="btn primary" id="btn-save-direct-password">Update Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</dialog>
+
+<style>
+    .staff-directory-table th,
+    .staff-directory-table td {
+        padding: 10px 10px;
+    }
+    .staff-row-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        min-width: 190px;
+    }
+    .staff-dialog {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 22px;
+        max-width: 500px;
+        width: calc(100vw - 24px);
+        box-shadow: var(--shadow);
+        box-sizing: border-box;
+    }
+    .staff-dialog-wide {
+        max-width: 640px;
+    }
+    .staff-modal-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin: 14px 0;
+    }
+    .staff-modal-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    .staff-label {
+        font-weight: 600;
+        display: block;
+        margin-bottom: 4px;
+        font-size: 13px;
+    }
+    .staff-modal-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+    }
+    .staff-readonly-summary {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+        background: #f8fafc;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        font-size: 12px;
+        color: #475569;
+        margin-bottom: 10px;
+    }
+    .staff-inline-error {
+        background: #fdf2f2;
+        border-left: 4px solid #dc2626;
+        color: #842029;
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        margin-bottom: 10px;
+    }
+    .staff-inline-success {
+        background: #eef9f5;
+        border-left: 4px solid #16a34a;
+        color: #0e5845;
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        margin-bottom: 10px;
+    }
+    @@media (max-width: 600px) {
+        .staff-modal-grid {
+            grid-template-columns: 1fr;
+        }
+        .staff-dialog {
+            padding: 16px;
+        }
+    }
+</style>
+
 <script>
-    function openScopeModal(userId, fullName, role) {
+    var lastModalTrigger = null;
+
+    function openStaffModal(modalId, triggerEl) {
+        lastModalTrigger = triggerEl || document.activeElement;
+        var dlg = document.getElementById(modalId);
+        if (dlg && typeof dlg.showModal === 'function') {
+            dlg.showModal();
+        }
+    }
+
+    function closeStaffModal(modalId) {
+        var dlg = document.getElementById(modalId);
+        if (dlg && dlg.open) {
+            dlg.close();
+        }
+        if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+            lastModalTrigger.focus();
+            lastModalTrigger = null;
+        }
+    }
+
+    document.querySelectorAll('dialog.staff-dialog').forEach(function (dlg) {
+        dlg.addEventListener('cancel', function () {
+            if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+                setTimeout(function () {
+                    if (lastModalTrigger) { lastModalTrigger.focus(); lastModalTrigger = null; }
+                }, 0);
+            }
+        });
+    });
+
+    function lockFormSubmit(form) {
+        var btn = form.querySelector('button[type="submit"]');
+        if (btn) {
+            if (btn.dataset.submitting === 'true') return false;
+            btn.dataset.submitting = 'true';
+            btn.disabled = true;
+            btn.textContent = 'Saving...';
+        }
+        return true;
+    }
+
+    function getStaffDataFromBtn(btn) {
+        return JSON.parse(btn.getAttribute('data-staff'));
+    }
+
+    function showBanner(message, isSuccess) {
+        var banner = document.getElementById('staff-ajax-banner');
+        banner.style.display = 'block';
+        banner.style.borderLeft = isSuccess ? '4px solid var(--green)' : '4px solid var(--red)';
+        banner.style.background = isSuccess ? '#eef9f5' : '#fdf2f2';
+        banner.style.color = isSuccess ? '#0e5845' : '#842029';
+        banner.innerHTML = '<strong>' + (isSuccess ? 'Success:' : 'Error:') + '</strong> ' + escapeHtml(message);
+    }
+
+    function escapeHtml(text) {
+        var div = document.createElement('div');
+        div.textContent = text || '';
+        return div.innerHTML;
+    }
+
+    function openScopeModal(userId, fullName, role, triggerEl) {
         document.getElementById('scope-user-id').value = userId;
-        document.getElementById('scope-modal-title').textContent = fullName + ' — Scope Grants';
+        document.getElementById('scope-modal-title').textContent = fullName + ' — Branch / Subject Access';
         document.getElementById('scope-modal-subtitle').textContent = 'Account Role: ' + role + ' · Branch/Grade/Subject Access (does not change Account Role).';
 
         var container = document.getElementById('scope-list-container');
-        container.innerHTML = '<p class="subtle small" style="text-align:center;">Loading scopes...</p>';
-        document.getElementById('modal-manage-scopes').showModal();
+        container.innerHTML = '<p class="subtle small" style="text-align:center;">Loading access rules...</p>';
+        openStaffModal('modal-manage-scopes', triggerEl);
 
         fetch('/staff/' + userId + '/scopes')
             .then(function(r) { return r.json(); })
             .then(function(grants) {
                 if (!grants || grants.length === 0) {
-                    container.innerHTML = '<p class="subtle small" style="text-align:center; padding:12px;">No active scope grants assigned yet.</p>';
+                    container.innerHTML = '<p class="subtle small" style="text-align:center; padding:12px;">No active access rules assigned yet.</p>';
                     return;
                 }
+                var token = document.querySelector('input[name="__RequestVerificationToken"]').value;
                 var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Branch</th><th>Role</th><th>Grade</th><th>Subject</th><th>Action</th></tr></thead><tbody>';
                 grants.forEach(function(g) {
                     var roleLabel = g.role || 'Coordinator';
-                    var grade = g.scopedGrade || '<em>All Grades</em>';
-                    var subject = g.scopedSubject || '<em>All Subjects</em>';
-                    html += '<tr><td>' + g.branchName + '</td><td><span class="tag sm blue">' + roleLabel + '</span></td><td>' + grade + '</td><td>' + subject + '</td>' +
-                        '<td><form method="post" action="/staff/scopes/delete" style="display:inline;" onsubmit="return confirm(\'Revoke this scope?\')">' +
-                        '<input type="hidden" name="__RequestVerificationToken" value="' + document.querySelector('input[name="__RequestVerificationToken"]').value + '" />' +
+                    var grade = g.scopedGrade ? escapeHtml(g.scopedGrade) : '<em>All Grades</em>';
+                    var subject = g.scopedSubject ? escapeHtml(g.scopedSubject) : '<em>All Subjects</em>';
+                    html += '<tr><td>' + escapeHtml(g.branchName) + '</td><td><span class="tag sm blue">' + escapeHtml(roleLabel) + '</span></td><td>' + grade + '</td><td>' + subject + '</td>' +
+                        '<td><form method="post" action="/staff/scopes/delete" style="display:inline;" onsubmit="return confirm(\'Revoke this access rule?\')">' +
+                        '<input type="hidden" name="__RequestVerificationToken" value="' + token + '" />' +
                         '<input type="hidden" name="grantId" value="' + g.id + '" />' +
                         '<button type="submit" class="btn sm danger" style="padding:2px 8px; font-size:11px;">Revoke</button></form></td></tr>';
                 });
                 html += '</tbody></table>';
                 container.innerHTML = html;
             })
-            .catch(function(err) {
-                container.innerHTML = '<p class="subtle small" style="color:red; text-align:center;">Failed to load scopes: ' + err + '</p>';
+            .catch(function() {
+                container.innerHTML = '<p class="subtle small" style="color:red; text-align:center;">Failed to load access rules.</p>';
             });
+    }
+
+    function openEditStaffModal(btn) {
+        var s = getStaffDataFromBtn(btn);
+        document.getElementById('edit-user-id').value = s.userId;
+        document.getElementById('edit-is-active').value = s.isActive ? 'true' : 'false';
+        document.getElementById('edit-fullname').value = s.fullName || '';
+        document.getElementById('edit-email').value = s.email || '';
+        document.getElementById('edit-phone').value = s.phoneNumber || '';
+
+        var errBox = document.getElementById('edit-staff-error');
+        errBox.style.display = 'none';
+        errBox.textContent = '';
+
+        var roleSelect = document.getElementById('edit-role');
+        var roleHint = document.getElementById('edit-role-hint');
+
+        // Ensure current role option exists even if read-only (e.g., Owner viewing self or Principal viewing Owner)
+        var existingOpt = Array.from(roleSelect.options).find(function (o) { return o.value === s.role; });
+        var addedTempOption = false;
+        if (!existingOpt) {
+            var opt = document.createElement('option');
+            opt.value = s.role;
+            opt.textContent = s.role;
+            opt.dataset.tempRole = 'true';
+            roleSelect.appendChild(opt);
+            addedTempOption = true;
+        }
+        // Clean up old temp options for other rows
+        Array.from(roleSelect.options).forEach(function (o) {
+            if (o.dataset.tempRole === 'true' && o.value !== s.role) o.remove();
+        });
+        roleSelect.value = s.role;
+
+        if (s.isSelf) {
+            roleSelect.disabled = true;
+            roleHint.textContent = 'You cannot change your own account role.';
+        } else if (addedTempOption) {
+            roleSelect.disabled = true;
+            roleHint.textContent = 'You do not have permission to change this account\'s role.';
+        } else {
+            roleSelect.disabled = false;
+            roleHint.textContent = 'Branch/subject access rules are preserved when changing account role.';
+        }
+
+        var summary = document.getElementById('edit-readonly-summary');
+        summary.innerHTML =
+            '<span><b>Status:</b> ' + (s.isActive ? 'Active' : 'Inactive') + '</span>' +
+            '<span><b>Access Rules:</b> ' + s.activeScopesCount + '</span>' +
+            '<span><b>Created:</b> ' + escapeHtml(s.createdDate) + '</span>';
+
+        var saveBtn = document.getElementById('btn-save-edit-staff');
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save Changes';
+
+        openStaffModal('modal-edit-staff', btn);
+    }
+
+    function submitEditStaff(e) {
+        e.preventDefault();
+        var form = document.getElementById('form-edit-staff');
+        var errBox = document.getElementById('edit-staff-error');
+        var saveBtn = document.getElementById('btn-save-edit-staff');
+        var roleSelect = document.getElementById('edit-role');
+
+        errBox.style.display = 'none';
+        var fullName = document.getElementById('edit-fullname').value.trim();
+        var email = document.getElementById('edit-email').value.trim();
+        if (!fullName || fullName.length < 2) {
+            errBox.textContent = 'Full name must be at least 2 characters.';
+            errBox.style.display = 'block';
+            return false;
+        }
+        if (!email || email.indexOf('@@') < 1) {
+            errBox.textContent = 'Please enter a valid email address.';
+            errBox.style.display = 'block';
+            return false;
+        }
+
+        var fd = new FormData(form);
+        if (roleSelect.disabled) {
+            fd.set('Role', roleSelect.value);
+        }
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+
+        fetch('/staff/edit', { method: 'POST', body: fd })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+            .then(function (res) {
+                if (res.ok && res.body.success) {
+                    closeStaffModal('modal-edit-staff');
+                    window.location.href = '/staff';
+                } else {
+                    errBox.textContent = (res.body && res.body.message) || 'Unable to save staff changes.';
+                    errBox.style.display = 'block';
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = 'Save Changes';
+                }
+            })
+            .catch(function () {
+                errBox.textContent = 'Network error while saving changes.';
+                errBox.style.display = 'block';
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Save Changes';
+            });
+
+        return false;
+    }
+
+    function openStatusModal(btn) {
+        var s = getStaffDataFromBtn(btn);
+        var isDeactivate = s.isActive;
+        document.getElementById('status-user-id').value = s.userId;
+        document.getElementById('status-target-action').value = isDeactivate ? 'deactivate' : 'activate';
+        document.getElementById('status-reason').value = '';
+
+        var errBox = document.getElementById('status-staff-error');
+        errBox.style.display = 'none';
+        errBox.textContent = '';
+
+        document.getElementById('status-staff-title').textContent = isDeactivate ? 'Deactivate Account' : 'Reactivate Account';
+        document.getElementById('status-staff-identity').textContent = s.fullName + ' (' + s.email + ') · ' + s.role;
+
+        var exp = document.getElementById('status-staff-explanation');
+        var warn = document.getElementById('status-staff-workload-warning');
+        var confirmBtn = document.getElementById('btn-confirm-status-staff');
+
+        if (isDeactivate) {
+            exp.style.borderLeft = '4px solid #dc2626';
+            exp.style.background = '#fdf2f2';
+            exp.style.color = '#842029';
+            exp.textContent = 'This person will immediately lose access to EduScope and any active sessions will be signed out. Their historical assessments, reviews, and audit records will be preserved.';
+            confirmBtn.className = 'btn danger';
+            confirmBtn.textContent = 'Confirm Deactivation';
+
+            var totalWork = (s.outstandingTaskCount || 0) + (s.outstandingActionCount || 0) + (s.activeAssignmentPlanCount || 0);
+            if (totalWork > 0) {
+                warn.style.display = 'block';
+                warn.textContent = 'Outstanding work notice: ' + s.fullName + ' currently has ' +
+                    s.outstandingTaskCount + ' open task(s), ' +
+                    s.outstandingActionCount + ' open corrective action(s), and ' +
+                    s.activeAssignmentPlanCount + ' active assignment plan(s). Deactivating will NOT automatically reassign their work.';
+            } else {
+                warn.style.display = 'none';
+            }
+        } else {
+            exp.style.borderLeft = '4px solid var(--green)';
+            exp.style.background = '#eef9f5';
+            exp.style.color = '#0e5845';
+            exp.textContent = 'This person will be able to sign in again using their existing account role and branch/subject access.';
+            warn.style.display = 'none';
+            confirmBtn.className = 'btn primary';
+            confirmBtn.textContent = 'Confirm Reactivation';
+        }
+
+        confirmBtn.disabled = false;
+        openStaffModal('modal-status-staff', btn);
+    }
+
+    function submitStatusChange(e) {
+        e.preventDefault();
+        var form = document.getElementById('form-status-staff');
+        var action = document.getElementById('status-target-action').value;
+        var errBox = document.getElementById('status-staff-error');
+        var confirmBtn = document.getElementById('btn-confirm-status-staff');
+
+        errBox.style.display = 'none';
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Processing...';
+
+        var url = action === 'deactivate' ? '/staff/deactivate' : '/staff/activate';
+        fetch(url, { method: 'POST', body: new FormData(form) })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+            .then(function (res) {
+                if (res.ok && res.body.success) {
+                    closeStaffModal('modal-status-staff');
+                    window.location.href = '/staff';
+                } else {
+                    errBox.textContent = (res.body && res.body.message) || 'Unable to update account status.';
+                    errBox.style.display = 'block';
+                    confirmBtn.disabled = false;
+                    confirmBtn.textContent = action === 'deactivate' ? 'Confirm Deactivation' : 'Confirm Reactivation';
+                }
+            })
+            .catch(function () {
+                errBox.textContent = 'Network error while updating account status.';
+                errBox.style.display = 'block';
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = action === 'deactivate' ? 'Confirm Deactivation' : 'Confirm Reactivation';
+            });
+
+        return false;
+    }
+
+    function openResetPasswordModal(btn) {
+        var s = getStaffDataFromBtn(btn);
+        document.getElementById('reset-link-user-id').value = s.userId;
+        document.getElementById('reset-direct-user-id').value = s.userId;
+        document.getElementById('reset-pwd-identity').textContent = s.fullName + ' (' + s.email + ')';
+
+        document.getElementById('reset-pwd-error').style.display = 'none';
+        document.getElementById('reset-pwd-success').style.display = 'none';
+        document.getElementById('reset-link-result').style.display = 'none';
+        document.getElementById('reset-link-output').value = '';
+        document.getElementById('reset-new-password').value = '';
+        document.getElementById('reset-confirm-password').value = '';
+
+        document.getElementById('btn-generate-reset-link').disabled = false;
+        document.getElementById('btn-generate-reset-link').textContent = 'Generate Reset Link';
+        document.getElementById('btn-save-direct-password').disabled = false;
+        document.getElementById('btn-save-direct-password').textContent = 'Update Password';
+
+        switchResetTab('link');
+        openStaffModal('modal-reset-password', btn);
+    }
+
+    function switchResetTab(tab) {
+        var isLink = tab === 'link';
+        document.getElementById('tab-reset-link').classList.toggle('active', isLink);
+        document.getElementById('tab-reset-direct').classList.toggle('active', !isLink);
+        document.getElementById('panel-reset-link').style.display = isLink ? 'block' : 'none';
+        document.getElementById('panel-reset-direct').style.display = isLink ? 'none' : 'block';
+        document.getElementById('reset-pwd-error').style.display = 'none';
+        document.getElementById('reset-pwd-success').style.display = 'none';
+    }
+
+    function submitRequestResetLink(e) {
+        e.preventDefault();
+        var form = document.getElementById('form-reset-link');
+        var errBox = document.getElementById('reset-pwd-error');
+        var okBox = document.getElementById('reset-pwd-success');
+        var btn = document.getElementById('btn-generate-reset-link');
+
+        errBox.style.display = 'none';
+        okBox.style.display = 'none';
+        btn.disabled = true;
+        btn.textContent = 'Generating...';
+
+        fetch('/staff/password-reset/request', { method: 'POST', body: new FormData(form) })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+            .then(function (res) {
+                btn.disabled = false;
+                btn.textContent = 'Generate Reset Link';
+                if (res.ok && res.body.success && res.body.data) {
+                    var fullUrl = window.location.origin + res.body.data.resetUrlPath;
+                    document.getElementById('reset-link-output').value = fullUrl;
+                    document.getElementById('reset-link-notice').textContent = res.body.data.notice || '';
+                    document.getElementById('reset-link-result').style.display = 'block';
+                    okBox.textContent = 'Single-use reset link generated.';
+                    okBox.style.display = 'block';
+                } else {
+                    errBox.textContent = (res.body && res.body.message) || 'Unable to generate reset link.';
+                    errBox.style.display = 'block';
+                }
+            })
+            .catch(function () {
+                btn.disabled = false;
+                btn.textContent = 'Generate Reset Link';
+                errBox.textContent = 'Network error while generating reset link.';
+                errBox.style.display = 'block';
+            });
+
+        return false;
+    }
+
+    function copyResetLink() {
+        var input = document.getElementById('reset-link-output');
+        if (!input.value) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(input.value);
+        } else {
+            input.select();
+            document.execCommand('copy');
+        }
+        var okBox = document.getElementById('reset-pwd-success');
+        okBox.textContent = 'Reset link copied to clipboard.';
+        okBox.style.display = 'block';
+    }
+
+    function generateStrongPassword() {
+        var charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@@#$%';
+        var bytes = new Uint32Array(12);
+        window.crypto.getRandomValues(bytes);
+        var pwd = '';
+        for (var i = 0; i < bytes.length; i++) {
+            pwd += charset[bytes[i] % charset.length];
+        }
+        document.getElementById('reset-new-password').value = pwd;
+        document.getElementById('reset-confirm-password').value = pwd;
+        document.getElementById('reset-new-password').type = 'text';
+        document.getElementById('reset-confirm-password').type = 'text';
+    }
+
+    function submitDirectPasswordReset(e) {
+        e.preventDefault();
+        var form = document.getElementById('form-reset-direct');
+        var errBox = document.getElementById('reset-pwd-error');
+        var okBox = document.getElementById('reset-pwd-success');
+        var btn = document.getElementById('btn-save-direct-password');
+
+        errBox.style.display = 'none';
+        okBox.style.display = 'none';
+
+        var pwd = document.getElementById('reset-new-password').value;
+        var confirmPwd = document.getElementById('reset-confirm-password').value;
+        if (!pwd || pwd.length < 6) {
+            errBox.textContent = 'Password must be at least 6 characters long.';
+            errBox.style.display = 'block';
+            return false;
+        }
+        if (pwd !== confirmPwd) {
+            errBox.textContent = 'Passwords do not match.';
+            errBox.style.display = 'block';
+            return false;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Updating...';
+
+        fetch('/staff/password-reset/set', { method: 'POST', body: new FormData(form) })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+            .then(function (res) {
+                btn.disabled = false;
+                btn.textContent = 'Update Password';
+                if (res.ok && res.body.success) {
+                    okBox.textContent = res.body.message || 'Password updated and existing sessions signed out.';
+                    okBox.style.display = 'block';
+                    document.getElementById('reset-new-password').value = '';
+                    document.getElementById('reset-confirm-password').value = '';
+                } else {
+                    errBox.textContent = (res.body && res.body.message) || 'Unable to update password.';
+                    errBox.style.display = 'block';
+                }
+            })
+            .catch(function () {
+                btn.disabled = false;
+                btn.textContent = 'Update Password';
+                errBox.textContent = 'Network error while updating password.';
+                errBox.style.display = 'block';
+            });
+
+        return false;
     }
 </script>

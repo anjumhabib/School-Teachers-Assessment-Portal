@@ -2,7 +2,9 @@ using EduScope.Application;
 using EduScope.Infrastructure;
 using EduScope.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using System.Security.Claims;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -33,6 +35,36 @@ builder.Services.AddAuthentication(options =>
         ValidateAudience = true,
         ValidAudience = builder.Configuration["JwtSettings:Audience"] ?? "https://eduscope.app",
         ClockSkew = TimeSpan.Zero
+    };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var userIdStr = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(userIdStr, out var userId))
+            {
+                context.Fail("Invalid user identifier.");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<EduScopeDbContext>();
+            var userState = await db.Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.IsActive, u.SecurityStamp, u.IsPlatformAdmin, u.CurrentTenantId })
+                .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+            if (userState == null || !userState.IsActive)
+            {
+                context.Fail("Account is inactive or has been disabled.");
+                return;
+            }
+
+            var tokenStamp = context.Principal?.FindFirstValue("security_stamp");
+            if (tokenStamp != null && !string.Equals(tokenStamp, userState.SecurityStamp ?? string.Empty, StringComparison.Ordinal))
+            {
+                context.Fail("Session has been revoked due to account security changes.");
+            }
+        }
     };
 });
 

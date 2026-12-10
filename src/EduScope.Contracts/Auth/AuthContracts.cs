@@ -23,3 +23,5 @@ public record UserProfileDto(
     bool IsPlatformAdmin,
     IReadOnlyList<string> Permissions
 );
+
+public record CompletePasswordResetRequest(Guid UserId, string Token, string NewPassword);

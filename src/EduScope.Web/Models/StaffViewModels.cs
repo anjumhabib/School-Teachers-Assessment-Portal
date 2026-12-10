@@ -10,6 +10,9 @@ public class StaffIndexViewModel
     public IReadOnlyList<BranchDto> Branches { get; set; } = new List<BranchDto>();
     public IReadOnlyList<GradeClassDto> Grades { get; set; } = new List<GradeClassDto>();
     public IReadOnlyList<SubjectDto> Subjects { get; set; } = new List<SubjectDto>();
+    public IReadOnlyList<string> AssignableRoles { get; set; } = new List<string>();
+    public Guid CurrentUserId { get; set; }
+    public bool CanManageStaff { get; set; }
     public string? SelectedRole { get; set; }
     public Guid? SelectedBranchId { get; set; }
     public string? SuccessMessage { get; set; }

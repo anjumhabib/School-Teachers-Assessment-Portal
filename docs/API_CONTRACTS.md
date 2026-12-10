@@ -97,8 +97,15 @@
 - `DELETE /api/v1/academic/mappings/{id}` — Remove teacher offering assignment.
 
 ### Staff & Coordinator Scopes
-- `GET /api/v1/staff` — List staff members, roles, and campus assignments.
+- `GET /api/v1/staff` — List staff members, roles, campus assignments, and active workload counts.
+- `GET /api/v1/staff/{userId}` — Get single staff member details, role, and active scope/workload counts.
 - `POST /api/v1/staff` — Provision staff user and assign initial branch and role.
+- `PUT /api/v1/staff/{userId}` — Update staff profile (`FullName`, `Email`, `PhoneNumber`), Account Role (syncing `UserTenantMemberships` & `AspNetUserRoles` and revoking active sessions without altering `UserScopeGrants`), and status.
+- `POST /api/v1/staff/{userId}/activate` — Reactivate a deactivated staff account (`StaffStatusChangeRequest`).
+- `POST /api/v1/staff/{userId}/deactivate` — Deactivate a staff account (preserves historical records, revokes active sessions, blocks login, enforces self/last-admin guards).
+- `POST /api/v1/staff/{userId}/password-reset/request` — Generate a single-use Identity password reset link/token for an active staff member (`AdminPasswordResetLinkResponse`).
+- `POST /api/v1/staff/{userId}/password-reset` — Admin-assisted Identity password reset (`AdminSetPasswordRequest`); enforces password policy and revokes active sessions.
+- `POST /api/v1/auth/reset-password` — `[AllowAnonymous]` Complete single-use Identity password reset (`CompletePasswordResetRequest`) and revoke active sessions.
 - `POST /api/v1/staff/{userId}/scopes` — Grant scoped supervision rights (Grade, Section, Subject).
 - `DELETE /api/v1/staff/scopes/{grantId}` — Revoke supervision grant.
 - `GET /api/v1/coordinatorscopes/my` — Get current authenticated coordinator's authorized scopes.
