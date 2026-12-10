@@ -3,6 +3,10 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Backlog Update] - 2026-12-10
+### Added
+- Recorded **`TEACHER-FORMS-ENH-01` — Dedicated Teacher Self-Reporting Forms & Review Workflow** (`Medium`, `Deferred — Future Development`) in `TASKS.md` and `PROGRESS.md` per Product Owner decision to focus on core module completion/stabilization first. Existing `TSK-403` (`/teacher-forms`) remains `Done` and untouched.
+
 ## [Phase 7.3 - TSK-703] - 2026-12-10 (Done — Formally Accepted by Product Owner)
 ### Added
 - **Role-Tailored Analytics Backend (`GET /api/v1/dashboard/analytics`)**:
