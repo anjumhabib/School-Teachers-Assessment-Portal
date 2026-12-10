@@ -1638,6 +1638,74 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<DashboardAnalyticsApiResult> GetDashboardAnalyticsAsync(
+        DashboardAnalyticsFilterRequest? filter = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = BuildDashboardAnalyticsQueryUrl("/api/v1/dashboard/analytics", filter);
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            ApiResponse<DashboardAnalyticsDto>? body = null;
+            if (response.Content.Headers.ContentLength != 0)
+            {
+                try
+                {
+                    body = await response.Content.ReadFromJsonAsync<ApiResponse<DashboardAnalyticsDto>>(cancellationToken: cancellationToken);
+                }
+                catch
+                {
+                    // ignore non-JSON body
+                }
+            }
+
+            if (response.IsSuccessStatusCode && body?.Success == true && body.Data != null)
+            {
+                return new DashboardAnalyticsApiResult
+                {
+                    Success = true,
+                    StatusCode = (int)response.StatusCode,
+                    Data = body.Data
+                };
+            }
+
+            return new DashboardAnalyticsApiResult
+            {
+                Success = false,
+                StatusCode = (int)response.StatusCode,
+                ErrorMessage = body?.Message ?? $"Unable to load dashboard analytics (status {(int)response.StatusCode})."
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch dashboard analytics from API");
+            return new DashboardAnalyticsApiResult
+            {
+                Success = false,
+                StatusCode = 500,
+                ErrorMessage = "Unable to load analytics data right now."
+            };
+        }
+    }
+
+    private static string BuildDashboardAnalyticsQueryUrl(string basePath, DashboardAnalyticsFilterRequest? filter)
+    {
+        if (filter == null) return basePath;
+        var q = new List<string>();
+        if (filter.DateFrom.HasValue) q.Add($"dateFrom={filter.DateFrom.Value:yyyy-MM-dd}");
+        if (filter.DateTo.HasValue) q.Add($"dateTo={filter.DateTo.Value:yyyy-MM-dd}");
+        if (filter.AcademicSessionId.HasValue) q.Add($"academicSessionId={filter.AcademicSessionId.Value}");
+        if (filter.SchoolId.HasValue) q.Add($"schoolId={filter.SchoolId.Value}");
+        if (filter.BranchId.HasValue) q.Add($"branchId={filter.BranchId.Value}");
+        if (filter.GradeClassId.HasValue) q.Add($"gradeClassId={filter.GradeClassId.Value}");
+        if (filter.ClassSectionId.HasValue) q.Add($"classSectionId={filter.ClassSectionId.Value}");
+        if (filter.SubjectId.HasValue) q.Add($"subjectId={filter.SubjectId.Value}");
+        if (filter.CoordinatorId.HasValue) q.Add($"coordinatorId={filter.CoordinatorId.Value}");
+        if (filter.TeacherId.HasValue) q.Add($"teacherId={filter.TeacherId.Value}");
+        if (!string.IsNullOrWhiteSpace(filter.Granularity)) q.Add($"granularity={Uri.EscapeDataString(filter.Granularity)}");
+        return q.Count > 0 ? $"{basePath}?{string.Join("&", q)}" : basePath;
+    }
+
     public async Task<IReadOnlyList<ObservationSummaryDto>> GetObservationsAsync(ObservationFilter? filter = null, CancellationToken cancellationToken = default)
     {
         try

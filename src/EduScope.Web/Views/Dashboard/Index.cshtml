@@ -4,6 +4,8 @@
 
     var isPrincipalOrSupervisor = Model.PrincipalMetrics != null;
     var isCoordinator = Model.CoordinatorMetrics != null && !isPrincipalOrSupervisor;
+    var isReadOnlyRole = User.IsInRole("SchoolAdmin") || User.IsInRole("ManagementViewer");
+    var analyticsVm = ViewBag.AnalyticsViewModel as EduScope.Web.Models.AnalyticsDashboardViewModel;
 
     var greetingTime = DateTime.UtcNow.Hour < 12 ? "Good morning" : (DateTime.UtcNow.Hour < 17 ? "Good afternoon" : "Good evening");
     var displayName = string.IsNullOrEmpty(Model.UserName) || Model.UserName.Contains("@")
@@ -22,112 +24,108 @@
         <div class="actions">
             @if (isPrincipalOrSupervisor)
             {
-                <a href="/assignments" class="btn primary">+ Assign Assessment</a>
-                @if (Model.PrincipalMetrics?.PendingReviewsCount > 0)
+                @if (!isReadOnlyRole)
                 {
-                    <a href="/reviews" class="btn" style="background:#fef3c7; color:#92400e; border-color:#fcd34d;">
-                        Pending Reviews (@Model.PrincipalMetrics.PendingReviewsCount)
-                    </a>
+                    <a href="/assignments" class="btn primary">+ Assign Assessment</a>
+                    @if (Model.PrincipalMetrics?.PendingReviewsCount > 0)
+                    {
+                        <a href="/reviews" class="btn" style="background:#fef3c7; color:#92400e; border-color:#fcd34d;">
+                            Pending Reviews (@Model.PrincipalMetrics.PendingReviewsCount)
+                        </a>
+                    }
                 }
+                <a href="/analytics" class="btn">Detailed Analytics</a>
                 <a href="/reports" class="btn">View Reports</a>
             }
             else
             {
                 <a href="/tasks" class="btn primary">Open My Tasks</a>
+                <a href="/analytics" class="btn">My Progress</a>
                 <a href="/calendar" class="btn">View Schedule</a>
             }
         </div>
     </div>
 
-    @if (isPrincipalOrSupervisor && Model.PrincipalMetrics != null)
+    @if (analyticsVm != null)
     {
-        <!-- 4 KPI Metrics: Principal & Supervisory Leadership -->
-        <div class="grid cols4">
-            <a href="/reviews" class="card metric clickable" title="View all pending reviews">
-                <div class="mi">⏱️</div>
-                <div class="k">Pending Reviews</div>
-                <div class="v" id="metric-pending-reviews-count">@Model.PrincipalMetrics.PendingReviewsCount</div>
-                <div class="sub">Submitted & awaiting approval →</div>
-            </a>
-            <a href="/tasks?tab=overdue" class="card metric clickable" title="View overdue evaluations">
-                <div class="mi">⚑</div>
-                <div class="k">Overdue Assessments</div>
-                <div class="v" id="metric-overdue-count">@Model.PrincipalMetrics.OverdueTasksCount</div>
-                <div class="sub">Past scheduled due date →</div>
-            </a>
-            <a href="/reviews" class="card metric clickable" title="View submitted evaluations awaiting sign-off">
-                <div class="mi">📥</div>
-                <div class="k">Submitted for Review</div>
-                <div class="v" id="metric-submitted-count">@Model.PrincipalMetrics.SubmittedTasksCount</div>
-                <div class="sub">Awaiting supervisory sign-off →</div>
-            </a>
-            <a href="/assessments?status=Approved" class="card metric clickable" title="View approved evaluations">
-                <div class="mi">✅</div>
-                <div class="k">Approved Assessments</div>
-                <div class="v" id="metric-approved-count">@Model.PrincipalMetrics.ApprovedAssessmentsCount</div>
-                <div class="sub">Officially completed & signed off →</div>
-            </a>
-        </div>
+        @if (analyticsVm.IsUnauthorized)
+        {
+            <div class="callout" style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;">
+                <b>Access Denied:</b> @analyticsVm.ErrorMessage
+            </div>
+        }
+        else
+        {
+            @await Html.PartialAsync("_AnalyticsDashboardPartial", analyticsVm)
+
+            <div style="margin-bottom: 18px; display: flex; justify-content: flex-end;">
+                <a href="/analytics" class="btn sm" style="white-space: normal; text-align: center; max-width: 100%;">Open Full Analytics Workspace →</a>
+            </div>
+        }
     }
-    else if (Model.CoordinatorMetrics != null)
+
+    @if (analyticsVm == null || !analyticsVm.IsUnauthorized)
     {
-        <!-- 4 KPI Metrics: Coordinator & Evaluator Operations -->
-        <div class="grid cols4">
-            <a href="/tasks" class="card metric clickable" title="View tasks requiring action">
-                <div class="mi">📝</div>
-                <div class="k">Requires Action</div>
-                <div class="v" id="metric-action-required-count">@Model.CoordinatorMetrics.ActionRequiredCount</div>
-                <div class="sub">Scheduled, draft or returned →</div>
-            </a>
-            <a href="/tasks?tab=today" class="card metric clickable" title="View evaluations due today">
-                <div class="mi">⏱️</div>
-                <div class="k">Due Today</div>
-                <div class="v" id="metric-due-today-count">@Model.CoordinatorMetrics.DueTodayCount</div>
-                <div class="sub">Targeted for completion today →</div>
-            </a>
-            <a href="/tasks?tab=returned" class="card metric clickable" title="View evaluations returned for revision">
-                <div class="mi">⚑</div>
-                <div class="k">Returned for Revision</div>
-                <div class="v" id="metric-returned-count">@Model.CoordinatorMetrics.ReturnedCount</div>
-                <div class="sub">Needs corrective update →</div>
-            </a>
-            <a href="/assessments" class="card metric clickable" title="View completed evaluations">
-                <div class="mi">✅</div>
-                <div class="k">Completed / Submitted</div>
-                <div class="v" id="metric-completed-count">@Model.CoordinatorMetrics.CompletedCount</div>
-                <div class="sub">Submitted or approved →</div>
-            </a>
-        </div>
-    }
-    else
-    {
-        <!-- Fallback Default Metrics -->
-        <div class="grid cols4">
-            <a href="/tasks" class="card metric clickable">
-                <div class="mi">🗂️</div>
-                <div class="k">Assigned Tasks</div>
-                <div class="v" id="metric-assigned-count">0</div>
-                <div class="sub">Across visible assignments →</div>
-            </a>
-            <a href="/assessments" class="card metric clickable">
-                <div class="mi">✅</div>
-                <div class="k">Completed</div>
-                <div class="v" id="metric-completed-count">0</div>
-                <div class="sub">Submitted or reviewed →</div>
-            </a>
-            <a href="/tasks" class="card metric clickable">
-                <div class="mi">⏱️</div>
-                <div class="k">Awaiting Action</div>
-                <div class="v" id="metric-pending-count">0</div>
-                <div class="sub">Scheduled or in-progress →</div>
-            </a>
-            <a href="/tasks?tab=overdue" class="card metric clickable">
-                <div class="mi">⚑</div>
-                <div class="k">Overdue Items</div>
-                <div class="v" id="metric-overdue-count">0</div>
-                <div class="sub">Requires immediate review →</div>
-            </a>
-        </div>
+        @if (isPrincipalOrSupervisor && Model.PrincipalMetrics != null)
+        {
+            <!-- Operational Summary Cards: Principal & Supervisory Leadership -->
+            <div class="grid cols4" style="margin-bottom: 18px;">
+                <a href="/reviews" class="card metric clickable" title="View all pending reviews">
+                    <div class="mi">⏱️</div>
+                    <div class="k">Pending Reviews</div>
+                    <div class="v" id="metric-pending-reviews-count">@Model.PrincipalMetrics.PendingReviewsCount</div>
+                    <div class="sub">Submitted & awaiting approval →</div>
+                </a>
+                <a href="/tasks?tab=overdue" class="card metric clickable" title="View overdue evaluations">
+                    <div class="mi">⚑</div>
+                    <div class="k">Overdue Assessments</div>
+                    <div class="v" id="metric-overdue-count">@Model.PrincipalMetrics.OverdueTasksCount</div>
+                    <div class="sub">Past scheduled due date →</div>
+                </a>
+                <a href="/reviews" class="card metric clickable" title="View submitted evaluations awaiting sign-off">
+                    <div class="mi">📥</div>
+                    <div class="k">Submitted for Review</div>
+                    <div class="v" id="metric-submitted-count">@Model.PrincipalMetrics.SubmittedTasksCount</div>
+                    <div class="sub">Awaiting supervisory sign-off →</div>
+                </a>
+                <a href="/assessments?status=Approved" class="card metric clickable" title="View approved evaluations">
+                    <div class="mi">✅</div>
+                    <div class="k">Approved Assessments</div>
+                    <div class="v" id="metric-approved-count">@Model.PrincipalMetrics.ApprovedAssessmentsCount</div>
+                    <div class="sub">Officially completed & signed off →</div>
+                </a>
+            </div>
+        }
+        else if (Model.CoordinatorMetrics != null)
+        {
+            <!-- Operational Summary Cards: Coordinator & Evaluator Operations -->
+            <div class="grid cols4" style="margin-bottom: 18px;">
+                <a href="/tasks" class="card metric clickable" title="View tasks requiring action">
+                    <div class="mi">📝</div>
+                    <div class="k">Requires Action</div>
+                    <div class="v" id="metric-action-required-count">@Model.CoordinatorMetrics.ActionRequiredCount</div>
+                    <div class="sub">Scheduled, draft or returned →</div>
+                </a>
+                <a href="/tasks?tab=today" class="card metric clickable" title="View evaluations due today">
+                    <div class="mi">⏱️</div>
+                    <div class="k">Due Today</div>
+                    <div class="v" id="metric-due-today-count">@Model.CoordinatorMetrics.DueTodayCount</div>
+                    <div class="sub">Targeted for completion today →</div>
+                </a>
+                <a href="/tasks?tab=returned" class="card metric clickable" title="View evaluations returned for revision">
+                    <div class="mi">⚑</div>
+                    <div class="k">Returned for Revision</div>
+                    <div class="v" id="metric-returned-count">@Model.CoordinatorMetrics.ReturnedCount</div>
+                    <div class="sub">Needs corrective update →</div>
+                </a>
+                <a href="/assessments" class="card metric clickable" title="View completed evaluations">
+                    <div class="mi">✅</div>
+                    <div class="k">Completed / Submitted</div>
+                    <div class="v" id="metric-completed-count">@Model.CoordinatorMetrics.CompletedCount</div>
+                    <div class="sub">Submitted or approved →</div>
+                </a>
+            </div>
+        }
     }
 
     <div style="height: 20px;"></div>

@@ -1,0 +1,655 @@
+@using System.Text.Json
+@using EduScope.Application.Common.Helpers
+@using EduScope.Contracts.Dashboard
+@model EduScope.Web.Models.AnalyticsDashboardViewModel
+@{
+    var a = Model.Analytics;
+    var f = Model.Filter;
+    var ctx = a?.Context;
+    var meta = a?.Metadata;
+    var tzId = ctx?.SchoolTimeZoneId ?? SchoolDateTimeHelper.DefaultTimeZoneId;
+    var localToday = SchoolDateTimeHelper.GetLocalToday(tzId);
+    var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+}
+
+@if (Model.RequiresSupportContext)
+{
+    <div class="callout" id="analytics-support-context-callout" style="margin-bottom:16px;">
+        <b>Support Context Required:</b> @(Model.ErrorMessage ?? "Select an authorized tenant or school support context before viewing school analytics.")
+    </div>
+}
+else if (Model.IsUnauthorized)
+{
+    <div class="callout" id="analytics-unauthorized-callout" style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;">
+        <b>Access Denied:</b> @(Model.ErrorMessage ?? "You do not have permission to view these analytics.")
+    </div>
+}
+else if (a != null && ctx != null && meta != null)
+{
+    <div data-dashboard-analytics-root data-analytics-endpoint="@Model.DataEndpoint">
+        @if (Model.ShowHeader)
+        {
+            <div class="page-head">
+                <div>
+                    <div class="eyebrow">@ctx.RoleDisplay · @ctx.SchoolName</div>
+                    <h1>@(ctx.DashboardMode == "Teacher" ? "My Progress Dashboard" : (ctx.DashboardMode == "Coordinator" ? "My Work & Analytics" : (ctx.DashboardMode == "Owner" ? "Organization Analytics" : "Academic Analytics & Insights")))</h1>
+                    <p class="lead">
+                        @(ctx.DashboardMode == "Teacher"
+                            ? "Track your assigned forms, released observation feedback, and improvement actions."
+                            : (ctx.DashboardMode == "Coordinator"
+                                ? "Monitor your assigned evaluations, turnaround progress, returned items, and deadlines."
+                                : "Live academic progress, status distribution, completion trends, and items needing attention."))
+                    </p>
+                </div>
+                <div class="actions">
+                    @if (ctx.DashboardMode != "Teacher")
+                    {
+                        <a href="/reports" class="btn">Open Reports →</a>
+                    }
+                    else
+                    {
+                        <a href="/teacher-forms" class="btn">My Forms →</a>
+                        <a href="/observations" class="btn primary">My Observations →</a>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- Freshness & Context Bar -->
+        <div class="analytics-freshness-bar" id="analytics-freshness-bar">
+            <div>
+                <strong>Scope: <span id="analytics-scope-summary">@ctx.ScopeSummary</span></strong>
+                <span class="subtle"> · Period: <strong id="analytics-period-summary">@ctx.PeriodSummary</strong></span>
+                <span class="subtle"> · Session: <strong id="analytics-session-summary">@ctx.SessionSummary</strong></span>
+                @if (ctx.IsReadOnly)
+                {
+                    <span class="tag blue" style="margin-left:6px;">Read-Only</span>
+                }
+            </div>
+            <div class="analytics-freshness-actions">
+                <span class="analytics-loading-pill" id="analytics-loading-indicator" hidden>Updating...</span>
+                <span class="subtle small" title="@ctx.FreshnessNote">
+                    Last updated: <strong id="analytics-last-updated">@ctx.LastUpdatedDisplay</strong>
+                </span>
+                <button type="button" class="btn sm" id="btn-refresh-analytics">↻ Refresh Data</button>
+            </div>
+        </div>
+
+        <div class="callout" id="analytics-error-banner" hidden style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;"></div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+        {
+            <div class="callout" style="background:#fde8e8; border-color:#f5c2c7; color:#b63f4b; margin-bottom:16px;">
+                <b>Notice:</b> @Model.ErrorMessage
+            </div>
+        }
+
+        <!-- Role-Appropriate Shared Filter Bar -->
+        @if (Model.ShowFilters)
+        {
+            <div class="card card-pad" style="margin-bottom:16px;">
+                <form id="analytics-filter-form" method="get">
+                    <div class="report-filter-grid">
+                        <div class="field">
+                            <label for="ana-date-from">Date From</label>
+                            <input id="ana-date-from" name="dateFrom" type="date" class="input"
+                                   value="@(f.DateFrom?.ToString("yyyy-MM-dd") ?? "")" />
+                        </div>
+
+                        <div class="field">
+                            <label for="ana-date-to">Date To</label>
+                            <input id="ana-date-to" name="dateTo" type="date" class="input"
+                                   value="@(f.DateTo?.ToString("yyyy-MM-dd") ?? "")" />
+                        </div>
+
+                        @if (meta.ShowSessionFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-session">Academic Session</label>
+                                <select id="ana-session" name="academicSessionId" class="input">
+                                    <option value="">All Sessions</option>
+                                    @foreach (var ses in meta.AcademicSessions)
+                                    {
+                                        <option value="@ses.Id" selected="@(f.AcademicSessionId == ses.Id)">
+                                            @ses.Name@(ses.IsCurrent ? " (Current)" : "")
+                                        </option>
+                                    }
+                                </select>
+                                <div class="subtle small">Older records without an assigned session appear under All Sessions.</div>
+                            </div>
+                        }
+
+                        @if (meta.ShowSchoolFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-school">School</label>
+                                <select id="ana-school" name="schoolId" class="input">
+                                    <option value="">All Authorized Schools</option>
+                                    @foreach (var s in meta.Schools)
+                                    {
+                                        <option value="@s.Id" selected="@(f.SchoolId == s.Id)">@s.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowBranchFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-branch">Campus</label>
+                                <select id="ana-branch" name="branchId" class="input">
+                                    <option value="">All Authorized Campuses</option>
+                                    @foreach (var b in meta.Branches)
+                                    {
+                                        <option value="@b.Id" data-parent-id="@b.ParentId" selected="@(f.BranchId == b.Id)">@b.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowGradeFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-grade">Grade</label>
+                                <select id="ana-grade" name="gradeClassId" class="input">
+                                    <option value="">All Grades</option>
+                                    @foreach (var g in meta.Grades)
+                                    {
+                                        <option value="@g.Id" selected="@(f.GradeClassId == g.Id)">@g.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowSectionFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-section">Section</label>
+                                <select id="ana-section" name="classSectionId" class="input">
+                                    <option value="">All Sections</option>
+                                    @foreach (var sec in meta.Sections)
+                                    {
+                                        <option value="@sec.Id" data-parent-id="@sec.ParentId" selected="@(f.ClassSectionId == sec.Id)">@sec.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowSubjectFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-subject">Subject</label>
+                                <select id="ana-subject" name="subjectId" class="input">
+                                    <option value="">All Subjects</option>
+                                    @foreach (var sub in meta.Subjects)
+                                    {
+                                        <option value="@sub.Id" selected="@(f.SubjectId == sub.Id)">@sub.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowCoordinatorFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-coordinator">Coordinator</label>
+                                <select id="ana-coordinator" name="coordinatorId" class="input">
+                                    <option value="">All Coordinators</option>
+                                    @foreach (var c in meta.Coordinators)
+                                    {
+                                        <option value="@c.Id" selected="@(f.CoordinatorId == c.Id)">@c.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (meta.ShowTeacherFilter)
+                        {
+                            <div class="field">
+                                <label for="ana-teacher">Teacher</label>
+                                <select id="ana-teacher" name="teacherId" class="input">
+                                    <option value="">All Teachers</option>
+                                    @foreach (var t in meta.Teachers)
+                                    {
+                                        <option value="@t.Id" selected="@(f.TeacherId == t.Id)">@t.Name</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+
+                        @if (a.CompletionTrend != null)
+                        {
+                            <div class="field">
+                                <label for="ana-granularity">Trend Grouping</label>
+                                <select id="ana-granularity" name="granularity" class="input">
+                                    <option value="month" selected="@(ctx.Granularity == "month")">Monthly</option>
+                                    <option value="week" selected="@(ctx.Granularity == "week")">Weekly</option>
+                                </select>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="report-filter-actions">
+                        <div class="report-preset-group">
+                            <span class="subtle small" style="margin-right:4px;">Quick period:</span>
+                            <button type="button" class="btn sm" data-date-preset="month" data-local-today="@localToday.ToString("yyyy-MM-dd")">This Month</button>
+                            <button type="button" class="btn sm" data-date-preset="30d" data-local-today="@localToday.ToString("yyyy-MM-dd")">Last 30 Days</button>
+                            <button type="button" class="btn sm" data-date-preset="all" data-local-today="@localToday.ToString("yyyy-MM-dd")">All Dates</button>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" class="btn" id="btn-clear-analytics">Clear Filters</button>
+                            <button type="submit" class="btn primary" id="btn-apply-analytics">Apply Filters</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        }
+
+        <!-- Role KPI Cards -->
+        <div class="analytics-kpi-grid" id="analytics-kpi-grid">
+            @foreach (var k in a.Kpis)
+            {
+                var valColor = k.Tone switch
+                {
+                    "green" => "var(--green)",
+                    "blue" => "var(--blue)",
+                    "amber" => "var(--amber)",
+                    "red" => "var(--red)",
+                    "purple" => "var(--purple)",
+                    _ => "var(--ink)"
+                };
+
+                if (!string.IsNullOrEmpty(k.DrillDownUrl))
+                {
+                    <a href="@k.DrillDownUrl" class="card metric clickable" data-kpi-key="@k.Key">
+                        <div class="k">@k.Title</div>
+                        <div class="v" style="color:@valColor;">@k.ValueDisplay</div>
+                        <div class="sub">@k.Subtext</div>
+                    </a>
+                }
+                else
+                {
+                    <div class="card metric" data-kpi-key="@k.Key">
+                        <div class="k">@k.Title</div>
+                        <div class="v" style="color:@valColor;">@k.ValueDisplay</div>
+                        <div class="sub">@k.Subtext</div>
+                    </div>
+                }
+            }
+        </div>
+
+        <!-- Primary Charts Row -->
+        @if (a.AssessmentStatusDistribution != null || a.CompletionTrend != null)
+        {
+            <div class="analytics-charts-grid">
+                @if (a.AssessmentStatusDistribution != null)
+                {
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2 class="section-title">@a.AssessmentStatusDistribution.Title</h2>
+                                <div class="chart-card-sub">@a.AssessmentStatusDistribution.DateBasisLabel</div>
+                            </div>
+                        </div>
+                        <div class="card-pad" id="chart-status-distribution"></div>
+                    </div>
+                }
+
+                @if (a.CompletionTrend != null)
+                {
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2 class="section-title">@a.CompletionTrend.Title</h2>
+                                <div class="chart-card-sub">@a.CompletionTrend.CohortDateBasisLabel</div>
+                            </div>
+                        </div>
+                        <div class="card-pad" id="chart-completion-trend"></div>
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Needs Attention Section -->
+        <div class="card" style="margin-bottom:18px;">
+            <div class="card-head">
+                <div>
+                    <h2 class="section-title">Needs Attention</h2>
+                    <div class="chart-card-sub">Direct links to actionable records in your authorized scope</div>
+                </div>
+            </div>
+            <div class="card-pad" id="analytics-needs-attention">
+                @if (a.NeedsAttention.Count == 0)
+                {
+                    <div class="empty-state" style="padding:20px; text-align:center; color:var(--muted);">
+                        <strong>Nothing urgent right now</strong>
+                        <div class="subtle small" style="margin-top:4px;">All items in the selected period are on track.</div>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var item in a.NeedsAttention)
+                    {
+                        var badgeTone = item.Tone switch { "red" => "red", "blue" => "blue", "purple" => "purple", _ => "amber" };
+                        <div class="attention-row">
+                            <div class="attention-main">
+                                <div class="attention-cat">
+                                    <span class="tag @badgeTone">@item.Category</span>
+                                    @if (!string.IsNullOrEmpty(item.DueLabel))
+                                    {
+                                        <span class="subtle small">@item.DueLabel</span>
+                                    }
+                                </div>
+                                <strong>@item.Title</strong>
+                                <div class="subtle small">@item.Detail</div>
+                            </div>
+                            <a href="@item.DrillDownUrl" class="btn sm">@item.ActionLabel</a>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        @if (Model.ShowDetailedSections)
+        {
+            <!-- School Comparison (Owner / Principal / ManagementViewer) -->
+            @if (a.SchoolComparison != null)
+            {
+                <div class="card" style="margin-bottom:18px;">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="section-title">@a.SchoolComparison.Title</h2>
+                            <div class="chart-card-sub">@a.SchoolComparison.DateBasisLabel</div>
+                        </div>
+                        <div class="analytics-sort-group">
+                            <button type="button" class="btn sm primary" data-school-sort="completion">Sort: Completion</button>
+                            <button type="button" class="btn sm" data-school-sort="score">Sort: Avg Score</button>
+                            <button type="button" class="btn sm" data-school-sort="overdue">Sort: Overdue</button>
+                        </div>
+                    </div>
+                    <div class="card-pad">
+                        @if (a.SchoolComparison.IsSingleSchool)
+                        {
+                            <div class="callout" style="margin-bottom:12px;">
+                                Showing performance overview for your single authorized school. Additional schools added to this organization will appear automatically for comparison.
+                            </div>
+                        }
+                        <div id="chart-school-comparison" style="margin-bottom:16px;"></div>
+                        <div id="analytics-school-comparison-table">
+                            @if (a.SchoolComparison.Schools.Count > 0)
+                            {
+                                <div class="table-wrap">
+                                    <table class="tbl">
+                                        <thead>
+                                            <tr>
+                                                <th>School</th>
+                                                <th>Assessments</th>
+                                                <th>Approved</th>
+                                                <th>Completion</th>
+                                                <th>Avg Score</th>
+                                                <th>Overdue</th>
+                                                <th>Open Actions</th>
+                                                <th></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var s in a.SchoolComparison.Schools)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        <strong>@s.SchoolName</strong>
+                                                        <div class="subtle small">@s.SchoolCode · @s.BranchCount campus(es)</div>
+                                                    </td>
+                                                    <td><strong>@s.AssessmentCount</strong><div class="subtle small">@s.ScheduledTasksCount task(s)</div></td>
+                                                    <td><span class="tag green">@s.ApprovedCount</span></td>
+                                                    <td>@(s.CompletionRate.HasValue ? $"{s.CompletionRate:0.#}%" : "N/A")</td>
+                                                    <td>
+                                                        @(s.AverageApprovedScore.HasValue ? $"{s.AverageApprovedScore:0.##}%" : "N/A")
+                                                        <div class="subtle small">@s.ScoredAssessmentsCount scored</div>
+                                                    </td>
+                                                    <td>
+                                                        @if (s.OverdueAssessmentsCount > 0)
+                                                        {
+                                                            <span class="tag red">@s.OverdueAssessmentsCount</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>0</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @s.OpenCorrectiveActionsCount
+                                                        @if (s.OverdueCorrectiveActionsCount > 0)
+                                                        {
+                                                            <span class="tag red">@s.OverdueCorrectiveActionsCount overdue</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (!string.IsNullOrEmpty(s.DrillDownUrl))
+                                                        {
+                                                            <a href="@s.DrillDownUrl" class="btn sm">Drill Down →</a>
+                                                        }
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Coordinator Workload & Teacher Observation Quality -->
+            @if (a.CoordinatorComparison != null || a.TeacherObservations != null)
+            {
+                <div class="analytics-charts-grid">
+                    @if (a.CoordinatorComparison != null)
+                    {
+                        <div class="card">
+                            <div class="card-head">
+                                <div>
+                                    <h2 class="section-title">@a.CoordinatorComparison.Title</h2>
+                                    <div class="chart-card-sub">@a.CoordinatorComparison.GrainLabel</div>
+                                </div>
+                                <a href="/reports?report=coordinator-workload" class="btn sm">Full Report →</a>
+                            </div>
+                            <div class="card-pad" id="chart-coordinator-workload"></div>
+                        </div>
+                    }
+
+                    @if (a.TeacherObservations != null)
+                    {
+                        <div class="card">
+                            <div class="card-head">
+                                <div>
+                                    <h2 class="section-title">@a.TeacherObservations.Title</h2>
+                                    <div class="chart-card-sub">@a.TeacherObservations.DateBasisLabel</div>
+                                </div>
+                                <a href="/observations" class="btn sm">Observations →</a>
+                            </div>
+                            <div class="card-pad">
+                                <div class="analytics-mini-stats" id="analytics-obs-summary" style="margin-bottom:12px;">
+                                    @if (a.TeacherObservations.IsTeacherSelfView)
+                                    {
+                                        <span>Released: <strong>@a.TeacherObservations.ReleasedCount</strong></span>
+                                        <span>Acknowledged: <strong>@a.TeacherObservations.AcknowledgedCount</strong></span>
+                                        <span>Awaiting Ack: <strong>@a.TeacherObservations.ReleasedNotAcknowledgedCount</strong></span>
+                                        <span>Avg Score: <strong>@(a.TeacherObservations.AverageApprovedScore.HasValue ? $"{a.TeacherObservations.AverageApprovedScore:0.##}%" : "N/A")</strong></span>
+                                    }
+                                    else
+                                    {
+                                        <span>Total: <strong>@a.TeacherObservations.TotalObservationsCount</strong></span>
+                                        <span>Approved: <strong>@a.TeacherObservations.ApprovedCount</strong></span>
+                                        <span>Awaiting Release: <strong>@a.TeacherObservations.AwaitingReleaseCount</strong></span>
+                                        <span>Acknowledged: <strong>@a.TeacherObservations.AcknowledgedCount</strong></span>
+                                        <span>Avg Score: <strong>@(a.TeacherObservations.AverageApprovedScore.HasValue ? $"{a.TeacherObservations.AverageApprovedScore:0.##}%" : "N/A")</strong></span>
+                                    }
+                                </div>
+                                <div id="chart-observation-status"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <!-- Corrective Actions Status & Priority -->
+            @if (a.CorrectiveActions != null)
+            {
+                <div class="analytics-charts-grid">
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2 class="section-title">@a.CorrectiveActions.Title — Current Status</h2>
+                                <div class="chart-card-sub">@a.CorrectiveActions.DateBasisLabel</div>
+                            </div>
+                            <a href="/corrective-actions" class="btn sm">Open Tracker →</a>
+                        </div>
+                        <div class="card-pad">
+                            <div class="analytics-mini-stats" id="analytics-ca-summary" style="margin-bottom:12px;">
+                                <span>Total: <strong>@a.CorrectiveActions.TotalActionsCount</strong></span>
+                                <span>Open: <strong>@a.CorrectiveActions.OpenCount</strong></span>
+                                <span>In Progress: <strong>@a.CorrectiveActions.InProgressCount</strong></span>
+                                <span>Awaiting Verify: <strong>@a.CorrectiveActions.AwaitingVerificationCount</strong></span>
+                                <span>Returned: <strong>@a.CorrectiveActions.ReturnedForWorkCount</strong></span>
+                                <span>Overdue: <strong style="color:@(a.CorrectiveActions.OverdueOpenCount > 0 ? "var(--red)" : "inherit");">@a.CorrectiveActions.OverdueOpenCount</strong></span>
+                                <span>Closure: <strong>@(a.CorrectiveActions.ClosureRate.HasValue ? $"{a.CorrectiveActions.ClosureRate:0.#}% ({a.CorrectiveActions.ClosedCount}/{a.CorrectiveActions.EligibleForClosureCount})" : "N/A")</strong></span>
+                            </div>
+                            <div id="chart-corrective-status"></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <h2 class="section-title">@a.CorrectiveActions.Title by Priority</h2>
+                                <div class="chart-card-sub">Current state &amp; overdue breakdown by severity</div>
+                            </div>
+                        </div>
+                        <div class="card-pad" id="chart-corrective-priority"></div>
+                    </div>
+                </div>
+            }
+
+            <!-- Student Assessment Progress -->
+            @if (a.StudentProgress != null)
+            {
+                <div class="card" style="margin-bottom:18px;">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="section-title">@a.StudentProgress.Title</h2>
+                            <div class="chart-card-sub">Distinct students assessed vs individual student assessment instances</div>
+                        </div>
+                        <a href="/reports?report=student-assessments" class="btn sm">Student Report →</a>
+                    </div>
+                    <div class="card-pad" id="analytics-student-summary">
+                        <div class="analytics-mini-stats">
+                            <span>Tasks: <strong>@a.StudentProgress.ScheduledTasksCount</strong></span>
+                            <span>Distinct Students: <strong>@a.StudentProgress.DistinctStudentsAssessed</strong></span>
+                            <span>Individual Assessments: <strong>@a.StudentProgress.AssessmentCount</strong></span>
+                            <span>Completion: <strong>@(a.StudentProgress.CompletionRate.HasValue ? $"{a.StudentProgress.CompletionRate:0.#}% ({a.StudentProgress.ApprovedCount}/{a.StudentProgress.AssessmentCount})" : "N/A")</strong></span>
+                            <span>Avg Score: <strong>@(a.StudentProgress.AverageApprovedScore.HasValue ? $"{a.StudentProgress.AverageApprovedScore:0.##}%" : "N/A")</strong></span>
+                        </div>
+                        @if (a.StudentProgress.GradeSectionSummaries.Count > 0)
+                        {
+                            <div class="table-wrap" style="margin-top:10px;">
+                                <table class="tbl">
+                                    <thead>
+                                        <tr>
+                                            <th>Grade / Section</th>
+                                            <th>Tasks</th>
+                                            <th>Students</th>
+                                            <th>Assessments</th>
+                                            <th>Approved</th>
+                                            <th>Overdue</th>
+                                            <th>Completion</th>
+                                            <th>Avg Score</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var g in a.StudentProgress.GradeSectionSummaries)
+                                        {
+                                            <tr>
+                                                <td><strong>@g.GradeName</strong>@(g.SectionName != "-" ? $" · {g.SectionName}" : "")</td>
+                                                <td>@g.ScheduledTasksCount</td>
+                                                <td>@g.DistinctStudentsAssessed</td>
+                                                <td><strong>@g.AssessmentCount</strong></td>
+                                                <td><span class="tag green">@g.ApprovedCount</span></td>
+                                                <td>
+                                                    @if (g.OverdueCount > 0)
+                                                    {
+                                                        <span class="tag red">@g.OverdueCount</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span>0</span>
+                                                    }
+                                                </td>
+                                                <td>@(g.CompletionRate.HasValue ? $"{g.CompletionRate:0.#}%" : "N/A")</td>
+                                                <td>@(g.AverageApprovedScore.HasValue ? $"{g.AverageApprovedScore:0.##}%" : "N/A")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="chart-empty-state" style="padding:20px;">
+                                <div class="chart-empty-title">No student assessments for this period</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <!-- Teacher Forms Submission Progress -->
+            @if (a.TeacherFormsProgress != null)
+            {
+                <div class="card" style="margin-bottom:18px;">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="section-title">@a.TeacherFormsProgress.Title</h2>
+                            <div class="chart-card-sub">@a.TeacherFormsProgress.DateBasisLabel</div>
+                        </div>
+                        <a href="/teacher-forms" class="btn sm">Teacher Forms →</a>
+                    </div>
+                    <div class="card-pad" id="analytics-teacher-forms-summary">
+                        <div class="analytics-mini-stats">
+                            <span>Total Forms: <strong>@a.TeacherFormsProgress.TotalFormsCount</strong></span>
+                            <span>Draft: <strong>@a.TeacherFormsProgress.DraftCount</strong></span>
+                            <span>Submitted: <strong>@a.TeacherFormsProgress.SubmittedCount</strong></span>
+                            <span>Reviewed: <strong>@a.TeacherFormsProgress.ReviewedCount</strong></span>
+                            <span>Overdue Drafts: <strong style="color:@(a.TeacherFormsProgress.OverdueDraftCount > 0 ? "var(--red)" : "inherit");">@a.TeacherFormsProgress.OverdueDraftCount</strong></span>
+                            <span>Submission Rate: <strong>@(a.TeacherFormsProgress.SubmissionRate.HasValue ? $"{a.TeacherFormsProgress.SubmissionRate:0.#}% ({a.TeacherFormsProgress.SubmittedCount + a.TeacherFormsProgress.ReviewedCount}/{a.TeacherFormsProgress.TotalFormsCount})" : "N/A")</strong></span>
+                        </div>
+                        <div class="subtle small" style="margin-top:8px;">@a.TeacherFormsProgress.LimitationNote</div>
+                        @if (a.TeacherFormsProgress.RecentItems.Count > 0)
+                        {
+                            <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+                                @foreach (var item in a.TeacherFormsProgress.RecentItems)
+                                {
+                                    var tagCls = item.Status == "Draft" ? (item.IsOverdue ? "red" : "amber") : (item.Status == "Reviewed" ? "green" : "blue");
+                                    <div class="attention-row">
+                                        <div class="attention-main">
+                                            <div class="attention-cat">
+                                                <span class="tag @tagCls">@item.Status</span>
+                                                <span class="subtle small">@item.GradeSubjectLabel</span>
+                                            </div>
+                                            <strong>@item.Title</strong>
+                                            <div class="subtle small">@item.TeacherName@(item.DueDate.HasValue ? $" · Due {item.DueDate.Value:MMM d, yyyy}" : "")</div>
+                                        </div>
+                                        <a href="@item.DrillDownUrl" class="btn sm">@(item.Status == "Draft" ? "Open →" : "View →")</a>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+
+        <script type="application/json" id="analytics-initial-data">@Html.Raw(JsonSerializer.Serialize(a, jsonOptions))</script>
+    </div>
+}

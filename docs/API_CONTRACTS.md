@@ -174,7 +174,9 @@
 - `GET /api/v1/actions` — Corrective actions list.
 - `POST /api/v1/actions` — Create corrective action.
 
-### Reports & Documents
+### Reports, Dashboards & Documents
+- `GET /api/v1/dashboard/summary` — Role-tailored operational dashboard summary (`DashboardSummaryDto`, `Cache-Control: private, no-store`).
+- `GET /api/v1/dashboard/analytics` — Role-tailored real-time SQL-backed analytics snapshot (`DashboardAnalyticsDto`: KPIs, assessment status distribution, ScheduledDate cohort completion trend vs approval decision events, coordinator comparison, teacher observation quality, student progress, corrective actions by status & priority, school comparison, teacher forms progress, Needs Attention, authorized filter metadata, and school-local freshness timestamp; `Cache-Control: private, no-store`).
 - `GET /api/v1/reports/metadata` — Authorized report choices, schools, campuses, sessions, grades, sections, subjects, and staff filter options (`TSK-701`).
 - `GET /api/v1/reports/assessment-summary` — School Assessment Summary KPIs and paged rows (`RPT-701-01`).
 - `GET /api/v1/reports/coordinator-workload` — Coordinator Work Summary KPIs and paged coordinator metrics (`RPT-701-02`).
