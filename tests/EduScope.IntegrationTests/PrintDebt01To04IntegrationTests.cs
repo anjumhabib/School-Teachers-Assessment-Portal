@@ -1,0 +1,231 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using EduScope.Application.Common.Helpers;
+using EduScope.Contracts.Auth;
+using EduScope.Contracts.Common;
+using EduScope.Contracts.Students;
+using EduScope.Contracts.Tasks;
+using EduScope.Contracts.Templates;
+using EduScope.Contracts.Tenancy;
+using EduScope.Domain.Enums;
+using EduScope.IntegrationTests.Infrastructure;
+using Xunit;
+
+namespace EduScope.IntegrationTests;
+
+[Collection(EduScopeTestCollection.Name)]
+public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFactory>
+{
+    private readonly EduScopeApiTestFactory _factory;
+    private readonly HttpClient _client;
+
+    public PrintDebt01To04IntegrationTests(EduScopeApiTestFactory factory)
+    {
+        _factory = factory;
+        _client = factory.CreateClient();
+    }
+
+    private async Task<string> GetTokenAsync(string email, string password = "Password123!")
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, password));
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
+        return body!.Data!.Token;
+    }
+
+    private async Task<T> SendGetAsync<T>(string url, string token)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var resp = await _client.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+        var body = await resp.Content.ReadFromJsonAsync<ApiResponse<T>>();
+        return body!.Data!;
+    }
+
+    private async Task<HttpResponseMessage> SendPostAsync(string url, string token, object payload)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Content = JsonContent.Create(payload);
+        return await _client.SendAsync(req);
+    }
+
+    [Fact]
+    public async Task PrintDebt01_FourStudentMixedStatusBatch_PreservesIdentityStatusNumericZeroAndNaReason()
+    {
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+        var srCoordToken = await GetTokenAsync("farah@greenfield.edu.pk");
+        var coordToken = await GetTokenAsync("sana@greenfield.edu.pk");
+        var teacherToken = await GetTokenAsync("ayesha@greenfield.edu.pk");
+        var beaconCoordToken = await GetTokenAsync("coordinator@beacon.edu.pk");
+
+        var schools = await SendGetAsync<List<SchoolDto>>("/api/v1/schools", principalToken);
+        var school = schools.First();
+        var branch = school.Branches.First();
+        var staff = await SendGetAsync<List<EduScope.Contracts.Staff.StaffDto>>("/api/v1/staff", principalToken);
+        var sana = staff.First(s => s.Email.Equals("sana@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+
+        var sessions = await SendGetAsync<List<EduScope.Contracts.Academic.AcademicSessionDto>>("/api/v1/academic/sessions", principalToken);
+        var currentSession = sessions.First(s => s.IsCurrent);
+        var grades = await SendGetAsync<List<EduScope.Contracts.Academic.GradeClassDto>>("/api/v1/academic/grades", principalToken);
+        var grade = grades.First();
+        var subjects = await SendGetAsync<List<EduScope.Contracts.Academic.SubjectDto>>("/api/v1/academic/subjects", principalToken);
+        var subject = subjects.First();
+
+        // Create section with 4 students
+        var secResp = await SendPostAsync("/api/v1/academic/sections", principalToken, new
+        {
+            gradeClassId = grade.Id,
+            sectionName = $"PrintSec-{Guid.NewGuid().ToString("N")[..4]}",
+            capacity = 30,
+            roomNumber = "P-101"
+        });
+        secResp.EnsureSuccessStatusCode();
+        var section = (await secResp.Content.ReadFromJsonAsync<ApiResponse<EduScope.Contracts.Academic.ClassSectionDto>>())!.Data!;
+
+        var names = new[] { ("Print Alpha", "PR-01"), ("Print Beta", "PR-02"), ("Print Gamma", "PR-03"), ("Print Delta", "PR-04") };
+        foreach (var (fullName, roll) in names)
+        {
+            var stResp = await SendPostAsync("/api/v1/students", principalToken, new CreateStudentRequest
+            {
+                SchoolId = school.Id,
+                BranchId = branch.Id,
+                FullName = fullName,
+                RollNumber = roll,
+                Gender = "Female",
+                GuardianName = "Guardian",
+                GuardianPhone = "0300-1111111",
+                AcademicSessionId = currentSession.Id,
+                ClassSectionId = section.Id
+            });
+            stResp.EnsureSuccessStatusCode();
+        }
+
+        // Create student template
+        var tplResp = await SendPostAsync("/api/v1/assessment-templates", principalToken, new CreateTemplateRequest
+        {
+            Code = $"PRT-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+            Name = "Print Debt Integration Rubric",
+            Category = "Student",
+            TargetType = AssessmentTargetType.Student,
+            TemplateType = TemplateType.Assessment
+        });
+        tplResp.EnsureSuccessStatusCode();
+        var tpl = (await tplResp.Content.ReadFromJsonAsync<ApiResponse<AssessmentTemplateDto>>())!.Data!;
+        var verId = (await SendGetAsync<List<TemplateVersionDto>>($"/api/v1/assessment-templates/{tpl.Id}/versions", principalToken)).First().Id;
+
+        var cNumResp = await SendPostAsync($"/api/v1/assessment-templates/{tpl.Id}/versions/{verId}/criteria", principalToken, new CreateCriterionRequest
+        {
+            Code = "NUM-1",
+            Title = "Numeric Marks",
+            ResponseType = CriterionResponseType.NumericMarks,
+            ScoringMode = CriterionScoringMode.Direct,
+            MinScore = 0,
+            MaxScore = 10,
+            Weight = 1,
+            IsRequired = true,
+            AllowNotApplicable = true,
+            AllowRemarks = true,
+            DisplayOrder = 1
+        });
+        cNumResp.EnsureSuccessStatusCode();
+        var cNum = (await cNumResp.Content.ReadFromJsonAsync<ApiResponse<TemplateCriterionDto>>())!.Data!;
+        (await SendPostAsync($"/api/v1/assessment-templates/{tpl.Id}/versions/{verId}/publish", principalToken, new { })).EnsureSuccessStatusCode();
+
+        var today = SchoolDateTimeHelper.GetLocalToday(branch.TimeZoneId);
+        var planResp = await SendPostAsync("/api/v1/assessment-assignments", principalToken, new CreateAssignmentPlanRequest
+        {
+            Title = "Print Debt 4-Student Batch",
+            TemplateId = tpl.Id,
+            SchoolId = school.Id,
+            BranchId = branch.Id,
+            AcademicSessionId = currentSession.Id,
+            AssigneeUserId = sana.UserId,
+            TargetType = "Student",
+            GradeClassId = grade.Id,
+            ClassSectionId = section.Id,
+            SubjectId = subject.Id,
+            ExecutionMode = "PerStudent",
+            Frequency = "OneTime",
+            StartDate = today,
+            GenerateImmediateOccurrence = true
+        });
+        planResp.EnsureSuccessStatusCode();
+        var plan = (await planResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+
+        var tasks = await SendGetAsync<List<TaskDto>>("/api/v1/tasks/my", coordToken);
+        var batchTask = tasks.First(t => t.AssignmentPlanId == plan.Id);
+        var detail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{batchTask.Id}/details", coordToken);
+        Assert.Equal(4, detail.AssessmentInstances.Count);
+
+        var alpha = detail.AssessmentInstances.First(i => i.TargetDisplayName.Contains("Alpha"));
+        var beta = detail.AssessmentInstances.First(i => i.TargetDisplayName.Contains("Beta"));
+        var gamma = detail.AssessmentInstances.First(i => i.TargetDisplayName.Contains("Gamma"));
+        var delta = detail.AssessmentInstances.First(i => i.TargetDisplayName.Contains("Delta"));
+
+        // Alpha -> Approved (10/10)
+        (await SendPostAsync($"/api/v1/assessments/{alpha.Id}/submit", coordToken, new SubmitAssessmentRequest
+        {
+            EvaluatorRemarks = "Alpha Approved Remarks",
+            Responses = new() { new SaveResponseInput { CriterionId = cNum.Id, NumericScore = 10m, StringValue = "10", Remarks = "Alpha Note" } }
+        })).EnsureSuccessStatusCode();
+        (await SendPostAsync($"/api/v1/assessment-reviews/{alpha.Id}/approve", principalToken, new ApproveAssessmentRequest { Remarks = "Approved by Principal" })).EnsureSuccessStatusCode();
+
+        // Beta -> Submitted (numeric 0)
+        (await SendPostAsync($"/api/v1/assessments/{beta.Id}/submit", coordToken, new SubmitAssessmentRequest
+        {
+            EvaluatorRemarks = "Beta Submitted Zero",
+            Responses = new() { new SaveResponseInput { CriterionId = cNum.Id, NumericScore = 0m, StringValue = "0", Remarks = "Beta Zero Note" } }
+        })).EnsureSuccessStatusCode();
+
+        // Gamma -> Returned (N/A with reason)
+        (await SendPostAsync($"/api/v1/assessments/{gamma.Id}/submit", coordToken, new SubmitAssessmentRequest
+        {
+            EvaluatorRemarks = "Gamma Returned",
+            Responses = new() { new SaveResponseInput { CriterionId = cNum.Id, IsNotApplicable = true, NotApplicableReason = "Student absent for practical" } }
+        })).EnsureSuccessStatusCode();
+        (await SendPostAsync($"/api/v1/assessment-reviews/{gamma.Id}/return", srCoordToken, new ReturnAssessmentRequest { ReturnReason = "Verify absence documentation" })).EnsureSuccessStatusCode();
+
+        // Delta -> Draft (null score)
+
+        // Verify per-instance identity, status, session, numeric 0, N/A reason
+        var refreshed = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{batchTask.Id}/details?instanceId={beta.Id}", coordToken);
+        var rAlpha = refreshed.AssessmentInstances.First(i => i.Id == alpha.Id);
+        var rBeta = refreshed.AssessmentInstances.First(i => i.Id == beta.Id);
+        var rGamma = refreshed.AssessmentInstances.First(i => i.Id == gamma.Id);
+        var rDelta = refreshed.AssessmentInstances.First(i => i.Id == delta.Id);
+
+        Assert.Equal("Approved", rAlpha.Status);
+        Assert.Equal("Print Alpha", rAlpha.StudentFullName);
+        Assert.Equal("PR-01", rAlpha.StudentRollNumber);
+        Assert.Equal(currentSession.Name, rAlpha.AcademicSessionName);
+        Assert.Equal(100m, rAlpha.NormalizedPercentage);
+        Assert.Equal("Nadia Siddiqui", rAlpha.ApprovedByName);
+
+        Assert.Equal("Submitted", rBeta.Status);
+        Assert.Equal("Print Beta", rBeta.StudentFullName);
+        Assert.Equal("PR-02", rBeta.StudentRollNumber);
+        Assert.Equal(0m, rBeta.NormalizedPercentage);
+        Assert.Equal(0m, rBeta.Responses.Single().NumericScore);
+
+        Assert.Equal("Returned", rGamma.Status);
+        Assert.Equal("Print Gamma", rGamma.StudentFullName);
+        Assert.True(rGamma.Responses.Single().IsNotApplicable);
+        Assert.Equal("Student absent for practical", rGamma.Responses.Single().NotApplicableReason);
+        Assert.Equal("Verify absence documentation", rGamma.ReturnReason);
+
+        Assert.Equal("Draft", rDelta.Status);
+        Assert.Null(rDelta.NormalizedPercentage);
+
+        // Cross-tenant & teacher confidentiality denial
+        using var beaconReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{batchTask.Id}/details");
+        beaconReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", beaconCoordToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(beaconReq)).StatusCode);
+
+        using var teacherReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{batchTask.Id}/details");
+        teacherReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", teacherToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(teacherReq)).StatusCode);
+    }
+}

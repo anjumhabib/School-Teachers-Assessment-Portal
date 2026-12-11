@@ -454,7 +454,14 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
             : new Dictionary<Guid, string>();
 
-        var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday());
+        string? academicSessionName = occ.AcademicSessionId.HasValue
+            ? await _context.AcademicSessions.IgnoreQueryFilters()
+                .Where(s => s.Id == occ.AcademicSessionId.Value)
+                .Select(s => s.Name)
+                .FirstOrDefaultAsync(ct)
+            : null;
+
+        var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday(), academicSessionName);
         return new TaskDetailDto(taskDto, instanceDtos, criteriaTree, canExecute, isEvaluator);
     }
 
@@ -1284,7 +1291,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         Dictionary<Guid, string> branches,
         Dictionary<Guid, string>? sections = null,
         List<InstanceBucketSummary>? instances = null,
-        DateTime? localToday = null)
+        DateTime? localToday = null,
+        string? academicSessionName = null)
     {
         schools.TryGetValue(occ.SchoolId, out var schoolName);
         branches.TryGetValue(occ.BranchId, out var branchName);
@@ -1477,22 +1485,82 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             IsUpcoming: isUpcoming,
             IsOverdue: isOverdue,
             ActiveInstanceId: activeInstanceId,
-            SectionName: sectionName
+            SectionName: sectionName,
+            AcademicSessionName: academicSessionName
         );
     }
 
     private async Task<AssessmentInstanceDto> MapToInstanceDtoAsync(AssessmentInstance inst, CancellationToken ct)
     {
-        string evaluatorName = string.Empty;
-        var user = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.EvaluatorUserId, ct);
-        if (user != null) evaluatorName = user.FullName;
+        var userIds = new HashSet<Guid> { inst.EvaluatorUserId };
+        if (inst.ReviewedByUserId.HasValue) userIds.Add(inst.ReviewedByUserId.Value);
+        if (inst.ApprovedByUserId.HasValue) userIds.Add(inst.ApprovedByUserId.Value);
+        if (inst.AcknowledgedByUserId.HasValue) userIds.Add(inst.AcknowledgedByUserId.Value);
 
+        var usersById = await _context.DomainUsers
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        usersById.TryGetValue(inst.EvaluatorUserId, out var evaluatorName);
         string reviewerName = string.Empty;
         if (inst.ReviewedByUserId.HasValue)
+            usersById.TryGetValue(inst.ReviewedByUserId.Value, out reviewerName!);
+        string? approvedByName = null;
+        if (inst.ApprovedByUserId.HasValue && usersById.TryGetValue(inst.ApprovedByUserId.Value, out var abn))
+            approvedByName = abn;
+        string? ackByName = null;
+        if (inst.AcknowledgedByUserId.HasValue && usersById.TryGetValue(inst.AcknowledgedByUserId.Value, out var akn))
+            ackByName = akn;
+
+        string? studentFullName = null;
+        string? studentRollNumber = null;
+        if (inst.TargetType == AssessmentTargetType.Student && inst.TargetId != Guid.Empty)
         {
-            var reviewer = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.ReviewedByUserId.Value, ct);
-            if (reviewer != null) reviewerName = reviewer.FullName;
+            var studentInfo = await _context.Students.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == inst.TargetId)
+                .Select(s => new { s.FullName, s.RollNumber })
+                .FirstOrDefaultAsync(ct);
+            if (studentInfo != null)
+            {
+                studentFullName = studentInfo.FullName;
+                studentRollNumber = AssessmentPrintMetadataHelper.NormalizeRollNumber(studentInfo.RollNumber);
+            }
         }
+        var (resolvedStudentName, resolvedStudentRoll) = AssessmentPrintMetadataHelper.ExtractStudentIdentity(
+            inst.TargetDisplayName, studentFullName, studentRollNumber);
+
+        string? sectionName = null;
+        var effectiveSectionId = inst.ClassSectionId ?? inst.TaskOccurrence?.ClassSectionId;
+        if (effectiveSectionId.HasValue)
+        {
+            sectionName = await _context.ClassSections.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == effectiveSectionId.Value)
+                .Select(s => s.SectionName)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        string? academicSessionName = null;
+        var effectiveSessionId = inst.AcademicSessionId ?? inst.TaskOccurrence?.AcademicSessionId;
+        if (effectiveSessionId.HasValue)
+        {
+            academicSessionName = await _context.AcademicSessions.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == effectiveSessionId.Value)
+                .Select(s => s.Name)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var branchTzId = await _context.Branches.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(b => b.Id == inst.BranchId)
+            .Select(b => b.TimeZoneId)
+            .FirstOrDefaultAsync(ct);
+        var schoolTz = SchoolDateTimeHelper.ResolveTimeZone(branchTzId);
+        DateTime? ConvertUtcToLocal(DateTime? utc) => utc.HasValue
+            ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc), schoolTz)
+            : null;
 
         var criteria = inst.TemplateVersion?.Criteria?.ToList()
             ?? await _context.TemplateCriteria.Where(c => c.TemplateVersionId == inst.TemplateVersionId).ToListAsync(ct);
@@ -1564,6 +1632,21 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             CannotReviewReason = eligibility.CannotReviewReason,
             ReturnedByName = latestReturn?.ReviewerName,
             ReturnedByRole = latestReturn != null ? ReviewEligibilityHelper.FormatRoleDisplay(latestReturn.ReviewerRole) : null,
+            GradeName = inst.TaskOccurrence?.GradeName,
+            SectionName = sectionName,
+            SubjectName = inst.TaskOccurrence?.SubjectName,
+            StudentFullName = inst.TargetType == AssessmentTargetType.Student ? resolvedStudentName : null,
+            StudentRollNumber = inst.TargetType == AssessmentTargetType.Student ? resolvedStudentRoll : null,
+            AcademicSessionName = academicSessionName,
+            ApprovedByName = approvedByName,
+            ApprovedAtLocal = ConvertUtcToLocal(inst.ApprovedAtUtc),
+            SubmittedAtLocal = ConvertUtcToLocal(inst.SubmittedAtUtc),
+            IsReleased = inst.IsReleased,
+            ReleasedAtLocal = ConvertUtcToLocal(inst.ReleasedAtUtc),
+            IsAcknowledged = inst.AcknowledgedAtUtc.HasValue,
+            AcknowledgedAtLocal = ConvertUtcToLocal(inst.AcknowledgedAtUtc),
+            AcknowledgedByName = ackByName,
+            TeacherReflectionNotes = inst.TeacherReflectionNotes,
             Responses = respDtos,
             ApprovalHistory = historyList.Select(h => new AssessmentApprovalHistoryDto
             {

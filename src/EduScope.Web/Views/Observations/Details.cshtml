@@ -28,8 +28,9 @@
                 }
             </p>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" class="no-print">
             <a href="/observations" class="btn sm">← Back to Observations</a>
+            <button type="button" id="btn-print-observation" class="btn sm" onclick="window.print()">🖨 Print Observation Sheet</button>
             @if (!Model.IsReleased && Model.CanRelease)
             {
                 <form method="post" action="/observations/@Model.AssessmentInstanceId/release" style="display:inline;">

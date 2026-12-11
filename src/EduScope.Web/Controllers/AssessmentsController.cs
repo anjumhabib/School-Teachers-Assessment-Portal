@@ -61,7 +61,7 @@ public class AssessmentsController : Controller
             var assessment = await _apiClient.GetAssessmentByIdAsync(guid, ct);
             if (assessment != null)
             {
-                return RedirectToAction("Details", "Tasks", new { id = assessment.TaskOccurrenceId });
+                return RedirectToAction("Details", "Tasks", new { id = assessment.TaskOccurrenceId, instanceId = assessment.Id });
             }
         }
 

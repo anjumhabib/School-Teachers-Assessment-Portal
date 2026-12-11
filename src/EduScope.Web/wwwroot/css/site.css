@@ -1582,23 +1582,34 @@ body.review-drawer-open {
     display: none !important;
   }
 
-  /* Reset layout containers to full-width single-column flow without clipping */
+  /* Reset layout containers to full-width single-column flow without clipping,
+     independent of desktop, mobile, or Phone Preview mode */
   .app,
   .main,
   .content,
   .page-wrap,
   .task-layout,
+  .layout2,
   .grid,
   .grid-2,
-  .two-col {
+  .two-col,
+  .phone-mode .app,
+  .phone-mode .main,
+  .phone-mode .content,
+  .phone-mode .layout2 {
     display: block !important;
     position: static !important;
     width: 100% !important;
     max-width: none !important;
+    min-width: 0 !important;
     height: auto !important;
+    min-height: 0 !important;
     max-height: none !important;
     margin: 0 !important;
     padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
     overflow: visible !important;
   }
 
@@ -1606,11 +1617,20 @@ body.review-drawer-open {
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 6px !important;
-    margin-bottom: 12px !important;
+    margin-bottom: 10px !important;
     background: #ffffff !important;
     overflow: visible !important;
     height: auto !important;
     max-height: none !important;
+  }
+
+  /* Keep section headings with their first child, keep short rows intact, allow long remarks to flow */
+  .rubric-heading-block,
+  .rubric-heading-title {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .rubric-row-head {
@@ -1620,9 +1640,42 @@ body.review-drawer-open {
     page-break-after: avoid;
   }
 
-  /* Expandable print mirror for textareas so long remarks never clip */
+  .rubric-row {
+    margin: 7px 0 !important;
+    padding: 9px 11px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 5px !important;
+    background: #ffffff !important;
+  }
+
+  .rubric-level-1 { margin-left: 10px !important; }
+  .rubric-level-2 { margin-left: 20px !important; }
+  .rubric-level-3 { margin-left: 28px !important; }
+
+  /* Expandable print mirrors for textareas and long single-line inputs so remarks never clip */
   textarea.input,
-  textarea {
+  textarea,
+  input.rubric-remarks-input,
+  input.rubric-na-reason-input {
+    display: none !important;
+  }
+
+  .print-input-mirror {
+    display: block !important;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 5px 8px;
+    margin-top: 4px;
+    font-size: 9.5pt;
+    line-height: 1.4;
+    color: #0f172a;
+    background: #f8fafc;
+  }
+
+  .print-input-mirror.print-empty-mirror {
     display: none !important;
   }
 
@@ -1634,11 +1687,96 @@ body.review-drawer-open {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
     padding: 8px 10px;
-    min-height: 32px;
+    min-height: 28px;
     font-size: 10pt;
     line-height: 1.45;
     color: #0f172a;
     background: #ffffff;
+  }
+
+  .print-doc-kicker {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+  }
+
+  .print-sheet-sub {
+    font-size: 9pt;
+    color: #475569;
+    margin-top: 3px;
+  }
+
+  .print-score-status {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #1e293b;
+    margin-top: 2px;
+  }
+
+  .print-status-banner {
+    border: 1px solid #94a3b8;
+    border-left: 4px solid #475569;
+    border-radius: 4px;
+    padding: 6px 10px;
+    margin-bottom: 10px;
+    font-size: 8.5pt;
+    line-height: 1.35;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+
+  .print-status-banner.approved {
+    border-color: #166534;
+    border-left-color: #15803d;
+    background: #f0fdf4;
+  }
+
+  .print-status-banner.unapproved {
+    border-color: #b45309;
+    border-left-color: #d97706;
+    background: #fffbeb;
+  }
+
+  .print-status-banner strong {
+    display: block;
+    font-size: 8.5pt;
+    letter-spacing: 0.02em;
+  }
+
+  .print-review-summary {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-top: 12px;
+    background: #ffffff;
+    font-size: 9.5pt;
+    line-height: 1.45;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-section-title {
+    font-size: 10pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #1e293b;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+
+  .print-history-list ul {
+    margin: 4px 0 0 18px;
+    padding: 0;
+  }
+
+  .print-history-empty {
+    color: #64748b;
+    font-style: italic;
   }
 
   .card-head {
@@ -1774,6 +1912,7 @@ body.review-drawer-open {
   body.print-blank .rubric-na-label,
   body.print-blank .rating-selected-row,
   body.print-blank .print-textarea-mirror,
+  body.print-blank .print-input-mirror,
   body.print-blank .evidence-list,
   body.print-blank .na-reason-wrap,
   body.print-blank .criterion-notes-wrap,

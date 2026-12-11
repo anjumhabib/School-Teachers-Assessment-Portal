@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [PRINT-DEBT-01..04] - 2026-12-11 (InReview — Awaiting Product Owner Acceptance)
+### Fixed & Enhanced
+- **PRINT-DEBT-01 (Identity, Status & Data Integrity)**: Added `AssessmentPrintMetadataHelper`, enriched `TaskDto`/`AssessmentInstanceDto` in `AssessmentExecutionService`, preserved `?instanceId=` in `/assessments` links, fixed `switchStudent()` attachment/score/header synchronization, and ensured Blank Rubric mode hides all prior responses.
+- **PRINT-DEBT-02 & PRINT-DEBT-03 (A4 Pagination & Professional Print Layout)**: Enhanced `@media print` in `site.css` with `.phone-mode` resets, `.print-input-mirror` for long criterion notes/N/A reasons, `.print-status-banner` (clearly distinguishing Draft/Submitted/UnderReview/Returned/Approved), and `.print-review-summary` in `Views/Tasks/Details.cshtml`, plus `Print Observation Sheet` on `Views/Observations/Details.cshtml`.
+- **PRINT-DEBT-04 (Validation Matrix)**: Added `PrintDebtMetadataUnitTests` (11 unit tests), `PrintDebt01To04IntegrationTests` (SQL Server integration test), and Chrome print-to-PDF acceptance verification (`docs/EDUSCOPE_PRINT_DEBT_01_04_COMPLETION_REPORT.md`).
+
 ## [STAFF-DEBT-01] - 2026-12-11 (Done — Formally Accepted by Product Owner)
 ### Added & Enhanced
 - **Staff Management Rules & Validation (`StaffManagementRules.cs`, `StaffContracts.cs`)**:
