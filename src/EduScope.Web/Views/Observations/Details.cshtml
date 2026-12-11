@@ -3,10 +3,47 @@
     var successMessage = ViewBag.SuccessMessage as string;
     var errorMessage = ViewBag.ErrorMessage as string;
     ViewData["IsReadOnly"] = true;
+
+    bool HasScoredNode(IEnumerable<EduScope.Contracts.Tasks.TaskCriterionDto>? nodes)
+    {
+        if (nodes == null) return false;
+        foreach (var n in nodes)
+        {
+            if (n.ScoringMode != "NoneGroup" &&
+                n.ResponseType != "Informational" &&
+                n.ResponseType != "RemarksOnly" &&
+                n.ResponseType != "LongText" &&
+                n.ResponseType != "ShortText" &&
+                n.ResponseType != "Date" &&
+                n.ResponseType != "EvidenceUpload" &&
+                n.MaxScore > 0m &&
+                n.Weight > 0m)
+            {
+                return true;
+            }
+            if (HasScoredNode(n.Children)) return true;
+        }
+        return false;
+    }
+
+    var obsHasScoredCriteria = HasScoredNode(Model.CriteriaTree);
+    var obsScoreText = EduScope.Application.Common.Helpers.AssessmentPrintMetadataHelper.FormatScoreDisplay(
+        Model.NormalizedPercentage,
+        Model.RawScoreEarned,
+        Model.MaxScorePossible,
+        obsHasScoredCriteria);
+    var obsPrintStatus = EduScope.Application.Common.Helpers.AssessmentPrintMetadataHelper.FormatPrintStatusLabel(Model.Status);
+    var (obsIsApproved, obsBannerHeading, obsBannerDetail) = EduScope.Application.Common.Helpers.AssessmentPrintMetadataHelper.GetPrintApprovalBanner(
+        Model.Status, 1, 1, isTeacherObservation: true, isReleased: Model.IsReleased);
+    var obsScopeDisplay = EduScope.Application.Common.Helpers.AssessmentPrintMetadataHelper.FormatGradeAndSection(Model.GradeName, Model.SectionName);
+    if (!string.IsNullOrWhiteSpace(Model.SubjectName))
+    {
+        obsScopeDisplay += $" · {Model.SubjectName}";
+    }
 }
 
 <div id="view-observation-details" class="module-view">
-    <div class="page-head">
+    <div class="page-head no-print">
         <div>
             <div class="eyebrow">Observation Feedback</div>
             <h1>@Model.Title</h1>
@@ -47,21 +84,74 @@
         </div>
     </div>
 
+    <!-- Official Printable Teacher Observation Sheet Header (Print Only) -->
+    <div class="print-only print-sheet-header" id="obs-print-sheet-header">
+        <div class="print-sheet-top">
+            <div>
+                <div class="print-sheet-org">@Model.SchoolName@(string.IsNullOrWhiteSpace(Model.BranchName) ? "" : $" · {Model.BranchName}")</div>
+                <div class="print-doc-kicker">Teacher Classroom Observation Sheet</div>
+                <h2 class="print-sheet-title">@Model.Title</h2>
+                <div class="print-sheet-sub">
+                    Rubric: <strong>@Model.TemplateName</strong>
+                    @if (Model.TemplateVersionNumber.HasValue)
+                    {
+                        <span> (v@(Model.TemplateVersionNumber.Value))</span>
+                    }
+                </div>
+            </div>
+            <div class="print-score-badge">
+                <div class="print-score-label">Final Score</div>
+                <div class="print-score-value" id="obs-print-score-value">@obsScoreText</div>
+                <div class="print-score-status" id="obs-print-status-label">@obsPrintStatus</div>
+            </div>
+        </div>
+        <div class="print-status-banner @(obsIsApproved ? "approved" : "unapproved")">
+            <strong>@obsBannerHeading</strong>
+            <span>@obsBannerDetail</span>
+        </div>
+        <div class="print-meta-grid">
+            <div class="print-meta-item">
+                <strong>Observed Teacher</strong>
+                <span>@Model.TeacherName</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Grade, Section &amp; Subject</strong>
+                <span>@obsScopeDisplay</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Evaluator / Coordinator</strong>
+                <span>@Model.EvaluatorName</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Observation Date</strong>
+                <span>@Model.ObservationLocalDate.ToString("dd MMM yyyy")</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Release Status</strong>
+                <span>@(Model.IsReleased ? (Model.ReleasedAtLocal.HasValue ? $"Released ({Model.ReleasedAtLocal.Value:dd MMM yyyy})" : "Released to Teacher") : "Awaiting Release")</span>
+            </div>
+            <div class="print-meta-item">
+                <strong>Printed On</strong>
+                <span>@EduScope.Application.Common.Helpers.SchoolDateTimeHelper.GetLocalNow().ToString("dd MMM yyyy")</span>
+            </div>
+        </div>
+    </div>
+
     @if (!string.IsNullOrEmpty(successMessage))
     {
-        <div id="obs-detail-success" class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+        <div id="obs-detail-success" class="callout no-print print-transient" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
             <b>Success:</b> @successMessage
         </div>
     }
     @if (!string.IsNullOrEmpty(errorMessage))
     {
-        <div id="obs-detail-error" class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+        <div id="obs-detail-error" class="callout no-print print-transient" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
             <b>Error:</b> @errorMessage
         </div>
     }
 
     <!-- Summary Header Card -->
-    <div class="grid cols4" style="margin-bottom:16px;">
+    <div class="grid cols4 no-print" style="margin-bottom:16px;">
         <div class="card card-pad">
             <div class="subtle small">Assessment Status</div>
             <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
@@ -180,7 +270,7 @@
     }
     else if (Model.CanAcknowledge)
     {
-        <div id="acknowledgement-form-card" class="card card-pad" style="margin-bottom:16px; border-left:4px solid var(--accent);">
+        <div id="acknowledgement-form-card" class="card card-pad no-print" style="margin-bottom:16px; border-left:4px solid var(--accent);">
             <h3 style="margin-bottom:8px;">Acknowledge Observation</h3>
             <form id="acknowledge-form" method="post" action="/observations/@Model.AssessmentInstanceId/acknowledge">
                 @Html.AntiForgeryToken()
@@ -227,7 +317,7 @@
 
     @if (Model.IsSupervisorView && Model.ApprovalHistory.Count > 0)
     {
-        <details class="card card-pad" style="margin-bottom:16px;">
+        <details class="card card-pad no-print" style="margin-bottom:16px;">
             <summary style="cursor:pointer; font-weight:600;">Approval &amp; Release Details (@Model.ApprovalHistory.Count)</summary>
             <div style="margin-top:12px;">
                 @foreach (var h in Model.ApprovalHistory)
@@ -243,7 +333,53 @@
                 }
             </div>
         </details>
+
+        <div class="print-only print-review-summary" id="obs-print-review-summary">
+            <div class="print-section-title">Review &amp; Decision Information</div>
+            <div class="print-history-list">
+                <ul>
+                    @foreach (var h in Model.ApprovalHistory)
+                    {
+                        var localDecided = TimeZoneInfo.ConvertTimeFromUtc(
+                            DateTime.SpecifyKind(h.DecidedAtUtc, DateTimeKind.Utc),
+                            EduScope.Application.Common.Helpers.SchoolDateTimeHelper.ResolveTimeZone(Model.TimeZoneId));
+                        <li>
+                            <strong>@h.Decision</strong> (Tier @h.ApprovalTier) by @h.ReviewerName (@h.ReviewerRole) on @localDecided.ToString("dd MMM yyyy hh:mm tt")
+                            @if (!string.IsNullOrWhiteSpace(h.Remarks))
+                            {
+                                <span> — @h.Remarks</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
     }
+
+    <!-- Official Printable Signature Block (Print Only) -->
+    <div class="print-only print-signature-grid" id="obs-print-signature-block">
+        <div class="print-signature-box">
+            <div class="print-signature-role">Coordinator / Evaluator</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+        <div class="print-signature-box">
+            <div class="print-signature-role">Principal / Reviewer</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+        <div class="print-signature-box">
+            <div class="print-signature-role">Teacher / Acknowledgement</div>
+            <div class="print-signature-line">
+                <span>Signature</span>
+                <span>Date</span>
+            </div>
+        </div>
+    </div>
 </div>
 
 @section Scripts {

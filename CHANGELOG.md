@@ -5,9 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [PRINT-DEBT-01..04] - 2026-12-11 (InReview — Awaiting Product Owner Acceptance)
 ### Fixed & Enhanced
-- **PRINT-DEBT-01 (Identity, Status & Data Integrity)**: Added `AssessmentPrintMetadataHelper`, enriched `TaskDto`/`AssessmentInstanceDto` in `AssessmentExecutionService`, preserved `?instanceId=` in `/assessments` links, fixed `switchStudent()` attachment/score/header synchronization, and ensured Blank Rubric mode hides all prior responses.
-- **PRINT-DEBT-02 & PRINT-DEBT-03 (A4 Pagination & Professional Print Layout)**: Enhanced `@media print` in `site.css` with `.phone-mode` resets, `.print-input-mirror` for long criterion notes/N/A reasons, `.print-status-banner` (clearly distinguishing Draft/Submitted/UnderReview/Returned/Approved), and `.print-review-summary` in `Views/Tasks/Details.cshtml`, plus `Print Observation Sheet` on `Views/Observations/Details.cshtml`.
-- **PRINT-DEBT-04 (Validation Matrix)**: Added `PrintDebtMetadataUnitTests` (11 unit tests), `PrintDebt01To04IntegrationTests` (SQL Server integration test), and Chrome print-to-PDF acceptance verification (`docs/EDUSCOPE_PRINT_DEBT_01_04_COMPLETION_REPORT.md`).
+- **PRINT-DEBT-01..04 Security, Printing & PDF Remediation (`F-PRINT-01`..`F-PRINT-07`)**:
+  - Excluded `#live-score-badge`, operational callouts, `#fullpage-approval-history-card`, sidebar `Assignment Details` (fixing `.grid` vs `.no-print` CSS specificity), and all transient alerts (`#action-alert`, TempData alerts, `#validation-summary-box`, `#toast`) from print.
+  - Added dedicated `BLANK ASSESSMENT RUBRIC` print mode hiding student identity, status, approval history, and all responses; hid interactive form/file controls and rendered clean `.print-criterion-answer` representations.
+  - Added dedicated `TEACHER CLASSROOM OBSERVATION SHEET` print layout to `Views/Observations/Details.cshtml` while excluding `#acknowledgement-form-card`; fixed `.print-only.print-signature-grid` 3-column layout.
+  - Enforced explicit `404 NotFound` on forged/cross-occurrence `instanceId` in `AssessmentExecutionService.GetTaskDetailsAsync` and fail-closed existing-DB collision check in `TestDatabaseManager.cs`.
+  - Verified with `148/148` Unit tests, `306/306` SQL Server Integration tests, and 8 authenticated Chrome print-to-PDFs (`docs/EDUSCOPE_PRINT_DEBT_01_04_ANTIGRAVITY_REMEDIATION_REPORT.md`).
 
 ## [STAFF-DEBT-01] - 2026-12-11 (Done — Formally Accepted by Product Owner)
 ### Added & Enhanced

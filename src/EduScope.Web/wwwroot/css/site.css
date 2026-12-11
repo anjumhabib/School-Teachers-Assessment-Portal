@@ -1561,7 +1561,7 @@ body.review-drawer-open {
     print-color-adjust: exact;
   }
 
-  /* Hide all navigation, action bars, modals, drawers, and interactive chrome */
+  /* Hide all navigation, action bars, modals, drawers, transient alerts, and interactive chrome */
   .sidebar,
   .topbar,
   .bottom-nav,
@@ -1578,8 +1578,26 @@ body.review-drawer-open {
   .toast-container,
   #review-drawer,
   #review-drawer-backdrop,
-  .no-print {
+  .criterion-input-container .rating-pill-group,
+  .criterion-input-container .yesno-pill-group,
+  .criterion-input-container .numeric-input-wrap,
+  .criterion-input-container select,
+  .criterion-input-container input[type="date"],
+  .criterion-input-container input[type="file"],
+  .criterion-input-container .evidence-upload-wrap,
+  .criterion-input-container .rubric-text-input,
+  .rubric-na-label {
     display: none !important;
+  }
+
+  .print-criterion-answer {
+    font-size: 9.5pt;
+    font-weight: 600;
+    color: #0f172a;
+    padding: 4px 8px;
+    border-left: 3px solid #475569;
+    background: #f8fafc;
+    border-radius: 2px;
   }
 
   /* Reset layout containers to full-width single-column flow without clipping,
@@ -1611,6 +1629,21 @@ body.review-drawer-open {
     border-radius: 0 !important;
     box-shadow: none !important;
     overflow: visible !important;
+  }
+
+  /* Placed AFTER layout container resets with higher specificity so .grid never defeats .no-print */
+  .no-print,
+  .print-transient,
+  body .no-print,
+  body .print-transient,
+  .grid.no-print,
+  .card.no-print,
+  .callout.no-print,
+  body #toast,
+  body .toast,
+  body #action-alert,
+  body #validation-summary-box {
+    display: none !important;
   }
 
   .card {
@@ -1796,6 +1829,11 @@ body.review-drawer-open {
     display: block !important;
   }
 
+  .print-only.print-meta-grid,
+  .print-only.print-signature-grid {
+    display: grid !important;
+  }
+
   .print-sheet-header {
     border: 1.5px solid #0f172a;
     border-radius: 6px;
@@ -1907,8 +1945,10 @@ body.review-drawer-open {
 
   /* Blank rubric mode for offline walkthroughs */
   body.print-blank .print-hide-when-blank,
+  body.print-blank .print-only.print-hide-when-blank,
   body.print-blank #live-score-badge,
   body.print-blank .criterion-input-container,
+  body.print-blank .print-criterion-answer,
   body.print-blank .rubric-na-label,
   body.print-blank .rating-selected-row,
   body.print-blank .print-textarea-mirror,
@@ -1916,12 +1956,20 @@ body.review-drawer-open {
   body.print-blank .evidence-list,
   body.print-blank .na-reason-wrap,
   body.print-blank .criterion-notes-wrap,
+  body.print-blank .print-review-summary,
+  body.print-blank .print-status-banner,
+  body.print-blank .print-score-badge,
+  body.print-blank #fullpage-approval-history-card,
   body.print-blank .callout {
     display: none !important;
   }
 
   body.print-blank .print-blank-only {
     display: block !important;
+  }
+
+  body.print-blank span.print-blank-only {
+    display: inline !important;
   }
 
   .print-blank-scale {

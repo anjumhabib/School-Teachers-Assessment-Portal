@@ -413,6 +413,12 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             instanceDtos.Add(await MapToInstanceDtoAsync(inst, ct));
         }
 
+        // Reject forged or cross-occurrence instanceId explicitly instead of falling back
+        if (instanceId.HasValue && instanceId.Value != Guid.Empty && !instances.Any(i => i.Id == instanceId.Value))
+        {
+            return null;
+        }
+
         // Build Criteria Tree with existing responses from the target primary instance:
         // Priority 1: Explicitly requested instanceId (e.g. from supervisory inspection or student selection)
         // Priority 2: Active Draft or Returned instance requiring action

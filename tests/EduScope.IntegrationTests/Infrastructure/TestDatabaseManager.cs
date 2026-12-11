@@ -58,11 +58,7 @@ public static class TestDatabaseManager
             // Safety check 1: Validate name format & absence of protected tokens
             DatabaseSafetyGuard.ValidateTestDatabaseName(uniqueDbName);
 
-            // Register positive ownership
-            RunOwnershipTracker.Register(uniqueDbName);
-            _activeDatabaseName = uniqueDbName;
-
-            // Build master connection string to execute CREATE DATABASE
+            // Build master connection string to verify non-existence and execute CREATE DATABASE
             var masterBuilder = new SqlConnectionStringBuilder(config.SqlServerConnectionString)
             {
                 InitialCatalog = "master"
@@ -71,11 +67,31 @@ public static class TestDatabaseManager
             await using (var masterConn = new SqlConnection(masterBuilder.ConnectionString))
             {
                 await masterConn.OpenAsync();
-                await using var cmd = masterConn.CreateCommand();
-                cmd.CommandTimeout = 60;
-                cmd.CommandText = $"IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = '{uniqueDbName}') CREATE DATABASE [{uniqueDbName}];";
-                await cmd.ExecuteNonQueryAsync();
+                await using (var checkCmd = masterConn.CreateCommand())
+                {
+                    checkCmd.CommandTimeout = 60;
+                    checkCmd.CommandText = "SELECT COUNT(1) FROM sys.databases WHERE name = @dbName;";
+                    checkCmd.Parameters.AddWithValue("@dbName", uniqueDbName);
+                    var existsCount = Convert.ToInt32(await checkCmd.ExecuteScalarAsync());
+                    if (existsCount > 0)
+                    {
+                        throw new DatabaseSafetyException(
+                            $"CRITICAL SAFETY VIOLATION: Disposable database name '{uniqueDbName}' already exists on SQL Server. " +
+                            "Refusing to adopt or migrate an existing database.");
+                    }
+                }
+
+                await using (var createCmd = masterConn.CreateCommand())
+                {
+                    createCmd.CommandTimeout = 60;
+                    createCmd.CommandText = $"CREATE DATABASE [{uniqueDbName}];";
+                    await createCmd.ExecuteNonQueryAsync();
+                }
             }
+
+            // Register positive ownership ONLY after confirming fresh creation
+            RunOwnershipTracker.Register(uniqueDbName);
+            _activeDatabaseName = uniqueDbName;
 
             // Build full test connection string
             var testDbBuilder = new SqlConnectionStringBuilder(config.SqlServerConnectionString)

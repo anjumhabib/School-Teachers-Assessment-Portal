@@ -227,5 +227,177 @@ public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFact
         using var teacherReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{batchTask.Id}/details");
         teacherReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", teacherToken);
         Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(teacherReq)).StatusCode);
+
+        // Forged or cross-occurrence instanceId must return 404 NotFound (never fall back to another student)
+        using var forgedInstReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{batchTask.Id}/details?instanceId={Guid.NewGuid()}");
+        forgedInstReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", coordToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(forgedInstReq)).StatusCode);
+    }
+
+    [Fact]
+    public async Task PrintDebt_TwoTierTeacherObservation_EnforcesReleasePrivacyAndHistoryAttribution()
+    {
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+        var srCoordToken = await GetTokenAsync("farah@greenfield.edu.pk");
+        var coordToken = await GetTokenAsync("sana@greenfield.edu.pk");
+        var teacherToken = await GetTokenAsync("hina@greenfield.edu.pk");
+        var beaconPrincipalToken = await GetTokenAsync("principal@beacon.edu.pk");
+
+        var schools = await SendGetAsync<List<SchoolDto>>("/api/v1/schools", principalToken);
+        var school = schools.First();
+        var branch = school.Branches.First();
+        var staff = await SendGetAsync<List<EduScope.Contracts.Staff.StaffDto>>("/api/v1/staff", principalToken);
+        var sana = staff.First(s => s.Email.Equals("sana@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+        var targetTeacher = staff.First(s => s.Email.Equals("hina@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+
+        // Configure TwoTier + ManualRelease for this test, then restore defaults
+        var origAppMode = school.ApprovalMode;
+        var origRelMode = school.ObservationReleaseMode;
+        (await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+            Content = JsonContent.Create(new { approvalMode = "TwoTier" })
+        })).EnsureSuccessStatusCode();
+        (await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+            Content = JsonContent.Create(new { observationReleaseMode = "ManualRelease" })
+        })).EnsureSuccessStatusCode();
+
+        try
+        {
+            var tplResp = await SendPostAsync("/api/v1/assessment-templates", principalToken, new CreateTemplateRequest
+            {
+                Code = $"PRTT-{Guid.NewGuid().ToString("N")[..5].ToUpper()}",
+                Name = "Print Debt Teacher Observation Rubric",
+                Category = "Teacher",
+                TargetType = AssessmentTargetType.Teacher,
+                TemplateType = TemplateType.Assessment
+            });
+            tplResp.EnsureSuccessStatusCode();
+            var teacherTpl = (await tplResp.Content.ReadFromJsonAsync<ApiResponse<AssessmentTemplateDto>>())!.Data!;
+            var verId = (await SendGetAsync<List<TemplateVersionDto>>($"/api/v1/assessment-templates/{teacherTpl.Id}/versions", principalToken)).First().Id;
+            (await SendPostAsync($"/api/v1/assessment-templates/{teacherTpl.Id}/versions/{verId}/criteria", principalToken, new CreateCriterionRequest
+            {
+                Code = "OBS-1",
+                Title = "Instructional Clarity",
+                ResponseType = CriterionResponseType.Rating1To5,
+                ScoringMode = CriterionScoringMode.Direct,
+                MinScore = 1,
+                MaxScore = 5,
+                Weight = 1,
+                IsRequired = true,
+                AllowRemarks = true,
+                DisplayOrder = 1
+            })).EnsureSuccessStatusCode();
+            (await SendPostAsync($"/api/v1/assessment-templates/{teacherTpl.Id}/versions/{verId}/publish", principalToken, new { })).EnsureSuccessStatusCode();
+
+            var today = SchoolDateTimeHelper.GetLocalToday(branch.TimeZoneId);
+            var planResp = await SendPostAsync("/api/v1/assessment-assignments", principalToken, new CreateAssignmentPlanRequest
+            {
+                Title = "Print Debt Unreleased Teacher Obs",
+                TemplateId = teacherTpl.Id,
+                SchoolId = school.Id,
+                BranchId = branch.Id,
+                AssigneeUserId = sana.UserId,
+                TargetType = "Teacher",
+                TargetTeacherUserId = targetTeacher.UserId,
+                ExecutionMode = "SingleTarget",
+                Frequency = "OneTime",
+                StartDate = today,
+                GenerateImmediateOccurrence = true
+            });
+            planResp.EnsureSuccessStatusCode();
+            var plan = (await planResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+
+            var tasks = await SendGetAsync<List<TaskDto>>("/api/v1/tasks/my", coordToken);
+            var tTask = tasks.First(t => t.AssignmentPlanId == plan.Id);
+            var tDetail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{tTask.Id}/details", coordToken);
+            var inst = tDetail.AssessmentInstances.Single();
+
+            var criteria = FlattenAnswerable(tDetail.CriteriaTree);
+            var submitInputs = criteria.Select(c => new SaveResponseInput
+            {
+                CriterionId = c.CriterionId!.Value,
+                NumericScore = c.ResponseType == "YesNo" ? 1m : 4m,
+                StringValue = c.ResponseType == "YesNo" ? "Yes" : "4",
+                Remarks = "Teacher obs note"
+            }).ToList();
+
+            (await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", coordToken, new SubmitAssessmentRequest
+            {
+                EvaluatorRemarks = "Confidential teacher observation remarks",
+                Responses = submitInputs
+            })).EnsureSuccessStatusCode();
+
+            // Tier 1 approval -> UnderReview (Tier 2 pending)
+            (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", srCoordToken, new ApproveAssessmentRequest
+            {
+                Remarks = "Tier 1 endorsed"
+            })).EnsureSuccessStatusCode();
+
+            var underRev = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{tTask.Id}/details?instanceId={inst.Id}", principalToken);
+            Assert.Equal("UnderReview", underRev.AssessmentInstances.Single().Status);
+            Assert.Equal(2, underRev.AssessmentInstances.Single().CurrentApprovalTier);
+
+            // Tier 2 final approval -> Approved, still IsReleased = false (ManualRelease)
+            (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", principalToken, new ApproveAssessmentRequest
+            {
+                Remarks = "Tier 2 final approval"
+            })).EnsureSuccessStatusCode();
+
+            var supDetail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{tTask.Id}/details?instanceId={inst.Id}", principalToken);
+            var supInst = supDetail.AssessmentInstances.Single();
+            Assert.Equal("Approved", supInst.Status);
+            Assert.False(supInst.IsReleased);
+            Assert.Equal(2, supInst.ApprovalHistory.Count);
+
+            // Unreleased observation MUST be denied to Target Teacher
+            using var unrelObsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/observations/{inst.Id}");
+            unrelObsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", teacherToken);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(unrelObsReq)).StatusCode);
+
+            using var unrelTaskReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{tTask.Id}/details");
+            unrelTaskReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", teacherToken);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(unrelTaskReq)).StatusCode);
+
+            // Cross-tenant supervisor denied
+            using var beaconObsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/observations/{inst.Id}");
+            beaconObsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", beaconPrincipalToken);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(beaconObsReq)).StatusCode);
+
+            // Release to teacher -> teacher can now view /api/v1/observations/{inst.Id}, without supervisor approval history
+            (await SendPostAsync($"/api/v1/observations/{inst.Id}/release", principalToken, new { })).EnsureSuccessStatusCode();
+            var relObs = await SendGetAsync<EduScope.Contracts.Observations.ObservationDetailDto>($"/api/v1/observations/{inst.Id}", teacherToken);
+            Assert.True(relObs.IsReleased);
+            Assert.Equal(targetTeacher.FullName, relObs.TeacherName);
+            Assert.Empty(relObs.ApprovalHistory);
+        }
+        finally
+        {
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { approvalMode = origAppMode })
+            });
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { observationReleaseMode = origRelMode })
+            });
+        }
+    }
+
+    private static List<TaskCriterionDto> FlattenAnswerable(IEnumerable<TaskCriterionDto> nodes)
+    {
+        var list = new List<TaskCriterionDto>();
+        foreach (var n in nodes)
+        {
+            if (n.ScoringMode != "NoneGroup" && n.ResponseType != "Informational")
+                list.Add(n);
+            if (n.Children != null && n.Children.Count > 0)
+                list.AddRange(FlattenAnswerable(n.Children));
+        }
+        return list;
     }
 }

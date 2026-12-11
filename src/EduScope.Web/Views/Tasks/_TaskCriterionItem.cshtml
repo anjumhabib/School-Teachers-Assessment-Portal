@@ -114,6 +114,56 @@ else
 
         <!-- Dynamic Response Control based on ResponseType -->
         <div class="criterion-input-container" id="container-@Model.CriterionId">
+            @{
+                string initialPrintAnswer;
+                if (isNaExisting)
+                {
+                    initialPrintAnswer = "Marked Not Applicable (N/A)";
+                }
+                else if (Model.ResponseType == "Rating1To5" || Model.ResponseType == "Rating")
+                {
+                    initialPrintAnswer = selectedRatingVal.HasValue ? $"Rating: {ratingText(selectedRatingVal.Value)}" : "Not answered";
+                }
+                else if (Model.ResponseType == "YesNo")
+                {
+                    initialPrintAnswer = isYes ? "Response: Yes" : (isNo ? "Response: No" : "Not answered");
+                }
+                else if (Model.ResponseType == "NumericMarks")
+                {
+                    var maxValStr = Model.MaxScore.ToString("G29", System.Globalization.CultureInfo.InvariantCulture);
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(existing) ? $"Score: {existing} / {maxValStr} marks" : "Not answered";
+                }
+                else if (Model.ResponseType == "Percentage")
+                {
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(existing) ? $"Score: {existing}%" : "Not answered";
+                }
+                else if (Model.ResponseType == "Choice")
+                {
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(existing) ? $"Selected: {existing}" : "Not answered";
+                }
+                else if (Model.ResponseType == "Date")
+                {
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(existing) ? $"Date: {existing}" : "Not answered";
+                }
+                else if (Model.ResponseType == "EvidenceUpload")
+                {
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(Model.AttachmentFileName)
+                        ? $"Evidence File: {Model.AttachmentFileName}"
+                        : "No file attached";
+                }
+                else if (Model.ResponseType == "RemarksOnly" || Model.ResponseType == "LongText")
+                {
+                    initialPrintAnswer = string.Empty; // Handled by .print-textarea-mirror
+                }
+                else
+                {
+                    initialPrintAnswer = !string.IsNullOrWhiteSpace(existing) ? $"Response: {existing}" : "Not answered";
+                }
+            }
+            @if (Model.ResponseType != "RemarksOnly" && Model.ResponseType != "LongText")
+            {
+                <div class="print-only print-hide-when-blank print-criterion-answer" id="print-answer-@Model.CriterionId">@initialPrintAnswer</div>
+            }
             @if (Model.ResponseType == "Rating1To5" || Model.ResponseType == "Rating")
             {
                 <div class="rating-pill-group" data-id="@Model.CriterionId">
@@ -204,10 +254,12 @@ else
             else if (Model.ResponseType == "RemarksOnly")
             {
                 <textarea class="input rubric-textarea" id="input_@Model.CriterionId" rows="3" placeholder="Enter your classroom observations and notes..." @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')">@existing</textarea>
+                <div class="print-only print-hide-when-blank print-textarea-mirror">@(string.IsNullOrWhiteSpace(existing) ? "—" : existing)</div>
             }
             else if (Model.ResponseType == "LongText")
             {
                 <textarea class="input rubric-textarea" id="input_@Model.CriterionId" rows="3" placeholder="Detailed response..." @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')">@existing</textarea>
+                <div class="print-only print-hide-when-blank print-textarea-mirror">@(string.IsNullOrWhiteSpace(existing) ? "—" : existing)</div>
             }
             else if (Model.ResponseType == "Date")
             {
@@ -237,6 +289,10 @@ else
             {
                 <div id="na-reason-row-@Model.CriterionId" style="display:@(isNaExisting ? "block" : "none"); margin-top: 8px;">
                     <input type="text" class="input rubric-na-reason-input" id="na-reason-@Model.CriterionId" value="@Model.NotApplicableReason" placeholder="Reason why this criterion is Not Applicable (Required)..." @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')" />
+                    @if (isNaExisting && !string.IsNullOrWhiteSpace(Model.NotApplicableReason))
+                    {
+                        <div class="print-only print-hide-when-blank print-input-mirror">N/A Reason: @Model.NotApplicableReason</div>
+                    }
                 </div>
             }
 
@@ -245,6 +301,10 @@ else
             {
                 <div style="margin-top: 8px;">
                     <input type="text" class="input rubric-remarks-input" id="remarks_@Model.CriterionId" value="@Model.Remarks" placeholder="Notes @(Model.RequireRemarks ? "(Required)" : "(Optional)")..." @(isReadOnly ? "disabled" : "") oninput="clearCriterionError('@Model.CriterionId')" />
+                    @if (!string.IsNullOrWhiteSpace(Model.Remarks))
+                    {
+                        <div class="print-only print-hide-when-blank print-input-mirror">Evaluator Note: @Model.Remarks</div>
+                    }
                 </div>
             }
         </div>

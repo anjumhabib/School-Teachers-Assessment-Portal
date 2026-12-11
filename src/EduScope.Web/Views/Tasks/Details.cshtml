@@ -64,6 +64,16 @@
 
     var flatCriteriaList = FlattenTree(Model.CriteriaTree);
     var answerableCriteriaCount = flatCriteriaList.Count(c => c.ScoringMode != "NoneGroup" && c.ResponseType != "Informational");
+    var hasScoredCriteria = flatCriteriaList.Any(c =>
+        c.ScoringMode != "NoneGroup" &&
+        c.ResponseType != "Informational" &&
+        c.ResponseType != "RemarksOnly" &&
+        c.ResponseType != "LongText" &&
+        c.ResponseType != "ShortText" &&
+        c.ResponseType != "Date" &&
+        c.ResponseType != "EvidenceUpload" &&
+        c.MaxScore > 0m &&
+        c.Weight > 0m);
     var batchCompletedCount = Model.AssessmentInstances.Count(i => i.Status == "Submitted" || i.Status == "UnderReview" || i.Status == "Approved");
     var batchTotalCount = Model.AssessmentInstances.Count;
     var isInitialStudentEditable = isEvaluator && (primaryStatus == "Draft" || primaryStatus == "Returned" || primaryStatus == "Scheduled" || primaryStatus == "InProgress");
@@ -149,14 +159,15 @@
             primaryInstance?.NormalizedPercentage,
             primaryInstance?.RawScoreEarned,
             primaryInstance?.MaxScorePossible,
-            answerableCriteriaCount > 0);
+            hasScoredCriteria);
         var initSessionName = primaryInstance?.AcademicSessionName ?? task.AcademicSessionName;
     }
     <div class="print-only print-sheet-header" id="print-sheet-header">
         <div class="print-sheet-top">
             <div>
                 <div class="print-sheet-org">@task.SchoolName@(string.IsNullOrWhiteSpace(task.BranchName) ? "" : $" · {task.BranchName}")</div>
-                <div class="print-doc-kicker">@(isTeacherObs ? "Teacher Classroom Observation Sheet" : "Student Assessment Sheet")</div>
+                <div class="print-doc-kicker print-hide-when-blank">@(isTeacherObs ? "Teacher Classroom Observation Sheet" : "Student Assessment Sheet")</div>
+                <div class="print-doc-kicker print-blank-only">BLANK ASSESSMENT RUBRIC</div>
                 <h2 class="print-sheet-title">@task.Title</h2>
                 <div class="print-sheet-sub">
                     Rubric: <strong>@task.TemplateName</strong> &nbsp;·&nbsp; Ref: <strong>@task.Code</strong>
@@ -179,13 +190,15 @@
         <div class="print-meta-grid">
             <div class="print-meta-item">
                 <strong>@(isTeacherObs ? "Observed Teacher" : "Student")</strong>
-                <span id="print-target-name">@initTargetDisplay</span>
+                <span id="print-target-name" class="print-hide-when-blank">@initTargetDisplay</span>
+                <span class="print-blank-only">________________________</span>
             </div>
             @if (!isTeacherObs)
             {
                 <div class="print-meta-item" id="print-roll-cell">
                     <strong>Roll / Student ID</strong>
-                    <span id="print-student-roll">@(initStudentRoll ?? "—")</span>
+                    <span id="print-student-roll" class="print-hide-when-blank">@(initStudentRoll ?? "—")</span>
+                    <span class="print-blank-only">____________</span>
                 </div>
             }
             <div class="print-meta-item">
@@ -210,22 +223,22 @@
     <!-- TempData Alerts -->
     @if (TempData["SuccessMessage"] != null)
     {
-        <div class="callout" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
+        <div class="callout no-print print-transient" style="background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:16px;">
             <b>Success:</b> @TempData["SuccessMessage"]
         </div>
     }
     @if (TempData["ErrorMessage"] != null)
     {
-        <div class="callout" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+        <div class="callout no-print print-transient" style="background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
             <b>Error:</b> @TempData["ErrorMessage"]
         </div>
     }
 
     <!-- Alert / Toast Messages (Client-side) -->
-    <div id="action-alert" class="no-print" style="display:none; margin-bottom:16px;"></div>
+    <div id="action-alert" class="no-print print-transient" style="display:none; margin-bottom:16px;"></div>
 
     <!-- Supervisor Review Action Callout Banner -->
-    <div id="callout-supervisor-review" class="callout" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+    <div id="callout-supervisor-review" class="callout no-print" style="display:@(canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "flex" : "none"); justify-content:space-between; align-items:center; background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
         <div>
             <div id="callout-supervisor-review-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
             <div>Evaluation for <strong id="callout-student-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</strong> has been submitted by <strong>@task.AssigneeName</strong> and is ready for your quality review.</div>
@@ -240,13 +253,13 @@
         </div>
     </div>
 
-    <div id="callout-supervisor-readonly-tier" class="callout" style="display:@(isSupervisor && !canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
+    <div id="callout-supervisor-readonly-tier" class="callout no-print" style="display:@(isSupervisor && !canActOnPrimaryTier && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
         <div id="callout-readonly-tier-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">👁 @primaryStatusLabel (Read-Only Supervisory View)</div>
         <div id="callout-readonly-tier-reason">@(primaryInstance?.CannotReviewReason ?? "This submission is currently assigned to another approval tier or cannot be reviewed by the submitting evaluator.")</div>
     </div>
 
     <!-- Supervisor Monitoring Mode Callout (when draft/in-progress) -->
-    <div id="callout-monitoring" class="callout" style="display:@(isSupervisor && !isEvaluator && primaryStatus != "Submitted" && primaryStatus != "UnderReview" && primaryStatus != "Approved" && primaryStatus != "Returned" ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
+    <div id="callout-monitoring" class="callout no-print" style="display:@(isSupervisor && !isEvaluator && primaryStatus != "Submitted" && primaryStatus != "UnderReview" && primaryStatus != "Approved" && primaryStatus != "Returned" ? "block" : "none"); background:#f0f7ff; border-left:4px solid var(--primary); color:#1e40af; margin-bottom:20px;">
         <div style="font-weight:700; font-size:15px; margin-bottom:4px;">👁 Supervisory Monitoring Mode</div>
         <div>You are viewing this assessment in monitoring mode as an authorized supervisor. Direct response scoring and submission are reserved for the assigned evaluator: <strong>@task.AssigneeName</strong>.</div>
     </div>
@@ -257,25 +270,25 @@
             ? $"⚑ Returned for Correction by {primaryInstance!.ReturnedByName}{(!string.IsNullOrWhiteSpace(primaryInstance.ReturnedByRole) ? $" ({primaryInstance.ReturnedByRole})" : "")}"
             : "⚑ Returned for Correction";
     }
-    <div id="callout-returned" class="callout" style="display:@(primaryStatus == "Returned" ? "block" : "none"); background:#fff4f4; border-left:4px solid var(--red); color:#bf4351; margin-bottom:20px;">
+    <div id="callout-returned" class="callout no-print" style="display:@(primaryStatus == "Returned" ? "block" : "none"); background:#fff4f4; border-left:4px solid var(--red); color:#bf4351; margin-bottom:20px;">
         <div id="callout-return-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">@initialReturnTitle</div>
         <div>Return Reason: <strong id="callout-return-reason">@(primaryInstance?.ReturnReason ?? task.ReturnReason ?? task.Remarks ?? "Please review and revise the assessment before resubmitting.")</strong></div>
     </div>
 
     <!-- Evaluator Submitted Waiting Callout -->
-    <div id="callout-submitted" class="callout" style="display:@(!isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px;">
-        <div style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
+    <div id="callout-submitted" class="callout no-print" style="display:@(!isSupervisor && (primaryStatus == "Submitted" || primaryStatus == "UnderReview") ? "block" : "none"); background:#f6f3ff; border-left:4px solid var(--purple); color:#7556b7; margin-bottom:20px;">
+        <div id="callout-submitted-title" style="font-weight:700; font-size:15px; margin-bottom:4px;">⏳ @primaryStatusLabel</div>
         <div>This assessment has been submitted and is awaiting supervisory review.</div>
     </div>
 
     <!-- Approved Finalized Callout -->
-    <div id="callout-approved" class="callout" style="display:@(primaryStatus == "Approved" ? "block" : "none"); background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:20px;">
+    <div id="callout-approved" class="callout no-print" style="display:@(primaryStatus == "Approved" ? "block" : "none"); background:#e8f7ee; border-left:4px solid var(--green); color:#16866a; margin-bottom:20px;">
         <div style="font-weight:700; font-size:15px; margin-bottom:4px;">✓ Approved &amp; Finalized</div>
         <div>This evaluation has been approved and finalized. Scores are locked and included in reports.</div>
     </div>
 
     <!-- Collapsible Full-Page Review & Approval History -->
-    <details id="fullpage-approval-history-card" class="card card-pad" style="margin-bottom:20px;">
+    <details id="fullpage-approval-history-card" class="card card-pad no-print" style="margin-bottom:20px;">
         <summary style="cursor:pointer; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:space-between; list-style:none;">
             <span>📜 Review &amp; Approval History (<span id="fullpage-history-count">@(primaryInstance?.ApprovalHistory?.Count ?? 0)</span>)</span>
             <span class="small subtle">Click to expand / collapse</span>
@@ -340,20 +353,20 @@
                 <div class="card-head">
                     <div>
                         <h3 class="section-title" id="rubric-header-title">
-                            Evaluation Criteria &amp; Rubric: <span id="current-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</span>
+                            Evaluation Criteria &amp; Rubric<span class="print-hide-when-blank">: <span id="current-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</span></span>
                         </h3>
                         <span class="small subtle">@answerableCriteriaCount assessment item(s) in @task.TemplateName</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
-                        <div id="live-score-badge" class="tag green" style="font-size:14px; font-weight:800; display:@(primaryInstance?.NormalizedPercentage.HasValue == true || task.ScorePercentage.HasValue ? "inline-block" : "none");">
-                            Score: <span id="live-score-val">@((primaryInstance?.NormalizedPercentage ?? task.ScorePercentage)?.ToString("F1") ?? "—")</span>%
+                        <div id="live-score-badge" class="tag green no-print" style="font-size:14px; font-weight:800; display:@(primaryInstance?.NormalizedPercentage.HasValue == true ? "inline-block" : "none");">
+                            Score: <span id="live-score-val">@(primaryInstance?.NormalizedPercentage?.ToString("F1") ?? "—")</span>%
                         </div>
                     </div>
                 </div>
 
                 <div class="card-pad" id="rubric-container">
                     <!-- Submission Validation Summary Box -->
-                    <div id="validation-summary-box" class="callout" style="display:none; background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
+                    <div id="validation-summary-box" class="callout no-print print-transient" style="display:none; background:#fde8e8; border-left:4px solid var(--red); color:#bf4351; margin-bottom:16px;">
                         <div style="font-weight:700; margin-bottom:4px;">⚠ Please complete the highlighted required items before submitting:</div>
                         <ul id="validation-summary-list" style="margin:4px 0 0 20px; padding:0; font-size:13px;"></ul>
                     </div>
@@ -514,6 +527,49 @@
         });
     }
 
+    function syncPrintCriterionAnswers() {
+        if (typeof criteriaMeta === 'undefined') return;
+        var curInst = (typeof instances !== 'undefined' && typeof activeInstanceId !== 'undefined')
+            ? instances.find(function (i) { return i.id && i.id.toLowerCase() === activeInstanceId.toLowerCase(); })
+            : null;
+        criteriaMeta.filter(function (c) { return !c.isHeading; }).forEach(function (c) {
+            var ansEl = document.getElementById('print-answer-' + c.id);
+            if (!ansEl) return;
+            var naChk = document.getElementById('na_' + c.id);
+            if (naChk && naChk.checked) {
+                ansEl.textContent = 'Marked Not Applicable (N/A)';
+                return;
+            }
+            var inp = document.getElementById('input_' + c.id);
+            var val = inp && inp.value !== undefined ? String(inp.value).trim() : '';
+            if (c.type === 'Rating' || c.type === 'Rating1To5') {
+                var rNum = parseInt(val, 10);
+                ansEl.textContent = (!isNaN(rNum) && rNum >= 1 && rNum <= 5)
+                    ? ('Rating: ' + ratingLabelText(rNum).replace(/^Selected:\s*/, ''))
+                    : 'Not answered';
+            } else if (c.type === 'YesNo') {
+                if (val === 'Yes' || val === '1') ansEl.textContent = 'Response: Yes';
+                else if (val === 'No' || val === '0') ansEl.textContent = 'Response: No';
+                else ansEl.textContent = 'Not answered';
+            } else if (c.type === 'NumericMarks') {
+                ansEl.textContent = val !== '' ? ('Score: ' + val + ' / ' + c.maxScore + ' marks') : 'Not answered';
+            } else if (c.type === 'Percentage') {
+                ansEl.textContent = val !== '' ? ('Score: ' + val + '%') : 'Not answered';
+            } else if (c.type === 'Choice') {
+                ansEl.textContent = val !== '' ? ('Selected: ' + val) : 'Not answered';
+            } else if (c.type === 'Date') {
+                ansEl.textContent = val !== '' ? ('Date: ' + val) : 'Not answered';
+            } else if (c.type === 'EvidenceUpload') {
+                var r = curInst ? findResponseByCriterion(curInst.responses, c) : null;
+                ansEl.textContent = (r && r.attachmentFileName)
+                    ? ('Evidence File: ' + r.attachmentFileName)
+                    : 'No file attached';
+            } else {
+                ansEl.textContent = val !== '' ? ('Response: ' + val) : 'Not answered';
+            }
+        });
+    }
+
     function syncPrintTextareaMirrors() {
         document.querySelectorAll('textarea').forEach(function (ta) {
             if (ta.id === 'overall-remarks') {
@@ -526,12 +582,13 @@
             var mirror = ta.nextElementSibling;
             if (!mirror || !mirror.classList.contains('print-textarea-mirror')) {
                 mirror = document.createElement('div');
-                mirror.className = 'print-only print-textarea-mirror';
+                mirror.className = 'print-only print-hide-when-blank print-textarea-mirror';
                 ta.parentNode.insertBefore(mirror, ta.nextSibling);
             }
             mirror.textContent = ta.value && ta.value.trim().length > 0 ? ta.value : '—';
         });
         syncPrintTextInputMirrors();
+        syncPrintCriterionAnswers();
     }
 
     function formatPrintStatusText(status, tiers, tier) {
@@ -581,7 +638,8 @@
                     printScoreEl.textContent = pctStr;
                 }
             } else {
-                printScoreEl.textContent = 'Not Yet Scored / N/A';
+                var isScored = (typeof hasScoredCriteria === 'undefined') ? true : hasScoredCriteria;
+                printScoreEl.textContent = isScored ? 'Not Yet Scored / N/A' : 'Qualitative (Unscored)';
             }
         }
 
@@ -721,6 +779,7 @@
     var isSupervisor = @(isSupervisor ? "true" : "false");
     var isEvaluator = @(isEvaluator ? "true" : "false");
     var isBatchStudentMode = @(isBatchStudentMode ? "true" : "false");
+    var hasScoredCriteria = @(hasScoredCriteria ? "true" : "false");
     var taskId = '@task.Id';
 
     var criteriaMeta = [
@@ -972,6 +1031,10 @@
         var supReviewTitle = document.getElementById('callout-supervisor-review-title');
         if (supReviewTitle && inst && inst.approvalStatusLabel) {
             supReviewTitle.textContent = '⏳ ' + inst.approvalStatusLabel;
+        }
+        var subTitleEl = document.getElementById('callout-submitted-title');
+        if (subTitleEl) {
+            subTitleEl.textContent = '⏳ ' + ((inst && inst.approvalStatusLabel) ? inst.approvalStatusLabel : formatDisplayStatus(status));
         }
         var roTitle = document.getElementById('callout-readonly-tier-title');
         if (roTitle && inst && inst.approvalStatusLabel) {
@@ -1672,6 +1735,7 @@
 
         var targetReturnReason = targetInstResolved ? targetInstResolved.returnReason : '';
         updateUIForStudentState(resolvedStatus, studentName, targetReturnReason, targetInstResolved);
+        syncPrintTextareaMirrors();
     }
 
     async function saveAllStudentDrafts() {

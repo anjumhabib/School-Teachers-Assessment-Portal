@@ -58,6 +58,27 @@ public class PrintDebtMetadataUnitTests
             "Approved", 1, 1, isTeacherObservation: true, isReleased: false);
         Assert.True(isAppUnrel);
         Assert.Contains("NOT YET RELEASED", headUnrel);
+
+        var (isAppSub2, headSub2, _) = AssessmentPrintMetadataHelper.GetPrintApprovalBanner("Submitted", 2, 1);
+        Assert.False(isAppSub2);
+        Assert.Contains("PENDING SUPERVISORY REVIEW", headSub2);
+
+        var (isAppUr2, headUr2, _) = AssessmentPrintMetadataHelper.GetPrintApprovalBanner("UnderReview", 2, 2);
+        Assert.False(isAppUr2);
+        Assert.Contains("TIER 1 COMPLETED, PENDING FINAL APPROVAL", headUr2);
+
+        var (isAppRelTeacher, headRelTeacher, _) = AssessmentPrintMetadataHelper.GetPrintApprovalBanner(
+            "Approved", 2, 2, isTeacherObservation: true, isReleased: true);
+        Assert.True(isAppRelTeacher);
+        Assert.Equal("OFFICIAL APPROVED RECORD", headRelTeacher);
+    }
+
+    [Fact]
+    public void FormatScoreDisplay_HandlesDecimalsZeroWithoutMaxAndQualitative()
+    {
+        Assert.Equal("87.5% (17.5 / 20 pts)", AssessmentPrintMetadataHelper.FormatScoreDisplay(87.5m, 17.5m, 20m, true));
+        Assert.Equal("0%", AssessmentPrintMetadataHelper.FormatScoreDisplay(0m, null, null, true));
+        Assert.Equal("Qualitative (Unscored)", AssessmentPrintMetadataHelper.FormatScoreDisplay(null, 0m, 0m, false));
     }
 
     [Fact]
