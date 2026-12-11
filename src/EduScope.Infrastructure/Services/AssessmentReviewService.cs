@@ -41,24 +41,16 @@ public class AssessmentReviewService : IAssessmentReviewService
         bool isSchoolAdmin = _tenantContext.HasRole(SystemRole.SchoolAdmin);
         bool isOwner = _tenantContext.HasRole(SystemRole.Owner);
 
+        if (_tenantContext.TenantId == Guid.Empty || !_tenantContext.UserId.HasValue || _tenantContext.UserId.Value == Guid.Empty)
+            return new List<PendingReviewDto>();
+
+        var uid = _tenantContext.UserId.Value;
+        query = query.Where(a =>
+            a.TenantId == _tenantContext.TenantId &&
+            !(a.TargetType == AssessmentTargetType.Teacher && a.TargetId == uid));
+
         if (_tenantContext.IsPlatformAdmin)
         {
-            // PlatformAdmin requires explicit tenant or branch support context
-            if (_tenantContext.TenantId != Guid.Empty)
-            {
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
-            }
-            else if (!filter.BranchId.HasValue && !isPrincipalOrAcademicHead && !isTier1Role)
-            {
-                return new List<PendingReviewDto>();
-            }
-        }
-        else if (isOwner)
-        {
-            if (_tenantContext.TenantId != Guid.Empty)
-            {
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
-            }
             if (_tenantContext.SchoolId.HasValue)
             {
                 query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
@@ -66,16 +58,24 @@ public class AssessmentReviewService : IAssessmentReviewService
         }
         else
         {
-            if (isPrincipalOrAcademicHead && _tenantContext.SchoolId.HasValue)
+            if (isOwner)
             {
+                if (_tenantContext.SchoolId.HasValue)
+                {
+                    query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
+                }
+            }
+            else if (isPrincipalOrAcademicHead)
+            {
+                if (!_tenantContext.SchoolId.HasValue)
+                    return new List<PendingReviewDto>();
                 query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
             }
             else if (isTier1Role || isSchoolAdmin)
             {
-                if (_tenantContext.ActiveBranchId.HasValue)
-                {
-                    query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
-                }
+                if (!_tenantContext.ActiveBranchId.HasValue)
+                    return new List<PendingReviewDto>();
+                query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
             }
             else
             {

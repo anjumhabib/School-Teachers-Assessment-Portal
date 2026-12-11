@@ -63,8 +63,10 @@
                              Model.AssessmentInstances.Count > 1;
 
     var flatCriteriaList = FlattenTree(Model.CriteriaTree);
-    var answerableCriteriaCount = flatCriteriaList.Count(c => c.ScoringMode != "NoneGroup" && c.ResponseType != "Informational");
-    var hasScoredCriteria = flatCriteriaList.Any(c =>
+    var displayedPromptList = flatCriteriaList
+        .Where(c => (c.Children == null || c.Children.Count == 0) && c.ResponseType != "Informational")
+        .ToList();
+    var scoredPromptCount = displayedPromptList.Count(c =>
         c.ScoringMode != "NoneGroup" &&
         c.ResponseType != "Informational" &&
         c.ResponseType != "RemarksOnly" &&
@@ -74,6 +76,20 @@
         c.ResponseType != "EvidenceUpload" &&
         c.MaxScore > 0m &&
         c.Weight > 0m);
+    var unscoredPromptCount = displayedPromptList.Count - scoredPromptCount;
+    var rubricItemCountLabel = displayedPromptList.Count == 0
+        ? "No rubric prompts"
+        : scoredPromptCount > 0 && unscoredPromptCount > 0
+            ? $"{scoredPromptCount} scored item{(scoredPromptCount == 1 ? "" : "s")}, {unscoredPromptCount} qualitative prompt{(unscoredPromptCount == 1 ? "" : "s")}"
+            : scoredPromptCount > 0
+                ? $"{scoredPromptCount} scored assessment item{(scoredPromptCount == 1 ? "" : "s")}"
+                : $"{unscoredPromptCount} rubric prompt{(unscoredPromptCount == 1 ? "" : "s")} (unscored)";
+    var hasScoredCriteria = scoredPromptCount > 0;
+    var currentUserIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var isSelfTargetTeacherObs = task.TargetType == "Teacher" &&
+        !string.IsNullOrWhiteSpace(currentUserIdStr) &&
+        primaryInstance != null &&
+        string.Equals(currentUserIdStr, primaryInstance.TargetId.ToString(), StringComparison.OrdinalIgnoreCase);
     var batchCompletedCount = Model.AssessmentInstances.Count(i => i.Status == "Submitted" || i.Status == "UnderReview" || i.Status == "Approved");
     var batchTotalCount = Model.AssessmentInstances.Count;
     var isInitialStudentEditable = isEvaluator && (primaryStatus == "Draft" || primaryStatus == "Returned" || primaryStatus == "Scheduled" || primaryStatus == "InProgress");
@@ -287,7 +303,7 @@
         <div>This evaluation has been approved and finalized. Scores are locked and included in reports.</div>
     </div>
 
-    @if (task.TargetType != "Teacher" || isSupervisor || isEvaluator)
+    @if (!isSelfTargetTeacherObs && (task.TargetType != "Teacher" || isSupervisor))
     {
         <!-- Collapsible Full-Page Review & Approval History -->
         <details id="fullpage-approval-history-card" class="card card-pad no-print" style="margin-bottom:20px;">
@@ -358,7 +374,7 @@
                         <h3 class="section-title" id="rubric-header-title">
                             Evaluation Criteria &amp; Rubric<span class="print-hide-when-blank">: <span id="current-target-name">@(primaryInstance?.TargetDisplayName ?? task.TargetName)</span></span>
                         </h3>
-                        <span class="small subtle">@answerableCriteriaCount assessment item(s) in @task.TemplateName</span>
+                        <span class="small subtle">@rubricItemCountLabel in @task.TemplateName</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
                         <div id="live-score-badge" class="tag green no-print" style="font-size:14px; font-weight:800; display:@(primaryInstance?.NormalizedPercentage.HasValue == true ? "inline-block" : "none");">

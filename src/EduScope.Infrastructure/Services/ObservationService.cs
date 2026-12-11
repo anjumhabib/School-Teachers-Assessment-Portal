@@ -93,21 +93,23 @@ public class ObservationService : IObservationService
         if (inst.TargetType != AssessmentTargetType.Teacher || inst.Status != AssessmentStatus.Approved)
             return null;
 
-        bool isTenantMatch = _tenantContext.IsPlatformAdmin ||
-                             _tenantContext.TenantId == Guid.Empty ||
-                             inst.TenantId == _tenantContext.TenantId;
-        if (!isTenantMatch)
+        if (_tenantContext.TenantId == Guid.Empty || inst.TenantId != _tenantContext.TenantId)
             return null;
 
-        bool isTargetTeacher = _tenantContext.UserId.HasValue &&
-                               _tenantContext.UserId.Value == inst.TargetId &&
-                               inst.IsReleased;
+        // Self-target teacher observation: release gate and history confidentiality take precedence over any supervisory role
+        if (ReviewEligibilityHelper.IsObservedTeacherSelf(inst, _tenantContext))
+        {
+            if (!inst.IsReleased)
+                return null;
+
+            return await MapDetailAsync(inst, isTargetTeacher: true, isSupervisor: false, ct);
+        }
+
         bool isSupervisor = ReviewEligibilityHelper.HasSupervisoryAuthority(inst, _tenantContext);
-
-        if (!isTargetTeacher && !isSupervisor)
+        if (!isSupervisor)
             return null;
 
-        return await MapDetailAsync(inst, isTargetTeacher, isSupervisor, ct);
+        return await MapDetailAsync(inst, isTargetTeacher: false, isSupervisor: true, ct);
     }
 
     public async Task<List<ObservationSummaryDto>> GetAwaitingReleaseObservationsAsync(
@@ -338,41 +340,40 @@ public class ObservationService : IObservationService
                     .ThenInclude(v => v!.Template)
             .Where(a => a.TargetType == AssessmentTargetType.Teacher && a.Status == AssessmentStatus.Approved);
 
+        if (_tenantContext.TenantId == Guid.Empty || !_tenantContext.UserId.HasValue || _tenantContext.UserId.Value == Guid.Empty)
+            return query.Where(a => false);
+
+        var uid = _tenantContext.UserId.Value;
+        query = query.Where(a => a.TenantId == _tenantContext.TenantId && a.TargetId != uid);
+
         bool isPrincipalOrAcademicHead = _tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead);
         bool isBranchSupervisor = _tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin);
         bool isOwner = _tenantContext.HasRole(SystemRole.Owner);
 
         if (_tenantContext.IsPlatformAdmin)
         {
-            if (_tenantContext.TenantId != Guid.Empty)
-            {
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
-            }
-            else if (filter?.BranchId.HasValue != true)
-            {
-                return query.Where(a => false);
-            }
+            // TenantId already enforced above
         }
         else if (isOwner)
         {
-            if (_tenantContext.TenantId != Guid.Empty)
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
             if (_tenantContext.SchoolId.HasValue)
                 query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
         }
         else if (isPrincipalOrAcademicHead)
         {
-            if (_tenantContext.TenantId != Guid.Empty)
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
-            if (_tenantContext.SchoolId.HasValue)
-                query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
+            if (!_tenantContext.SchoolId.HasValue)
+                return query.Where(a => false);
+            query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
         }
         else if (isBranchSupervisor)
         {
-            if (_tenantContext.TenantId != Guid.Empty)
-                query = query.Where(a => a.TenantId == _tenantContext.TenantId);
-            if (_tenantContext.ActiveBranchId.HasValue)
-                query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
+            if (!_tenantContext.ActiveBranchId.HasValue)
+                return query.Where(a => false);
+            query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
+        }
+        else
+        {
+            return query.Where(a => false);
         }
 
         if (filter?.BranchId.HasValue == true)

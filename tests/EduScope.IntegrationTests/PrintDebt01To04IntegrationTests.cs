@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using EduScope.Application.Common.Helpers;
@@ -8,8 +8,14 @@ using EduScope.Contracts.Students;
 using EduScope.Contracts.Tasks;
 using EduScope.Contracts.Templates;
 using EduScope.Contracts.Tenancy;
+using EduScope.Domain.Entities.Identity;
 using EduScope.Domain.Enums;
+using EduScope.Infrastructure.Identity;
+using EduScope.Infrastructure.Persistence;
 using EduScope.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace EduScope.IntegrationTests;
@@ -386,6 +392,367 @@ public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFact
                 Content = JsonContent.Create(new { observationReleaseMode = origRelMode })
             });
         }
+    }
+
+    [Fact]
+    public async Task SecurityMatrix_DualRole_Scope_Release_ReviewDrawer_And_PlatformAdmin_EnforcedAcrossAllRoutes()
+    {
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+        var srCoordToken = await GetTokenAsync("farah@greenfield.edu.pk");
+        var coordToken = await GetTokenAsync("sana@greenfield.edu.pk");
+        var beaconPrincipalToken = await GetTokenAsync("principal@beacon.edu.pk");
+        var unscopedAdminToken = await GetTokenAsync("admin@eduscope.app", "Admin@123!");
+
+        var schools = await SendGetAsync<List<SchoolDto>>("/api/v1/schools", principalToken);
+        var school = schools.First();
+        var branchA = school.Branches.First();
+        Guid branchBId;
+        Guid? createdBranchBId = null;
+        if (school.Branches.Count > 1)
+        {
+            branchBId = school.Branches[1].Id;
+        }
+        else
+        {
+            using var bScope = _factory.Services.CreateScope();
+            var bDb = bScope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var newB = new EduScope.Domain.Entities.Tenancy.Branch
+            {
+                Id = Guid.NewGuid(),
+                TenantId = school.TenantId,
+                SchoolId = school.Id,
+                Name = "Branch B Security Test",
+                Code = "BR-SEC-B",
+                TimeZoneId = branchA.TimeZoneId,
+                IsActive = true
+            };
+            newB.BranchId = newB.Id;
+            bDb.Branches.Add(newB);
+            await bDb.SaveChangesAsync();
+            branchBId = newB.Id;
+            createdBranchBId = newB.Id;
+        }
+
+        var staff = await SendGetAsync<List<EduScope.Contracts.Staff.StaffDto>>("/api/v1/staff", principalToken);
+        var sana = staff.First(s => s.Email.Equals("sana@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+
+        var (dualSrCoordUserId, dualSrCoordToken) = await EnsureMultiRoleUserAsync(
+            $"dual.sr.{Guid.NewGuid():N}@greenfield.edu.pk", "Dual Teacher SrCoord", school.TenantId, school.Id, branchA.Id, false,
+            SystemRole.Teacher, SystemRole.SeniorCoordinator);
+        var (dualPrincipalUserId, dualPrincipalToken) = await EnsureMultiRoleUserAsync(
+            $"dual.pr.{Guid.NewGuid():N}@greenfield.edu.pk", "Dual Teacher Principal", school.TenantId, school.Id, branchA.Id, false,
+            SystemRole.Teacher, SystemRole.Principal);
+        var (dualCoordUserId, dualCoordToken) = await EnsureMultiRoleUserAsync(
+            $"dual.co.{Guid.NewGuid():N}@greenfield.edu.pk", "Dual Teacher Coord", school.TenantId, school.Id, branchA.Id, false,
+            SystemRole.Teacher, SystemRole.Coordinator);
+        var (_, branchBSrCoordToken) = await EnsureMultiRoleUserAsync(
+            $"branchb.sr.{Guid.NewGuid():N}@greenfield.edu.pk", "Branch B SrCoord", school.TenantId, school.Id, branchBId, false,
+            SystemRole.SeniorCoordinator);
+
+        var templates = await SendGetAsync<List<AssessmentTemplateDto>>("/api/v1/assessment-templates", principalToken);
+        var teacherTmpl = templates.First(t => t.TargetType == AssessmentTargetType.Teacher);
+
+        var origAppMode = school.ApprovalMode;
+        var origRelMode = school.ObservationReleaseMode;
+
+        const string markerTier1 = "PRIVATE_SELF_TIER1_41001";
+        const string markerReturn = "PRIVATE_SELF_RETURN_41002";
+        const string markerFinal = "PRIVATE_SUPERVISOR_NOTE_41003";
+        const string markerEval = "Evaluator visible coaching note 41004";
+
+        try
+        {
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { approvalMode = "TwoTier" })
+            });
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { observationReleaseMode = "ManualRelease" })
+            });
+
+            var today = SchoolDateTimeHelper.GetLocalToday(branchA.TimeZoneId);
+
+            // Helper local function to create, return, resubmit, Tier-1 approve, and Tier-2 approve a teacher observation
+            async Task<(Guid taskId, Guid instId)> CreateTwoTierTeacherObsAsync(Guid targetUserId, string targetName)
+            {
+                var pResp = await SendPostAsync("/api/v1/assessment-assignments", principalToken, new CreateAssignmentPlanRequest
+                {
+                    Title = $"SecMatrix {targetName} {Guid.NewGuid().ToString("N")[..4]}",
+                    TemplateId = teacherTmpl.Id,
+                    SchoolId = school.Id,
+                    BranchId = branchA.Id,
+                    AssigneeUserId = sana.UserId,
+                    TargetType = "Teacher",
+                    TargetTeacherUserId = targetUserId,
+                    ExecutionMode = "SingleTarget",
+                    Frequency = "OneTime",
+                    StartDate = today,
+                    GenerateImmediateOccurrence = true
+                });
+                pResp.EnsureSuccessStatusCode();
+                var p = (await pResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+                var tList = await SendGetAsync<List<TaskDto>>("/api/v1/tasks/my", coordToken);
+                var t = tList.First(x => x.AssignmentPlanId == p.Id);
+                var td = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{t.Id}/details", coordToken);
+                var inst = td.AssessmentInstances.Single();
+                var crits = FlattenAnswerable(td.CriteriaTree);
+                var resps = crits.Select(c => new SaveResponseInput
+                {
+                    CriterionId = c.CriterionId!.Value,
+                    NumericScore = c.ResponseType == "YesNo" ? 1m : 4m,
+                    StringValue = c.ResponseType == "YesNo" ? "Yes" : "4"
+                }).ToList();
+
+                (await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", coordToken, new SubmitAssessmentRequest
+                {
+                    EvaluatorRemarks = markerEval,
+                    Responses = resps
+                })).EnsureSuccessStatusCode();
+                (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/return", srCoordToken, new ReturnAssessmentRequest
+                {
+                    ReturnReason = markerReturn
+                })).EnsureSuccessStatusCode();
+                (await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", coordToken, new SubmitAssessmentRequest
+                {
+                    EvaluatorRemarks = markerEval,
+                    Responses = resps
+                })).EnsureSuccessStatusCode();
+                (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", srCoordToken, new ApproveAssessmentRequest
+                {
+                    Remarks = markerTier1
+                })).EnsureSuccessStatusCode();
+                (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", principalToken, new ApproveAssessmentRequest
+                {
+                    Remarks = markerFinal
+                })).EnsureSuccessStatusCode();
+
+                return (Guid.Parse(t.Id), inst.Id);
+            }
+
+            var (srTaskId, srInstId) = await CreateTwoTierTeacherObsAsync(dualSrCoordUserId, "DualSrCoord");
+
+            // SEC-02: Unreleased self-observation MUST be denied to Teacher+SeniorCoordinator on EVERY route
+            foreach (var path in new[]
+            {
+                $"/api/v1/observations/{srInstId}",
+                $"/api/v1/tasks/{srTaskId}",
+                $"/api/v1/tasks/{srTaskId}/details",
+                $"/api/v1/assessments/{srInstId}"
+            })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualSrCoordToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+            }
+            using (var revReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-reviews/{srInstId}"))
+            {
+                revReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualSrCoordToken);
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(revReq)).StatusCode);
+            }
+            var srUnrelList = await SendGetAsync<List<AssessmentInstanceDto>>("/api/v1/assessments", dualSrCoordToken);
+            Assert.DoesNotContain(srUnrelList, a => a.Id == srInstId);
+            var srUnrelTasks = await SendGetAsync<List<TaskDto>>("/api/v1/tasks", dualSrCoordToken);
+            Assert.DoesNotContain(srUnrelTasks, t => t.Id == srTaskId.ToString());
+
+            // SEC-06: Out-of-branch supervisor (Branch B) denied on detail & absent from list
+            foreach (var path in new[] { $"/api/v1/observations/{srInstId}", $"/api/v1/tasks/{srTaskId}/details", $"/api/v1/assessments/{srInstId}" })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", branchBSrCoordToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+            }
+            using (var revReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-reviews/{srInstId}"))
+            {
+                revReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", branchBSrCoordToken);
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(revReq)).StatusCode);
+            }
+            var branchBList = await SendGetAsync<List<AssessmentInstanceDto>>("/api/v1/assessments", branchBSrCoordToken);
+            Assert.DoesNotContain(branchBList, a => a.Id == srInstId);
+
+            // SEC-08 & SEC-09: Cross-tenant Principal and Unscoped PlatformAdmin denied & empty lists
+            foreach (var (deniedToken, expectedRevStatus) in new[]
+            {
+                (beaconPrincipalToken, HttpStatusCode.NotFound),
+                (unscopedAdminToken, HttpStatusCode.Forbidden)
+            })
+            {
+                foreach (var path in new[] { $"/api/v1/observations/{srInstId}", $"/api/v1/tasks/{srTaskId}/details", $"/api/v1/assessments/{srInstId}" })
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", deniedToken);
+                    Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+                }
+                using var revReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-reviews/{srInstId}");
+                revReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", deniedToken);
+                Assert.Equal(expectedRevStatus, (await _client.SendAsync(revReq)).StatusCode);
+
+                var assList = await SendGetAsync<List<AssessmentInstanceDto>>("/api/v1/assessments", deniedToken);
+                Assert.DoesNotContain(assList, a => a.Id == srInstId);
+            }
+
+            // SEC-04 (mixed Teacher+Coordinator): cannot view another teacher's observation
+            foreach (var path in new[] { $"/api/v1/observations/{srInstId}", $"/api/v1/tasks/{srTaskId}/details", $"/api/v1/assessments/{srInstId}" })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualCoordToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+            }
+            var coordOtherList = await SendGetAsync<List<AssessmentInstanceDto>>("/api/v1/assessments", dualCoordToken);
+            Assert.DoesNotContain(coordOtherList, a => a.Id == srInstId);
+
+            // SEC-05: Authorized non-target supervisor (Principal Nadia) sees full internal history & markers
+            var supRev = await SendGetAsync<ReviewDetailDto>($"/api/v1/assessment-reviews/{srInstId}", principalToken);
+            Assert.Equal(3, supRev.ApprovalHistory.Count);
+            Assert.Contains(supRev.ApprovalHistory, h => h.Remarks == markerTier1);
+            Assert.Contains(supRev.ApprovalHistory, h => h.Remarks == markerReturn);
+
+            // Release observation -> SEC-01: Dual-role Teacher+SeniorCoordinator can now view teacher-facing content,
+            // but internal ApprovalHistory, ReturnReason, and restricted markers MUST remain completely absent!
+            (await SendPostAsync($"/api/v1/observations/{srInstId}/release", principalToken, new { })).EnsureSuccessStatusCode();
+
+            foreach (var path in new[]
+            {
+                $"/api/v1/observations/{srInstId}",
+                $"/api/v1/tasks/{srTaskId}",
+                $"/api/v1/tasks/{srTaskId}/details",
+                $"/api/v1/assessments/{srInstId}",
+                "/api/v1/assessments"
+            })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualSrCoordToken);
+                var resp = await _client.SendAsync(req);
+                resp.EnsureSuccessStatusCode();
+                var raw = await resp.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(markerTier1, raw, StringComparison.Ordinal);
+                Assert.DoesNotContain(markerReturn, raw, StringComparison.Ordinal);
+            }
+            // Review drawer STILL returns 403 Forbidden for self-target even after release!
+            using (var revAfterReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-reviews/{srInstId}"))
+            {
+                revAfterReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualSrCoordToken);
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(revAfterReq)).StatusCode);
+            }
+
+            // SEC-03: Dual-role Teacher+Principal self-target restriction
+            var (prTaskId, prInstId) = await CreateTwoTierTeacherObsAsync(dualPrincipalUserId, "DualPrincipal");
+            using (var unRelPrReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{prTaskId}/details"))
+            {
+                unRelPrReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualPrincipalToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(unRelPrReq)).StatusCode);
+            }
+            (await SendPostAsync($"/api/v1/observations/{prInstId}/release", principalToken, new { })).EnsureSuccessStatusCode();
+            using (var relPrReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{prTaskId}/details"))
+            {
+                relPrReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualPrincipalToken);
+                var relPrResp = await _client.SendAsync(relPrReq);
+                relPrResp.EnsureSuccessStatusCode();
+                var raw = await relPrResp.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(markerTier1, raw, StringComparison.Ordinal);
+                Assert.DoesNotContain(markerReturn, raw, StringComparison.Ordinal);
+                Assert.Contains(markerFinal, raw, StringComparison.Ordinal);
+            }
+            using (var revPrReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessment-reviews/{prInstId}"))
+            {
+                revPrReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualPrincipalToken);
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(revPrReq)).StatusCode);
+            }
+        }
+        finally
+        {
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { approvalMode = origAppMode })
+            });
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { observationReleaseMode = origRelMode })
+            });
+            if (createdBranchBId.HasValue)
+            {
+                using var cScope = _factory.Services.CreateScope();
+                var cDb = cScope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var bRow = await cDb.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == createdBranchBId.Value);
+                if (bRow != null)
+                {
+                    bRow.IsDeleted = true;
+                    await cDb.SaveChangesAsync();
+                }
+            }
+        }
+    }
+
+    private async Task<(Guid userId, string token)> EnsureMultiRoleUserAsync(
+        string email,
+        string fullName,
+        Guid tenantId,
+        Guid schoolId,
+        Guid branchId,
+        bool isPlatformAdmin,
+        params SystemRole[] roles)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+
+        var appUser = await userMgr.FindByEmailAsync(email);
+        if (appUser == null)
+        {
+            var domainUser = new User
+            {
+                Email = email,
+                FullName = fullName,
+                IsActive = true
+            };
+            db.DomainUsers.Add(domainUser);
+            db.UserTenantMemberships.Add(new UserTenantMembership
+            {
+                UserId = domainUser.Id,
+                TenantId = tenantId,
+                PrimaryRole = roles[0],
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+
+            appUser = new ApplicationUser
+            {
+                Id = domainUser.Id,
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true,
+                FullName = fullName,
+                CurrentTenantId = tenantId,
+                CurrentSchoolId = schoolId,
+                CurrentBranchId = branchId,
+                IsPlatformAdmin = isPlatformAdmin,
+                IsActive = true
+            };
+            var res = await userMgr.CreateAsync(appUser, "Password123!");
+            Assert.True(res.Succeeded, string.Join("; ", res.Errors.Select(e => e.Description)));
+
+            foreach (var r in roles)
+            {
+                await userMgr.AddToRoleAsync(appUser, r.ToString());
+                db.UserScopeGrants.Add(new UserScopeGrant
+                {
+                    TenantId = tenantId,
+                    UserId = domainUser.Id,
+                    SchoolId = schoolId,
+                    BranchId = branchId,
+                    Role = r,
+                    IsActive = true
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var token = await GetTokenAsync(email, "Password123!");
+        return (appUser.Id, token);
     }
 
     [Fact]

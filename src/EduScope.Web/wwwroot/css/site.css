@@ -1905,12 +1905,17 @@ body.review-drawer-open {
     letter-spacing: 0.03em;
   }
 
+  .print-keep-with-next {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
   .print-signature-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-top: 18px;
-    padding-top: 12px;
+    gap: 14px;
+    margin-top: 8px;
+    padding-top: 6px;
     border-top: 1.5px solid #0f172a;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -1919,8 +1924,8 @@ body.review-drawer-open {
   .print-signature-box {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
-    padding: 10px 10px 8px 10px;
-    min-height: 64px;
+    padding: 8px 10px 6px 10px;
+    min-height: 54px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1935,7 +1940,7 @@ body.review-drawer-open {
 
   .print-signature-line {
     border-top: 1px solid #64748b;
-    margin-top: 26px;
+    margin-top: 20px;
     padding-top: 4px;
     font-size: 8pt;
     color: #64748b;
