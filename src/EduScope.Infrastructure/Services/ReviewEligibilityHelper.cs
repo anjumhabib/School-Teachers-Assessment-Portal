@@ -148,16 +148,25 @@ internal static class ReviewEligibilityHelper
 
     public static bool CanReleaseObservation(AssessmentInstance inst, ICurrentTenantContext tenantContext)
     {
-        if (!tenantContext.IsPlatformAdmin && tenantContext.TenantId != Guid.Empty && inst.TenantId != tenantContext.TenantId)
+        // Self-target confidentiality & No Self-Release: observed teacher may NEVER release own observation
+        if (IsObservedTeacherSelf(inst, tenantContext))
             return false;
 
-        bool hasPrincipalOrHead = (tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
-                                  (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
-        bool hasBranchAcademicSupervisor = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
-                                           (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId);
+        // Fail-closed tenant, school, and branch supervisory authority check
+        if (!HasSupervisoryAuthority(inst, tenantContext))
+            return false;
 
         // Administrative/oversight roles (Owner, PlatformAdmin, SchoolAdmin) and plain Coordinators
-        // do NOT get observation release authority unless they also hold an explicit academic supervisor role.
+        // do NOT get observation release authority unless they also hold an explicit academic supervisor role
+        // whose own school/branch scope matches this observation.
+        bool hasPrincipalOrHead = (tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                                  tenantContext.SchoolId.HasValue &&
+                                  tenantContext.SchoolId.Value == inst.SchoolId;
+        bool hasBranchAcademicSupervisor = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
+                                           tenantContext.ActiveBranchId.HasValue &&
+                                           tenantContext.ActiveBranchId.Value == inst.BranchId &&
+                                           (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
+
         return hasPrincipalOrHead || hasBranchAcademicSupervisor;
     }
 
@@ -166,9 +175,12 @@ internal static class ReviewEligibilityHelper
         deniedReason = null;
 
         bool hasPrincipalOrHead = (tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead)) &&
-                                  (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
+                                  tenantContext.SchoolId.HasValue &&
+                                  tenantContext.SchoolId.Value == inst.SchoolId;
         bool hasTier1Academic = (tenantContext.HasRole(SystemRole.SeniorCoordinator) || tenantContext.HasRole(SystemRole.HOD)) &&
-                                (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId);
+                                tenantContext.ActiveBranchId.HasValue &&
+                                tenantContext.ActiveBranchId.Value == inst.BranchId &&
+                                (!tenantContext.SchoolId.HasValue || tenantContext.SchoolId.Value == inst.SchoolId);
 
         // Single-Tier: requires an explicit academic reviewer role (Owner/PlatformAdmin/SchoolAdmin alone are read-only oversight)
         if (inst.RequiredApprovalTiers <= 1)

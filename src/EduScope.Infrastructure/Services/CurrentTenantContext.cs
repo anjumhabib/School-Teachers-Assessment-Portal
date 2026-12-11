@@ -100,11 +100,20 @@ public class CurrentTenantContext : ICurrentTenantContext
                             return headerBranchId;
                         }
 
-                        // For Coordinator, Teacher, etc., verify explicit scope grant
+                        // For Coordinator, Teacher, etc., verify explicit scope grant within user's school (if school-scoped)
+                        if (SchoolId.HasValue && branch.SchoolId != SchoolId.Value)
+                        {
+                            return claimBranchId;
+                        }
+
                         var uid = UserId;
                         if (uid.HasValue)
                         {
-                            var hasGrant = db.UserScopeGrants.IgnoreQueryFilters().Any(g => g.UserId == uid.Value && g.BranchId == headerBranchId && g.IsActive);
+                            var hasGrant = db.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                                g.UserId == uid.Value &&
+                                g.BranchId == headerBranchId &&
+                                g.IsActive &&
+                                (g.SchoolId == Guid.Empty || g.SchoolId == branch.SchoolId));
                             if (hasGrant)
                             {
                                 return headerBranchId;

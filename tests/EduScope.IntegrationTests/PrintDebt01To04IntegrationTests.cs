@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using EduScope.Application.Common.Helpers;
@@ -609,9 +609,116 @@ public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFact
             Assert.Contains(supRev.ApprovalHistory, h => h.Remarks == markerTier1);
             Assert.Contains(supRev.ApprovalHistory, h => h.Remarks == markerReturn);
 
+            // SELF-RELEASE & UNAUTHORIZED RELEASE DENIAL + ZERO DB MUTATION PROOF
+            foreach (var (deniedRelToken, expectedRelStatus) in new[]
+            {
+                (dualSrCoordToken, HttpStatusCode.Forbidden),
+                (branchBSrCoordToken, HttpStatusCode.Forbidden),
+                (coordToken, HttpStatusCode.Forbidden),
+                (unscopedAdminToken, HttpStatusCode.Forbidden),
+                (beaconPrincipalToken, HttpStatusCode.NotFound)
+            })
+            {
+                var relAttempt = await SendPostAsync($"/api/v1/observations/{srInstId}/release", deniedRelToken, new { });
+                Assert.Equal(expectedRelStatus, relAttempt.StatusCode);
+            }
+
+            // Cross-school conflicting branch grant + X-Branch-Context header MUST NOT leak summaries or permit release
+            Guid? createdSchoolBId = null;
+            using (var sbScope = _factory.Services.CreateScope())
+            {
+                var sbDb = sbScope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var schoolB = new EduScope.Domain.Entities.Tenancy.School
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = school.TenantId,
+                    Name = "School B Cross-School Test",
+                    Code = "SCH-B-SEC",
+                    IsActive = true
+                };
+                var branchC = new EduScope.Domain.Entities.Tenancy.Branch
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = school.TenantId,
+                    SchoolId = schoolB.Id,
+                    Name = "Branch C School B",
+                    Code = "BR-C-SEC",
+                    TimeZoneId = branchA.TimeZoneId,
+                    IsActive = true
+                };
+                branchC.BranchId = branchC.Id;
+                sbDb.Schools.Add(schoolB);
+                sbDb.Branches.Add(branchC);
+                await sbDb.SaveChangesAsync();
+                createdSchoolBId = schoolB.Id;
+
+                var (schoolBSrId, schoolBSrToken) = await EnsureMultiRoleUserAsync(
+                    $"schoolb.sr.{Guid.NewGuid():N}@greenfield.edu.pk", "School B SrCoord",
+                    school.TenantId, schoolB.Id, branchC.Id, false, SystemRole.SeniorCoordinator);
+
+                // Grant a conflicting branch grant pointing to Branch A in School A
+                sbDb.UserScopeGrants.Add(new UserScopeGrant
+                {
+                    TenantId = school.TenantId,
+                    UserId = schoolBSrId,
+                    SchoolId = schoolB.Id,
+                    BranchId = branchA.Id,
+                    Role = SystemRole.SeniorCoordinator,
+                    IsActive = true
+                });
+                await sbDb.SaveChangesAsync();
+
+                foreach (var listPath in new[]
+                {
+                    "/api/v1/tasks",
+                    "/api/v1/observations/supervisory",
+                    "/api/v1/observations/awaiting-release",
+                    "/api/v1/assessment-reviews/pending",
+                    "/api/v1/assessments"
+                })
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, listPath);
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", schoolBSrToken);
+                    req.Headers.Add("X-Branch-Context", branchA.Id.ToString());
+                    var resp = await _client.SendAsync(req);
+                    resp.EnsureSuccessStatusCode();
+                    var rawList = await resp.Content.ReadAsStringAsync();
+                    Assert.DoesNotContain(srInstId.ToString(), rawList, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(srTaskId.ToString(), rawList, StringComparison.OrdinalIgnoreCase);
+                }
+
+                using var relCrossSchool = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/observations/{srInstId}/release");
+                relCrossSchool.Headers.Authorization = new AuthenticationHeaderValue("Bearer", schoolBSrToken);
+                relCrossSchool.Headers.Add("X-Branch-Context", branchA.Id.ToString());
+                relCrossSchool.Content = JsonContent.Create(new { });
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(relCrossSchool)).StatusCode);
+
+                // Clean up School B so other tests keep Greenfield as Schools.First()
+                var bToDel = await sbDb.Branches.IgnoreQueryFilters().FirstAsync(b => b.Id == branchC.Id);
+                bToDel.IsDeleted = true;
+                var sToDel = await sbDb.Schools.IgnoreQueryFilters().FirstAsync(s => s.Id == createdSchoolBId.Value);
+                sToDel.IsDeleted = true;
+                await sbDb.SaveChangesAsync();
+            }
+
+            // Verify zero DB mutation after all denied release attempts
+            using (var chkScope = _factory.Services.CreateScope())
+            {
+                var chkDb = chkScope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var dbInst = await chkDb.AssessmentInstances.IgnoreQueryFilters().AsNoTracking().FirstAsync(a => a.Id == srInstId);
+                Assert.False(dbInst.IsReleased);
+                Assert.Null(dbInst.ReleasedAtUtc);
+                Assert.Null(dbInst.ReleasedByUserId);
+            }
+
             // Release observation -> SEC-01: Dual-role Teacher+SeniorCoordinator can now view teacher-facing content,
             // but internal ApprovalHistory, ReturnReason, and restricted markers MUST remain completely absent!
             (await SendPostAsync($"/api/v1/observations/{srInstId}/release", principalToken, new { })).EnsureSuccessStatusCode();
+
+            // List == Detail parity: released self-target observation MUST appear in /api/v1/tasks (with null ReturnReason) and /api/v1/assessments
+            var srRelTaskList = await SendGetAsync<List<TaskDto>>("/api/v1/tasks", dualSrCoordToken);
+            var srTaskSummary = Assert.Single(srRelTaskList, t => t.Id == srTaskId.ToString());
+            Assert.Null(srTaskSummary.ReturnReason);
 
             foreach (var path in new[]
             {
@@ -637,8 +744,16 @@ public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFact
                 Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(revAfterReq)).StatusCode);
             }
 
-            // SEC-03: Dual-role Teacher+Principal self-target restriction
+            // SEC-03: Dual-role Teacher+Principal self-target restriction (including self-release denial!)
             var (prTaskId, prInstId) = await CreateTwoTierTeacherObsAsync(dualPrincipalUserId, "DualPrincipal");
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendPostAsync($"/api/v1/observations/{prInstId}/release", dualPrincipalToken, new { })).StatusCode);
+            using (var chkScopePr = _factory.Services.CreateScope())
+            {
+                var chkDb = chkScopePr.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var dbInstPr = await chkDb.AssessmentInstances.IgnoreQueryFilters().AsNoTracking().FirstAsync(a => a.Id == prInstId);
+                Assert.False(dbInstPr.IsReleased);
+                Assert.Null(dbInstPr.ReleasedAtUtc);
+            }
             using (var unRelPrReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{prTaskId}/details"))
             {
                 unRelPrReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", dualPrincipalToken);

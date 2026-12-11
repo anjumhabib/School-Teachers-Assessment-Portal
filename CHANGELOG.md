@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [PRINT-DEBT-01..04] - 2026-12-11 (InReview — Awaiting Product Owner Acceptance)
 ### Fixed & Enhanced
+- **PRINT-DEBT-01..04 Release, Mutation & Cross-School Query Security Closure (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_RELEASE_SCOPE_SECURITY_CLOSURE.md`)**:
+  - Hardened `ReviewEligibilityHelper.CanReleaseObservation` and `CanActOnCurrentTier` with `IsObservedTeacherSelf` precedence, `HasSupervisoryAuthority`, fail-closed `SchoolId`/`ActiveBranchId`, and same-school constraint on branch supervisors.
+  - Hardened `CurrentTenantContext.ResolveActiveBranchId` so `X-Branch-Context` scope grants cannot cross schools when `SchoolId.HasValue`.
+  - Aligned `AssessmentExecutionService.GetTasksAsync`, `CanAccessTaskOccurrenceAsync`, `GetAssessmentsListAsync`, `ObservationService.BuildScopedSupervisoryQuery`, and `AssessmentReviewService.GetPendingReviewsAsync` with detail-level school/branch isolation and additive role parity.
+  - Verified with `148/148` Unit tests, `308/308` SQL Server Integration tests, live HTTP/SQL release-mutation checks, and full un-sliced 1,460-char Source-to-PDF fidelity (`artifacts/print-debt-01-04-final-release-scope/`).
 - **PRINT-DEBT-01..04 Consolidated Security, Authorization & Print Remediation (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_CONSOLIDATED_SECURITY_REMEDIATION.md`)**:
   - Enforced self-target teacher confidentiality (`IsObservedTeacherSelf`) ahead of all supervisory/evaluator roles in `ReviewEligibilityHelper` (`HasSupervisoryAuthority`, `CanReadAssessmentInstance`, `CanViewInternalApprovalHistory`), `ObservationService`, and `AssessmentReviewService` (review drawer).
   - Hardened fail-closed `TenantId` (including `PlatformAdmin` support context), `SchoolId`, and `ActiveBranchId` checks across `AssessmentExecutionService`, `ObservationService`, and `AssessmentReviewService`, aligning `GetAssessmentsListAsync` SQL filtering with `GetAssessmentInstanceAsync` and redacting `TaskDto.ReturnReason` for self-target teacher occurrences.

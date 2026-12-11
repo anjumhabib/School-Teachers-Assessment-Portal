@@ -262,7 +262,7 @@ public class ObservationService : IObservationService
         if (inst == null)
             throw new KeyNotFoundException($"Observation '{assessmentInstanceId}' was not found.");
 
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+        if (_tenantContext.TenantId == Guid.Empty || inst.TenantId != _tenantContext.TenantId)
             throw new KeyNotFoundException($"Observation '{assessmentInstanceId}' was not found.");
 
         if (!_tenantContext.UserId.HasValue || inst.TargetId != _tenantContext.UserId.Value)
@@ -284,8 +284,7 @@ public class ObservationService : IObservationService
         // Idempotent & immutable: never overwrite the original acknowledgement timestamp or reflection notes
         if (inst.AcknowledgedAtUtc.HasValue)
         {
-            bool isSup = ReviewEligibilityHelper.HasSupervisoryAuthority(inst, _tenantContext);
-            return await MapDetailAsync(inst, isTargetTeacher: true, isSupervisor: isSup, ct);
+            return await MapDetailAsync(inst, isTargetTeacher: true, isSupervisor: false, ct);
         }
 
         var now = DateTime.UtcNow;
@@ -320,15 +319,13 @@ public class ObservationService : IObservationService
             var reloaded = await LoadDetailInstanceAsync(assessmentInstanceId, ct);
             if (reloaded != null && reloaded.AcknowledgedAtUtc.HasValue)
             {
-                bool isSup = ReviewEligibilityHelper.HasSupervisoryAuthority(reloaded, _tenantContext);
-                return await MapDetailAsync(reloaded, isTargetTeacher: true, isSupervisor: isSup, ct);
+                return await MapDetailAsync(reloaded, isTargetTeacher: true, isSupervisor: false, ct);
             }
 
             throw new InvalidOperationException("This observation was modified concurrently. Please refresh and try again.");
         }
 
-        bool supervisor = ReviewEligibilityHelper.HasSupervisoryAuthority(inst, _tenantContext);
-        return await MapDetailAsync(inst, isTargetTeacher: true, isSupervisor: supervisor, ct);
+        return await MapDetailAsync(inst, isTargetTeacher: true, isSupervisor: false, ct);
     }
 
     private IQueryable<AssessmentInstance> BuildScopedSupervisoryQuery(ObservationFilter? filter)
@@ -370,6 +367,8 @@ public class ObservationService : IObservationService
             if (!_tenantContext.ActiveBranchId.HasValue)
                 return query.Where(a => false);
             query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
+            if (_tenantContext.SchoolId.HasValue)
+                query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
         }
         else
         {

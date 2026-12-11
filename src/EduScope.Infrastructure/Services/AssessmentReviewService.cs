@@ -76,6 +76,8 @@ public class AssessmentReviewService : IAssessmentReviewService
                 if (!_tenantContext.ActiveBranchId.HasValue)
                     return new List<PendingReviewDto>();
                 query = query.Where(a => a.BranchId == _tenantContext.ActiveBranchId.Value);
+                if (_tenantContext.SchoolId.HasValue)
+                    query = query.Where(a => a.SchoolId == _tenantContext.SchoolId.Value);
             }
             else
             {
