@@ -597,7 +597,7 @@ public class ObservationService : IObservationService
                 AttachmentFileId = r.AttachmentFileId,
                 AttachmentFileName = r.AttachmentFileName
             }).ToList(),
-            ApprovalHistory = isSupervisor
+            ApprovalHistory = ReviewEligibilityHelper.CanViewInternalApprovalHistory(inst, _tenantContext)
                 ? inst.ApprovalHistory
                     .OrderBy(h => h.DecidedAtUtc)
                     .Select(h => new AssessmentApprovalHistoryDto

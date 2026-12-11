@@ -287,14 +287,17 @@
         <div>This evaluation has been approved and finalized. Scores are locked and included in reports.</div>
     </div>
 
-    <!-- Collapsible Full-Page Review & Approval History -->
-    <details id="fullpage-approval-history-card" class="card card-pad no-print" style="margin-bottom:20px;">
-        <summary style="cursor:pointer; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:space-between; list-style:none;">
-            <span>📜 Review &amp; Approval History (<span id="fullpage-history-count">@(primaryInstance?.ApprovalHistory?.Count ?? 0)</span>)</span>
-            <span class="small subtle">Click to expand / collapse</span>
-        </summary>
-        <div id="fullpage-approval-history-list" style="margin-top:12px;"></div>
-    </details>
+    @if (task.TargetType != "Teacher" || isSupervisor || isEvaluator)
+    {
+        <!-- Collapsible Full-Page Review & Approval History -->
+        <details id="fullpage-approval-history-card" class="card card-pad no-print" style="margin-bottom:20px;">
+            <summary style="cursor:pointer; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+                <span>📜 Review &amp; Approval History (<span id="fullpage-history-count">@(primaryInstance?.ApprovalHistory?.Count ?? 0)</span>)</span>
+                <span class="small subtle">Click to expand / collapse</span>
+            </summary>
+            <div id="fullpage-approval-history-list" style="margin-top:12px;"></div>
+        </details>
+    }
 
     @if (isBatchStudentMode)
     {
@@ -696,7 +699,7 @@
                     var rem = (h.remarks && h.remarks.trim().length > 0) ? (' — ' + escapeHtmlStr(h.remarks)) : '';
                     return '<li>' + escapeHtmlStr(h.decision) + ' (' + escapeHtmlStr(tLbl) + ') by ' + escapeHtmlStr(h.reviewerName || 'Reviewer') + (h.decidedAtLocal ? ' on ' + escapeHtmlStr(h.decidedAtLocal) : '') + rem + '</li>';
                 }).join('') + '</ul></div>');
-            } else {
+            } else if (!(isTeacherObs && status === 'Approved')) {
                 lines.push('<div class="print-history-empty">No supervisory review or approval decisions recorded yet.</div>');
             }
             revBodyEl.innerHTML = lines.join('');

@@ -474,7 +474,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
     public async Task<AssessmentInstanceDto?> GetAssessmentInstanceAsync(Guid instanceId, CancellationToken ct = default)
     {
         var inst = await _context.AssessmentInstances
+            .Include(a => a.TaskOccurrence)
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
@@ -1601,10 +1603,15 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         }
 
         var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
-        var historyList = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
-            .OrderBy(h => h.DecidedAtUtc)
-            .ToList();
-        var latestReturn = historyList.LastOrDefault(h => h.Decision == ApprovalDecision.Returned);
+        bool canViewHistory = ReviewEligibilityHelper.CanViewInternalApprovalHistory(inst, _tenantContext);
+        var historyList = canViewHistory
+            ? (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+                .OrderBy(h => h.DecidedAtUtc)
+                .ToList()
+            : new List<AssessmentApprovalHistory>();
+        var latestReturn = canViewHistory
+            ? historyList.LastOrDefault(h => h.Decision == ApprovalDecision.Returned)
+            : null;
 
         return new AssessmentInstanceDto
         {
@@ -1625,10 +1632,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             ApprovedAtUtc = inst.ApprovedAtUtc,
             ApprovedByUserId = inst.ApprovedByUserId,
             ReviewRemarks = inst.ReviewRemarks,
-            ReturnReason = inst.ReturnReason,
-            ReviewedByUserId = inst.ReviewedByUserId,
-            ReviewedByName = reviewerName,
-            ReviewedAtUtc = inst.ReviewedAtUtc,
+            ReturnReason = canViewHistory ? inst.ReturnReason : null,
+            ReviewedByUserId = canViewHistory ? inst.ReviewedByUserId : null,
+            ReviewedByName = canViewHistory ? reviewerName : null,
+            ReviewedAtUtc = canViewHistory ? inst.ReviewedAtUtc : null,
             ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
             RequiredApprovalTiers = inst.RequiredApprovalTiers,
             CurrentApprovalTier = inst.CurrentApprovalTier,

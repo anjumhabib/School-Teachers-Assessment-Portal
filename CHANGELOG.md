@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [PRINT-DEBT-01..04] - 2026-12-11 (InReview — Awaiting Product Owner Acceptance)
 ### Fixed & Enhanced
+- **PRINT-DEBT-01..04 Final Security Hotfix & Pagination Verification (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_SECURITY_HOTFIX_REPORT.md`)**:
+  - Added centralized `ReviewEligibilityHelper.CanViewInternalApprovalHistory` and applied it in `AssessmentExecutionService.MapToInstanceDtoAsync` and `ObservationService.cs` so observed teachers viewing their own released observations via `/api/v1/tasks/{id}/details`, `/api/v1/assessments/{id}`, `/api/v1/assessments`, or `/tasks/{id}` never receive internal `ApprovalHistory`, `ReturnReason`, `ReturnedByName`, `ReturnedByRole`, `ReviewedByUserId`, `ReviewedByName`, or `ReviewedAtUtc` while retaining permitted evaluator/final feedback.
+  - Guarded `#fullpage-approval-history-card` and empty-history messaging in `Views/Tasks/Details.cshtml`, and added `body.print-blank .rubric-row { margin: 4px 0 !important; padding: 3px 10px !important; }` in `wwwroot/css/site.css` so Blank Rubric fits cleanly on 2 A4 pages.
+  - Verified with `148/148` Unit tests, `307/307` SQL Server Integration tests, and authenticated Chrome print-to-PDFs (teacher task/observation, supervisor task, 2-page Blank Rubric, `320px` mobile capture).
 - **PRINT-DEBT-01..04 Security, Printing & PDF Remediation (`F-PRINT-01`..`F-PRINT-07`)**:
   - Excluded `#live-score-badge`, operational callouts, `#fullpage-approval-history-card`, sidebar `Assignment Details` (fixing `.grid` vs `.no-print` CSS specificity), and all transient alerts (`#action-alert`, TempData alerts, `#validation-summary-box`, `#toast`) from print.
   - Added dedicated `BLANK ASSESSMENT RUBRIC` print mode hiding student identity, status, approval history, and all responses; hid interactive form/file controls and rendered clean `.print-criterion-answer` representations.

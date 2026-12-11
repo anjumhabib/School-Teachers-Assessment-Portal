@@ -34,6 +34,31 @@ internal static class ReviewEligibilityHelper
                 (!tenantContext.ActiveBranchId.HasValue || tenantContext.ActiveBranchId.Value == inst.BranchId));
     }
 
+    /// <summary>
+    /// Determines whether the current user may view internal supervisory approval history
+    /// (tier decisions, intermediate reviewer names/remarks, and prior return reasons).
+    /// Observed teachers viewing their own teacher observations must never receive supervisor-only
+    /// internal approval history unless they hold supervisory authority.
+    /// </summary>
+    public static bool CanViewInternalApprovalHistory(AssessmentInstance inst, ICurrentTenantContext tenantContext)
+    {
+        if (inst.TargetType != AssessmentTargetType.Teacher)
+            return true;
+
+        if (HasSupervisoryAuthority(inst, tenantContext))
+            return true;
+
+        if (tenantContext.UserId.HasValue &&
+            inst.TargetId != tenantContext.UserId.Value &&
+            (inst.EvaluatorUserId == tenantContext.UserId.Value ||
+             inst.TaskOccurrence?.AssigneeUserId == tenantContext.UserId.Value))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     public static bool CanReleaseObservation(AssessmentInstance inst, ICurrentTenantContext tenantContext)
     {
         if (!tenantContext.IsPlatformAdmin && tenantContext.TenantId != Guid.Empty && inst.TenantId != tenantContext.TenantId)

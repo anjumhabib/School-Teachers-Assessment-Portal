@@ -388,6 +388,209 @@ public class PrintDebt01To04IntegrationTests : IClassFixture<EduScopeApiTestFact
         }
     }
 
+    [Fact]
+    public async Task TeacherObservation_AlternateRoutes_HideInternalApprovalHistory_WhilePreservingSupervisorAndStudentHistory()
+    {
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+        var srCoordToken = await GetTokenAsync("farah@greenfield.edu.pk");
+        var coordToken = await GetTokenAsync("sana@greenfield.edu.pk");
+        var targetTeacherToken = await GetTokenAsync("hina@greenfield.edu.pk");
+        var otherTeacherToken = await GetTokenAsync("ayesha@greenfield.edu.pk");
+        var beaconPrincipalToken = await GetTokenAsync("principal@beacon.edu.pk");
+
+        var schools = await SendGetAsync<List<SchoolDto>>("/api/v1/schools", principalToken);
+        var school = schools.First();
+        var branch = school.Branches.First();
+        var staff = await SendGetAsync<List<EduScope.Contracts.Staff.StaffDto>>("/api/v1/staff", principalToken);
+        var sana = staff.First(s => s.Email.Equals("sana@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+        var targetTeacher = staff.First(s => s.Email.Equals("hina@greenfield.edu.pk", StringComparison.OrdinalIgnoreCase));
+
+        var templates = await SendGetAsync<List<AssessmentTemplateDto>>("/api/v1/assessment-templates", principalToken);
+        var teacherTmpl = templates.First(t => t.TargetType == AssessmentTargetType.Teacher);
+
+        var origAppMode = school.ApprovalMode;
+        var origRelMode = school.ObservationReleaseMode;
+
+        const string restrictedReturnMarker = "RESTRICTED_RETURN_MARKER_8472";
+        const string restrictedTier1Marker = "RESTRICTED_TIER1_MARKER_9381";
+        const string visibleEvaluatorFeedback = "Visible evaluator feedback for Hina";
+        const string visibleFinalFeedback = "Teacher-facing final praise 1029";
+
+        try
+        {
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { approvalMode = "TwoTier" })
+            });
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { observationReleaseMode = "ManualRelease" })
+            });
+
+            var today = SchoolDateTimeHelper.GetLocalToday(branch.TimeZoneId);
+            var planResp = await SendPostAsync("/api/v1/assessment-assignments", principalToken, new CreateAssignmentPlanRequest
+            {
+                Title = "Hotfix Privacy Obs " + Guid.NewGuid().ToString("N")[..6],
+                TemplateId = teacherTmpl.Id,
+                SchoolId = school.Id,
+                BranchId = branch.Id,
+                AssigneeUserId = sana.UserId,
+                TargetType = "Teacher",
+                TargetTeacherUserId = targetTeacher.UserId,
+                ExecutionMode = "SingleTarget",
+                Frequency = "OneTime",
+                StartDate = today,
+                GenerateImmediateOccurrence = true
+            });
+            planResp.EnsureSuccessStatusCode();
+            var plan = (await planResp.Content.ReadFromJsonAsync<ApiResponse<AssignmentPlanDto>>())!.Data!;
+
+            var tasks = await SendGetAsync<List<TaskDto>>("/api/v1/tasks/my", coordToken);
+            var tTask = tasks.First(t => t.AssignmentPlanId == plan.Id);
+            var tDetail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{tTask.Id}/details", coordToken);
+            var inst = tDetail.AssessmentInstances.Single();
+
+            var criteria = FlattenAnswerable(tDetail.CriteriaTree);
+            var submitInputs = criteria.Select(c => new SaveResponseInput
+            {
+                CriterionId = c.CriterionId!.Value,
+                NumericScore = c.ResponseType == "YesNo" ? 1m : 4m,
+                StringValue = c.ResponseType == "YesNo" ? "Yes" : "4",
+                Remarks = "Observation evidence note"
+            }).ToList();
+
+            (await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", coordToken, new SubmitAssessmentRequest
+            {
+                EvaluatorRemarks = visibleEvaluatorFeedback,
+                Responses = submitInputs
+            })).EnsureSuccessStatusCode();
+
+            // Tier 1 Return with distinctive restricted marker
+            (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/return", srCoordToken, new ReturnAssessmentRequest
+            {
+                ReturnReason = restrictedReturnMarker
+            })).EnsureSuccessStatusCode();
+
+            // Resubmit
+            (await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", coordToken, new SubmitAssessmentRequest
+            {
+                EvaluatorRemarks = visibleEvaluatorFeedback,
+                Responses = submitInputs
+            })).EnsureSuccessStatusCode();
+
+            // Tier 1 Approve with distinctive restricted marker
+            (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", srCoordToken, new ApproveAssessmentRequest
+            {
+                Remarks = restrictedTier1Marker
+            })).EnsureSuccessStatusCode();
+
+            // Tier 2 Final Approve & Release
+            (await SendPostAsync($"/api/v1/assessment-reviews/{inst.Id}/approve", principalToken, new ApproveAssessmentRequest
+            {
+                Remarks = visibleFinalFeedback
+            })).EnsureSuccessStatusCode();
+            (await SendPostAsync($"/api/v1/observations/{inst.Id}/release", principalToken, new { })).EnsureSuccessStatusCode();
+
+            // 1. Observed Teacher: /api/v1/observations/{id}
+            using var tObsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/observations/{inst.Id}");
+            tObsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", targetTeacherToken);
+            var tObsResp = await _client.SendAsync(tObsReq);
+            tObsResp.EnsureSuccessStatusCode();
+            var tObsJson = await tObsResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(restrictedReturnMarker, tObsJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(restrictedTier1Marker, tObsJson, StringComparison.Ordinal);
+            Assert.Contains(visibleEvaluatorFeedback, tObsJson, StringComparison.Ordinal);
+            Assert.Contains(visibleFinalFeedback, tObsJson, StringComparison.Ordinal);
+
+            // 2. Observed Teacher: /api/v1/tasks/{id}/details (alternate route!)
+            using var tTaskReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{tTask.Id}/details");
+            tTaskReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", targetTeacherToken);
+            var tTaskResp = await _client.SendAsync(tTaskReq);
+            tTaskResp.EnsureSuccessStatusCode();
+            var tTaskJson = await tTaskResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(restrictedReturnMarker, tTaskJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(restrictedTier1Marker, tTaskJson, StringComparison.Ordinal);
+            Assert.Contains(visibleEvaluatorFeedback, tTaskJson, StringComparison.Ordinal);
+            Assert.Contains(visibleFinalFeedback, tTaskJson, StringComparison.Ordinal);
+            var tTaskDto = System.Text.Json.JsonSerializer.Deserialize<ApiResponse<TaskDetailDto>>(tTaskJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!.Data!;
+            var tTaskInst = tTaskDto.AssessmentInstances.Single();
+            Assert.Empty(tTaskInst.ApprovalHistory);
+            Assert.Null(tTaskInst.ReturnReason);
+            Assert.Null(tTaskInst.ReturnedByName);
+            Assert.Null(tTaskInst.ReturnedByRole);
+
+            // 3. Observed Teacher: /api/v1/assessments/{id}
+            using var tAssReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessments/{inst.Id}");
+            tAssReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", targetTeacherToken);
+            var tAssResp = await _client.SendAsync(tAssReq);
+            tAssResp.EnsureSuccessStatusCode();
+            var tAssJson = await tAssResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(restrictedReturnMarker, tAssJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(restrictedTier1Marker, tAssJson, StringComparison.Ordinal);
+            Assert.Contains(visibleEvaluatorFeedback, tAssJson, StringComparison.Ordinal);
+
+            // 4. Observed Teacher: /api/v1/assessments?targetType=Teacher
+            using var tListReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/assessments?targetType=Teacher");
+            tListReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", targetTeacherToken);
+            var tListResp = await _client.SendAsync(tListReq);
+            tListResp.EnsureSuccessStatusCode();
+            var tListJson = await tListResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(restrictedReturnMarker, tListJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(restrictedTier1Marker, tListJson, StringComparison.Ordinal);
+
+            // 5. Other Teacher MUST be denied on all routes
+            foreach (var path in new[] { $"/api/v1/observations/{inst.Id}", $"/api/v1/tasks/{tTask.Id}/details", $"/api/v1/assessments/{inst.Id}" })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", otherTeacherToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+            }
+
+            // 6. Cross-tenant Principal MUST be denied
+            foreach (var path in new[] { $"/api/v1/observations/{inst.Id}", $"/api/v1/tasks/{tTask.Id}/details", $"/api/v1/assessments/{inst.Id}" })
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, path);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", beaconPrincipalToken);
+                Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(req)).StatusCode);
+            }
+
+            // 7. Forged instanceId returns 404
+            using var forgedReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/assessments/{Guid.NewGuid()}");
+            forgedReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(forgedReq)).StatusCode);
+
+            // 8. Authorized Supervisor retains complete ApprovalHistory across all routes
+            var supTaskDetail = await SendGetAsync<TaskDetailDto>($"/api/v1/tasks/{tTask.Id}/details", principalToken);
+            var supTaskInst = supTaskDetail.AssessmentInstances.Single();
+            Assert.Equal(3, supTaskInst.ApprovalHistory.Count);
+            Assert.Contains(supTaskInst.ApprovalHistory, h => h.Remarks == restrictedReturnMarker);
+            Assert.Contains(supTaskInst.ApprovalHistory, h => h.Remarks == restrictedTier1Marker);
+
+            var supAssInst = await SendGetAsync<AssessmentInstanceDto>($"/api/v1/assessments/{inst.Id}", principalToken);
+            Assert.Equal(3, supAssInst.ApprovalHistory.Count);
+            Assert.Contains(supAssInst.ApprovalHistory, h => h.Remarks == restrictedTier1Marker);
+
+            var supObs = await SendGetAsync<EduScope.Contracts.Observations.ObservationDetailDto>($"/api/v1/observations/{inst.Id}", principalToken);
+            Assert.Equal(3, supObs.ApprovalHistory.Count);
+            Assert.Contains(supObs.ApprovalHistory, h => h.Remarks == restrictedTier1Marker);
+        }
+        finally
+        {
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/approval-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { approvalMode = origAppMode })
+            });
+            await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{school.Id}/release-policy")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", principalToken) },
+                Content = JsonContent.Create(new { observationReleaseMode = origRelMode })
+            });
+        }
+    }
+
     private static List<TaskCriterionDto> FlattenAnswerable(IEnumerable<TaskCriterionDto> nodes)
     {
         var list = new List<TaskCriterionDto>();

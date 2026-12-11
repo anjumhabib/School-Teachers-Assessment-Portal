@@ -1972,6 +1972,11 @@ body.review-drawer-open {
     display: inline !important;
   }
 
+  body.print-blank .rubric-row {
+    margin: 4px 0 !important;
+    padding: 3px 10px !important;
+  }
+
   .print-blank-scale {
     font-size: 9.5pt;
     color: #334155;
