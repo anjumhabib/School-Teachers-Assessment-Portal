@@ -111,11 +111,17 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
         var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => s.TenantId == greenfield.Id);
 
         var approvedTeacherInst = await db.AssessmentInstances.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(a => a.TenantId == school.TenantId && a.TargetType == AssessmentTargetType.Teacher && a.Status == AssessmentStatus.Approved && a.TargetId == ayesha.Id);
+            .FirstOrDefaultAsync(a => a.TenantId == school.TenantId
+                && a.TargetType == AssessmentTargetType.Teacher
+                && a.Status == AssessmentStatus.Approved
+                && a.TargetId == ayesha.Id
+                && db.TemplateCriteria.IgnoreQueryFilters().Any(c => c.TemplateVersionId == a.TemplateVersionId && c.ScoringMode != CriterionScoringMode.NoneGroup));
         if (approvedTeacherInst == null)
         {
             approvedTeacherInst = await db.AssessmentInstances.IgnoreQueryFilters()
-                .FirstAsync(a => a.TenantId == school.TenantId && a.TargetType == AssessmentTargetType.Teacher);
+                .FirstAsync(a => a.TenantId == school.TenantId
+                    && a.TargetType == AssessmentTargetType.Teacher
+                    && db.TemplateCriteria.IgnoreQueryFilters().Any(c => c.TemplateVersionId == a.TemplateVersionId && c.ScoringMode != CriterionScoringMode.NoneGroup));
             approvedTeacherInst.TargetId = ayesha.Id;
             approvedTeacherInst.TargetDisplayName = ayesha.FullName;
             approvedTeacherInst.Status = AssessmentStatus.Approved;
@@ -161,7 +167,7 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
             }
         }
 
-        var criterion = await db.TemplateCriteria
+        var criterion = await db.TemplateCriteria.IgnoreQueryFilters()
             .FirstAsync(c => c.TemplateVersionId == approvedTeacherInst.TemplateVersionId && c.ScoringMode != CriterionScoringMode.NoneGroup);
 
         return (approvedTeacherInst.Id, unapprovedInst.Id, studentInst.Id, ayesha.Id, bilal.Id, sana.Id, criterion.Id, school.Id);
