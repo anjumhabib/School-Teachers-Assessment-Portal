@@ -357,7 +357,10 @@ public class Phase72DocumentExportIntegrationTests : IClassFixture<EduScopeApiTe
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
 
-        var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => !s.IsDeleted);
+        var greenfieldTenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Code == "greenfield")
+            ?? throw new InvalidOperationException("Seeded 'greenfield' tenant was not found in test database.");
+        var school = await db.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.TenantId == greenfieldTenant.Id && !s.IsDeleted)
+            ?? throw new InvalidOperationException("Seeded 'greenfield' school was not found in test database.");
         var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == school.Id && !b.IsDeleted);
         var tplVersion = await db.TemplateVersions.IgnoreQueryFilters().FirstAsync(v => v.TenantId == school.TenantId && v.Status == TemplateStatus.Published);
         var (coordId, _) = await CreateTestUserAsync($"p72.scale.coord.{Guid.NewGuid():N}@greenfield.edu.pk", "Scale Coordinator", school.TenantId, school.Id, branch.Id, roles: SystemRole.Coordinator);
@@ -511,8 +514,10 @@ public class Phase72DocumentExportIntegrationTests : IClassFixture<EduScopeApiTe
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
 
-        var schools = await db.Schools.IgnoreQueryFilters().Where(s => !s.IsDeleted).Take(2).ToListAsync();
-        var greenfield = schools[0];
+        var greenfieldTenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Code == "greenfield")
+            ?? throw new InvalidOperationException("Seeded 'greenfield' tenant was not found in test database.");
+        var greenfield = await db.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.TenantId == greenfieldTenant.Id && !s.IsDeleted)
+            ?? throw new InvalidOperationException("Seeded 'greenfield' school was not found in test database.");
         var gfBranch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == greenfield.Id && !b.IsDeleted);
 
         // Unauthenticated -> 401
@@ -643,7 +648,10 @@ public class Phase72DocumentExportIntegrationTests : IClassFixture<EduScopeApiTe
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
-        var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => !s.IsDeleted);
+        var greenfieldTenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Code == "greenfield")
+            ?? throw new InvalidOperationException("Seeded 'greenfield' tenant was not found in test database.");
+        var school = await db.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.TenantId == greenfieldTenant.Id && !s.IsDeleted)
+            ?? throw new InvalidOperationException("Seeded 'greenfield' school was not found in test database.");
         var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == school.Id && !b.IsDeleted);
         var (_, supportAdminToken) = await CreateTestUserAsync(
             $"p72.conc.admin.{Guid.NewGuid():N}@eduscope.app",
@@ -669,7 +677,10 @@ public class Phase72DocumentExportIntegrationTests : IClassFixture<EduScopeApiTe
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
 
-        var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => !s.IsDeleted);
+        var greenfieldTenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Code == "greenfield")
+            ?? throw new InvalidOperationException("Seeded 'greenfield' tenant was not found in test database.");
+        var school = await db.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.TenantId == greenfieldTenant.Id && !s.IsDeleted)
+            ?? throw new InvalidOperationException("Seeded 'greenfield' school was not found in test database.");
         var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == school.Id && !b.IsDeleted);
         var tplVersion = await db.TemplateVersions.IgnoreQueryFilters().FirstAsync(v => v.TenantId == school.TenantId && v.Status == TemplateStatus.Published);
         var (coordId, _) = await CreateTestUserAsync($"p72.bench.coord.{Guid.NewGuid():N}@greenfield.edu.pk", "Bench Coordinator", school.TenantId, school.Id, branch.Id, roles: SystemRole.Coordinator);
