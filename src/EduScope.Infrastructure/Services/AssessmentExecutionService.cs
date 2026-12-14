@@ -1574,7 +1574,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             TargetType = inst.TargetType.ToString(),
             TargetDisplayName = inst.TargetDisplayName,
             EvaluatorUserId = inst.EvaluatorUserId,
-            EvaluatorName = evaluatorName,
+            EvaluatorName = evaluatorName ?? string.Empty,
             Status = inst.Status.ToString(),
             RawScoreEarned = inst.RawScoreEarned,
             MaxScorePossible = inst.MaxScorePossible,
