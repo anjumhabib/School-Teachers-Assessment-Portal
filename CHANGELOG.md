@@ -3,7 +3,12 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [PRINT-DEBT-01..04] - 2026-12-11 (InReview — Awaiting Product Owner Acceptance)
+## [PRINT-DEBT-01..04] - 2026-12-14 (Accepted — Ready for Merge)
+### Accepted & Closed
+- **Product Owner Final Acceptance (`PRINT-DEBT-01`..`PRINT-DEBT-04`: Accepted; `TSK-521`: Done)**:
+  - Accepted based on independent Codex CLI verification (`148/148` Unit tests, `308/308` SQL Server Integration tests, 5/5 release-policy checks, `MT-PRINT-01..10` automated parity, 9 fresh PDFs inspected).
+  - Manual testing recorded as **Waived by Product Owner — covered by independent Codex automated acceptance**.
+  - Deferred nonblocking cosmetic items recorded in `PROGRESS.md` (`PRINT-COS-01`: supervisor signatures on separate page; `PRINT-COS-02`: long N/A reason page split).
 ### Fixed & Enhanced
 - **PRINT-DEBT-01..04 Release, Mutation & Cross-School Query Security Closure (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_RELEASE_SCOPE_SECURITY_CLOSURE.md`)**:
   - Hardened `ReviewEligibilityHelper.CanReleaseObservation` and `CanActOnCurrentTier` with `IsObservedTeacherSelf` precedence, `HasSupervisoryAuthority`, fail-closed `SchoolId`/`ActiveBranchId`, and same-school constraint on branch supervisors.
