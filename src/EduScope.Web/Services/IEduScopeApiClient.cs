@@ -10,6 +10,7 @@ using EduScope.Contracts.Students;
 using EduScope.Contracts.Subscriptions;
 using EduScope.Contracts.Tasks;
 using EduScope.Contracts.Dashboard;
+using EduScope.Contracts.Notifications;
 using EduScope.Contracts.TeacherForms;
 using EduScope.Contracts.Templates;
 using EduScope.Contracts.Tenancy;
@@ -236,6 +237,26 @@ public interface IEduScopeApiClient
     // Phase 7.2 Server-Side Document Export
     Task<ReportExportApiResponse> ExportReportAsync(string reportKey, string format, ReportFilterRequest filter, CancellationToken cancellationToken = default)
         => Task.FromResult(new ReportExportApiResponse { Success = false, StatusCode = 501, ErrorMessage = "Not implemented." });
+
+    // Phase 8.1 Notifications & Alert Dispatcher
+    Task<ApiResponse<NotificationSummaryDto>?> GetNotificationSummaryAsync(int take = 8, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<NotificationSummaryDto>?>(null);
+    Task<ApiResponse<int>?> GetNotificationUnreadCountAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<int>?>(null);
+    Task<ApiResponse<NotificationListResponse>?> GetNotificationsAsync(string filter = "all", int page = 1, int pageSize = 20, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<NotificationListResponse>?>(null);
+    Task<ApiResponse<MarkNotificationReadResponse>?> MarkNotificationAsReadAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<MarkNotificationReadResponse>?>(null);
+    Task<ApiResponse<MarkAllNotificationsReadResponse>?> MarkAllNotificationsAsReadAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<MarkAllNotificationsReadResponse>?>(null);
+    Task<NotificationOpenApiResult> ResolveNotificationOpenAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult(new NotificationOpenApiResult { StatusCode = 501 });
+}
+
+public sealed class NotificationOpenApiResult
+{
+    public int StatusCode { get; init; }
+    public NotificationOpenResolutionDto? Data { get; init; }
 }
 
 public sealed class DashboardAnalyticsApiResult

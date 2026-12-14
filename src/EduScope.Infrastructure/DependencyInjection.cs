@@ -4,6 +4,7 @@ using EduScope.Application.Services;
 using EduScope.Infrastructure.Identity;
 using EduScope.Infrastructure.Persistence;
 using EduScope.Infrastructure.Services;
+using EduScope.Infrastructure.Services.Notifications;
 using EduScope.Infrastructure.Services.ReportingExport;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -70,6 +71,27 @@ public static class DependencyInjection
         services.AddScoped<ReportingService>();
         services.AddScoped<IReportingService>(sp => sp.GetRequiredService<ReportingService>());
         services.AddScoped<IReportExportService, ReportExportService>();
+
+        // Phase 8.1 Notifications & Alert Dispatcher
+        services.Configure<NotificationEmailOptions>(configuration.GetSection(NotificationEmailOptions.SectionName));
+        services.Configure<NotificationBackgroundOptions>(configuration.GetSection(NotificationBackgroundOptions.SectionName));
+
+        var emailEnabled = configuration.GetValue<bool>($"{NotificationEmailOptions.SectionName}:Enabled");
+        var emailProvider = configuration.GetValue<string>($"{NotificationEmailOptions.SectionName}:Provider");
+        if (emailEnabled && string.Equals(emailProvider, "Smtp", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddTransient<INotificationEmailSender, SmtpNotificationEmailSender>();
+        }
+        else
+        {
+            services.AddTransient<INotificationEmailSender, NoOpNotificationEmailSender>();
+        }
+
+        services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationOutboxProcessor, NotificationOutboxProcessor>();
+        services.AddScoped<INotificationReminderService, NotificationReminderService>();
+        services.AddHostedService<NotificationBackgroundService>();
 
         return services;
     }

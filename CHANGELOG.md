@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [TSK-801] - 2026-12-15 (Implemented — Awaiting Product Owner Acceptance)
+### Added & Enhanced
+- **Notifications & Alert Dispatcher (`docs/EDUSCOPE_PHASE_8_1_NOTIFICATIONS_DISPATCHER_REPORT.md`)**:
+  - Added `Notification` and `NotificationOutboxMessage` entities, enums, `NotificationContracts`, `NotificationFormattingHelper`, and additive EF Core migration `20261214203414_Phase81NotificationsAndOutbox`.
+  - Implemented `NotificationDispatcher`, `NotificationRecipientResolver`, `NotificationService`, `NotificationOutboxProcessor` (atomic SQL lease claim, bounded exponential backoff, restart recovery), `NotificationReminderService` (school-local due-tomorrow, overdue, and observation-acknowledgement reminders), `NoOpNotificationEmailSender` (disabled by default), `SmtpNotificationEmailSender`, and `NotificationBackgroundService`.
+  - Integrated atomic notification dispatching into `AssignmentPlanService`, `AssessmentExecutionService`, `AssessmentReviewService` (Single-Tier, Two-Tier separation of duties, and `AutoOnApproval` observation release), `ObservationService` (`ManualRelease`), and `CorrectiveActionService` without leaking internal remarks or unreleased observations.
+  - Added `/api/v1/notifications/*`, MVC `NotificationsController` proxy, interactive topbar notification bell dropdown (`notifications.ts`), `/notifications` full center with `All`/`Unread`/`Read` filters and pagination, and responsive CSS (`320px–1280px`).
+  - Verified with clean Debug & Release builds (`0 errors, 0 warnings`), `164/164` Unit tests, `313/313` SQL Server Integration tests, and authenticated Chrome browser checks across `Principal`, `SeniorCoordinator`, `Coordinator`, and `Teacher`.
+
 ## [PRINT-DEBT-01..04] - 2026-12-14 (Accepted — Ready for Merge)
 ### Accepted & Closed
 - **Product Owner Final Acceptance (`PRINT-DEBT-01`..`PRINT-DEBT-04`: Accepted; `TSK-521`: Done)**:

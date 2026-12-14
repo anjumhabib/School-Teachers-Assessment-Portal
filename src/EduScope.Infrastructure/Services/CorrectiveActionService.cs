@@ -8,6 +8,7 @@ using EduScope.Domain.Entities.Audit;
 using EduScope.Domain.Entities.Quality;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
+using EduScope.Infrastructure.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace EduScope.Infrastructure.Services;
@@ -21,15 +22,18 @@ public class CorrectiveActionService : ICorrectiveActionService
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
     private readonly IFileStorageService _fileStorageService;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
     public CorrectiveActionService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
-        IFileStorageService fileStorageService)
+        IFileStorageService fileStorageService,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
         _fileStorageService = fileStorageService;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<CorrectiveActionBoardDto> GetBoardAsync(
@@ -396,6 +400,24 @@ public class CorrectiveActionService : ICorrectiveActionService
             action.AssessmentInstanceId
         }, now);
 
+        if (_notificationDispatcher != null && action.AssignedToUserId != Guid.Empty)
+        {
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = tenantId,
+                SchoolId = schoolId,
+                BranchId = branchId,
+                RecipientUserIds = new[] { action.AssignedToUserId },
+                Type = NotificationType.CorrectiveActionAssigned,
+                Title = "New corrective action assigned",
+                Message = $"A corrective action '{action.Title}' has been assigned to you.",
+                RelatedEntityType = "CorrectiveAction",
+                RelatedEntityId = action.Id,
+                DestinationUrl = $"/corrective-actions/{action.Id}",
+                EventKeyPrefix = $"ca-assigned:{action.Id:N}"
+            }, ct);
+        }
+
         await _context.SaveChangesAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;
     }
@@ -540,6 +562,24 @@ public class CorrectiveActionService : ICorrectiveActionService
         AddAuditLog(action.TenantId, action.SchoolId, action.BranchId, actor, "CorrectiveAction.Reassigned", action.Id,
             new { AssignedToUserId = prevAssigneeId, AssignedToName = prevAssigneeName },
             new { action.AssignedToUserId, action.AssignedToName, request.Reason }, now);
+
+        if (_notificationDispatcher != null && newAssignee.Id != Guid.Empty)
+        {
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = action.TenantId,
+                SchoolId = action.SchoolId,
+                BranchId = action.BranchId,
+                RecipientUserIds = new[] { newAssignee.Id },
+                Type = NotificationType.CorrectiveActionReassigned,
+                Title = "Corrective action assigned to you",
+                Message = $"The corrective action '{action.Title}' has been assigned to you.",
+                RelatedEntityType = "CorrectiveAction",
+                RelatedEntityId = action.Id,
+                DestinationUrl = $"/corrective-actions/{action.Id}",
+                EventKeyPrefix = $"ca-reassigned:{action.Id:N}:{newAssignee.Id:N}:{Guid.NewGuid():N}"
+            }, ct);
+        }
 
         await SaveWithConcurrencyCheckAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;
@@ -755,6 +795,28 @@ public class CorrectiveActionService : ICorrectiveActionService
             new { Status = prev.ToString() },
             new { Status = ActionStatus.UnderReview.ToString(), Notes = notes, EvidenceFileId = evidence?.Id }, now);
 
+        if (_notificationDispatcher != null)
+        {
+            var supervisors = await NotificationRecipientResolver.ResolveCorrectiveActionSupervisorsAsync(_context, action, actor.UserId, ct);
+            if (supervisors.Count > 0)
+            {
+                await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                {
+                    TenantId = action.TenantId,
+                    SchoolId = action.SchoolId,
+                    BranchId = action.BranchId,
+                    RecipientUserIds = supervisors,
+                    Type = NotificationType.CorrectiveActionSubmitted,
+                    Title = "Corrective action awaiting verification",
+                    Message = $"'{action.Title}' has been submitted for verification.",
+                    RelatedEntityType = "CorrectiveAction",
+                    RelatedEntityId = action.Id,
+                    DestinationUrl = $"/corrective-actions/{action.Id}",
+                    EventKeyPrefix = $"ca-submitted:{action.Id:N}:{now:yyyyMMddHHmmss}"
+                }, ct);
+            }
+        }
+
         await SaveWithConcurrencyCheckAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;
     }
@@ -834,6 +896,24 @@ public class CorrectiveActionService : ICorrectiveActionService
             new { Status = prev.ToString() },
             new { Status = ActionStatus.Closed.ToString(), action.WasClosedLate, action.ClosureRemarks }, now);
 
+        if (_notificationDispatcher != null && action.AssignedToUserId != Guid.Empty)
+        {
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = action.TenantId,
+                SchoolId = action.SchoolId,
+                BranchId = action.BranchId,
+                RecipientUserIds = new[] { action.AssignedToUserId },
+                Type = NotificationType.CorrectiveActionVerified,
+                Title = "Corrective action verified and closed",
+                Message = $"'{action.Title}' has been verified and closed.",
+                RelatedEntityType = "CorrectiveAction",
+                RelatedEntityId = action.Id,
+                DestinationUrl = $"/corrective-actions/{action.Id}",
+                EventKeyPrefix = $"ca-verified:{action.Id:N}:{now:yyyyMMddHHmmss}"
+            }, ct);
+        }
+
         await SaveWithConcurrencyCheckAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;
     }
@@ -898,6 +978,24 @@ public class CorrectiveActionService : ICorrectiveActionService
         AddAuditLog(action.TenantId, action.SchoolId, action.BranchId, actor, "CorrectiveAction.ReturnedForWork", action.Id,
             new { Status = prev.ToString() },
             new { Status = ActionStatus.ReturnedForWork.ToString(), Reason = reason }, now);
+
+        if (_notificationDispatcher != null && action.AssignedToUserId != Guid.Empty)
+        {
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = action.TenantId,
+                SchoolId = action.SchoolId,
+                BranchId = action.BranchId,
+                RecipientUserIds = new[] { action.AssignedToUserId },
+                Type = NotificationType.CorrectiveActionReturned,
+                Title = "Corrective action returned for more work",
+                Message = $"'{action.Title}' has been returned for additional work.",
+                RelatedEntityType = "CorrectiveAction",
+                RelatedEntityId = action.Id,
+                DestinationUrl = $"/corrective-actions/{action.Id}",
+                EventKeyPrefix = $"ca-returned:{action.Id:N}:{now:yyyyMMddHHmmss}"
+            }, ct);
+        }
 
         await SaveWithConcurrencyCheckAsync(ct);
         return (await GetDetailAsync(action.Id, ct))!;

@@ -9,6 +9,7 @@ using EduScope.Domain.Entities.Tasks;
 using EduScope.Domain.Entities.Templates;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
+using EduScope.Infrastructure.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +23,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
     private readonly IFeatureEntitlementService _entitlementService;
     private readonly IStudentEnrollmentService _studentEnrollmentService;
     private readonly ILogger<AssessmentExecutionService> _logger;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
     public AssessmentExecutionService(
         EduScopeDbContext context,
@@ -29,7 +31,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         AssessmentScoreCalculator scoreCalculator,
         IFeatureEntitlementService entitlementService,
         IStudentEnrollmentService studentEnrollmentService,
-        ILogger<AssessmentExecutionService> logger)
+        ILogger<AssessmentExecutionService> logger,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -37,6 +40,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         _entitlementService = entitlementService;
         _studentEnrollmentService = studentEnrollmentService;
         _logger = logger;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<List<TaskDto>> GetTasksAsync(
@@ -796,6 +800,32 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             {
                 inst.TaskOccurrence.Status = TaskOccurrenceStatus.InProgress;
                 inst.TaskOccurrence.ReturnReason = null;
+            }
+        }
+
+        if (_notificationDispatcher != null)
+        {
+            var eligibleReviewers = await NotificationRecipientResolver.ResolveEligibleReviewersAsync(_context, inst, ct);
+            if (eligibleReviewers.Count > 0)
+            {
+                var taskTitle = inst.TaskOccurrence?.Title ?? "assessment";
+                var reviewTitle = inst.RequiredApprovalTiers == 2
+                    ? "Assessment waiting for Tier 1 review"
+                    : "Assessment waiting for your review";
+                await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                {
+                    TenantId = inst.TenantId,
+                    SchoolId = inst.SchoolId,
+                    BranchId = inst.BranchId,
+                    RecipientUserIds = eligibleReviewers,
+                    Type = NotificationType.ReviewAwaitingAction,
+                    Title = reviewTitle,
+                    Message = $"{inst.TargetDisplayName}'s {taskTitle} is waiting for your review.",
+                    RelatedEntityType = "AssessmentInstance",
+                    RelatedEntityId = inst.Id,
+                    DestinationUrl = $"/reviews?instanceId={inst.Id}",
+                    EventKeyPrefix = $"review-awaiting:{inst.Id:N}:t{inst.CurrentApprovalTier}:{inst.SubmittedAtUtc:yyyyMMddHHmmss}"
+                }, ct);
             }
         }
 

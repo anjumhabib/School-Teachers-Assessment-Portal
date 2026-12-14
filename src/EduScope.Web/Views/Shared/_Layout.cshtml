@@ -1,6 +1,7 @@
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment
 @inject EduScope.Web.Services.INavigationService NavigationService
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     var activeMod = (ViewBag.ActiveModule as string) ?? "overview";
     var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
@@ -29,6 +30,10 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    @if (isAuthenticated)
+    {
+        <meta name="csrf-token" content="@Antiforgery.GetAndStoreTokens(Context).RequestToken" />
+    }
     <title>@(ViewData["Title"] ?? "EduScope — School Academic Monitoring Portal")</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
@@ -118,9 +123,36 @@
                         <span id="api-status-text">API: Connecting...</span>
                     </button>
                     <button class="toolbar-btn" id="btn-phone-toggle">▯ Phone Preview</button>
-                    <a href="/notifications" class="toolbar-btn" title="Notifications" style="text-decoration:none; display:flex; align-items:center;">
-                        ♧ <span class="tag blue" id="unread-notifications-count" style="margin-left:4px;">2</span>
-                    </a>
+                    @if (isAuthenticated)
+                    {
+                        <div class="notif-wrapper">
+                            <button type="button"
+                                    class="toolbar-btn notif-bell-btn"
+                                    id="btn-notif-bell"
+                                    aria-haspopup="true"
+                                    aria-expanded="false"
+                                    aria-controls="notif-dropdown"
+                                    aria-label="Notifications"
+                                    title="Notifications">
+                                <span aria-hidden="true">🔔</span>
+                                <span class="tag blue notif-badge" id="unread-notifications-count" hidden>0</span>
+                            </button>
+                            <div class="notif-dropdown" id="notif-dropdown" role="region" aria-label="Recent notifications" hidden>
+                                <div class="notif-dropdown-head">
+                                    <span class="notif-dropdown-title">Notifications</span>
+                                    <button type="button" class="notif-mark-all-btn" id="btn-notif-mark-all" hidden>Mark All as Read</button>
+                                </div>
+                                <div class="notif-dropdown-list" id="notif-dropdown-list">
+                                    <div class="notif-empty">
+                                        <div class="notif-empty-sub">Loading notifications...</div>
+                                    </div>
+                                </div>
+                                <div class="notif-dropdown-foot">
+                                    <a href="/notifications" class="notif-view-all">View All Notifications →</a>
+                                </div>
+                            </div>
+                        </div>
+                    }
                     @if (isDemoAllowed)
                     {
                         <select class="role-select" id="role-select" aria-label="Switch demo persona" onchange="if(this.value) window.location.href='/auth/switch-demo?persona=' + encodeURIComponent(this.value) + '&returnUrl=' + encodeURIComponent(window.location.pathname);">

@@ -208,3 +208,49 @@ public enum ObservationReleaseMode
     AutoOnApproval = 1,
     ManualRelease = 2
 }
+
+public enum NotificationType
+{
+    AssignmentCreated = 1,
+    AssignmentReassigned = 2,
+    AssignmentDueSoon = 3,
+    AssignmentOverdue = 4,
+    ReviewAwaitingAction = 5,
+    AssessmentReturned = 6,
+    AssessmentApproved = 7,
+    ObservationReleased = 8,
+    ObservationAcknowledgementReminder = 9,
+    CorrectiveActionAssigned = 10,
+    CorrectiveActionReassigned = 11,
+    CorrectiveActionSubmitted = 12,
+    CorrectiveActionReturned = 13,
+    CorrectiveActionVerified = 14,
+    CorrectiveActionDueSoon = 15,
+    CorrectiveActionOverdue = 16
+}
+
+public enum NotificationChannel
+{
+    InApp = 1,
+    Email = 2
+}
+
+public enum NotificationDeliveryState
+{
+    Pending = 1,
+    Processing = 2,
+    Delivered = 3,
+    FailedRetryable = 4,
+    FailedPermanent = 5,
+    Disabled = 6
+}
+
+public enum NotificationFailureCategory
+{
+    None = 0,
+    TransientNetwork = 1,
+    ProviderRateLimited = 2,
+    InvalidRecipient = 3,
+    ConfigurationError = 4,
+    UnexpectedError = 5
+}

@@ -23,6 +23,7 @@ public class AssignmentPlanService : IAssignmentPlanService
     private readonly IFeatureEntitlementService _entitlementService;
     private readonly IStudentEnrollmentService _studentEnrollmentService;
     private readonly ILogger<AssignmentPlanService> _logger;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
     public AssignmentPlanService(
         EduScopeDbContext context,
@@ -31,7 +32,8 @@ public class AssignmentPlanService : IAssignmentPlanService
         ICoordinatorScopeService coordinatorScopeService,
         IFeatureEntitlementService entitlementService,
         IStudentEnrollmentService studentEnrollmentService,
-        ILogger<AssignmentPlanService> logger)
+        ILogger<AssignmentPlanService> logger,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -40,6 +42,7 @@ public class AssignmentPlanService : IAssignmentPlanService
         _entitlementService = entitlementService;
         _studentEnrollmentService = studentEnrollmentService;
         _logger = logger;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<AssignmentPlanDto> CreateAssignmentPlanAsync(
@@ -461,12 +464,14 @@ public class AssignmentPlanService : IAssignmentPlanService
             throw new InvalidOperationException($"New coordinator '{newAssignee.FullName}' is not authorized for the scope of this assignment.");
         }
 
+        var previousAssigneeId = plan.AssigneeUserId;
         plan.AssigneeUserId = request.NewAssigneeUserId;
 
+        var scheduledOccurrences = new List<TaskOccurrence>();
         // If requested, update future/scheduled occurrences while strictly preserving completed/submitted occurrences!
         if (request.UpdateScheduledOccurrences)
         {
-            var scheduledOccurrences = plan.Occurrences
+            scheduledOccurrences = plan.Occurrences
                 .Where(o => o.Status == TaskOccurrenceStatus.Scheduled)
                 .ToList();
 
@@ -485,6 +490,25 @@ public class AssignmentPlanService : IAssignmentPlanService
                     inst.EvaluatorUserId = request.NewAssigneeUserId;
                 }
             }
+        }
+
+        if (_notificationDispatcher != null && previousAssigneeId != request.NewAssigneeUserId)
+        {
+            var singleOcc = scheduledOccurrences.Count == 1 ? scheduledOccurrences[0] : null;
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = plan.TenantId,
+                SchoolId = plan.SchoolId,
+                BranchId = plan.BranchId,
+                RecipientUserIds = new[] { request.NewAssigneeUserId },
+                Type = NotificationType.AssignmentReassigned,
+                Title = "Assessment task reassigned",
+                Message = $"{plan.Title} has been assigned to you.",
+                RelatedEntityType = singleOcc != null ? "TaskOccurrence" : "AssignmentPlan",
+                RelatedEntityId = singleOcc != null ? singleOcc.Id : plan.Id,
+                DestinationUrl = singleOcc != null ? $"/tasks/{singleOcc.Id}" : "/tasks",
+                EventKeyPrefix = $"plan-reassigned:{plan.Id:N}:{request.NewAssigneeUserId:N}:{Guid.NewGuid():N}"
+            }, ct);
         }
 
         await _context.SaveChangesAsync(ct);
@@ -798,6 +822,23 @@ public class AssignmentPlanService : IAssignmentPlanService
         };
 
         _context.TaskOccurrences.Add(occ);
+        if (_notificationDispatcher != null)
+        {
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = occ.TenantId,
+                SchoolId = occ.SchoolId,
+                BranchId = occ.BranchId,
+                RecipientUserIds = new[] { occ.AssigneeUserId },
+                Type = NotificationType.AssignmentCreated,
+                Title = "New assessment assigned",
+                Message = $"A new {occ.Title} task for {occ.TargetName} has been assigned to you.",
+                RelatedEntityType = "TaskOccurrence",
+                RelatedEntityId = occ.Id,
+                DestinationUrl = $"/tasks/{occ.Id}",
+                EventKeyPrefix = $"task-assigned:{occ.Id:N}"
+            }, ct);
+        }
         await _context.SaveChangesAsync(ct);
 
         // Target Expansion into AssessmentInstance(s)

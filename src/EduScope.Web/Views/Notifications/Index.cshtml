@@ -1,51 +1,137 @@
+@model EduScope.Contracts.Notifications.NotificationListResponse
 @{
     ViewData["Title"] = "Notifications & Alerts — EduScope";
+    var filter = Model?.Filter ?? "all";
+    var items = Model?.Items ?? new List<EduScope.Contracts.Notifications.NotificationDto>();
+    var unreadCount = Model?.UnreadCount ?? 0;
+    var page = Model?.Page ?? 1;
+    var totalPages = Model?.TotalPages ?? 1;
+    var totalCount = Model?.TotalCount ?? 0;
 }
 
-<!-- Module 16: Notifications -->
 <div id="view-notifications" class="module-view">
     <div class="page-head">
         <div>
             <div class="eyebrow">Communication Center</div>
             <h1>Notifications &amp; Alerts</h1>
-            <p class="lead">System alerts, submission approvals, scheduled observation reminders and corrective action deadlines.</p>
+            <p class="lead">Task assignments, review requests, observation releases, and deadline reminders.</p>
         </div>
         <div class="actions">
-            <button class="btn" onclick="EduScope.showToast('All notifications marked as read.')">Mark All Read</button>
+            @if (unreadCount > 0)
+            {
+                <form method="post" action="/notifications/read-all">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="/notifications?filter=@filter&page=@(page)" />
+                    <button type="submit" class="btn primary">Mark All as Read (@unreadCount)</button>
+                </form>
+            }
         </div>
     </div>
+
+    @if (TempData["SuccessMessage"] is string successMsg && !string.IsNullOrWhiteSpace(successMsg))
+    {
+        <div class="alert-banner success" role="status" style="margin-bottom: 14px;">@successMsg</div>
+    }
+
+    <div class="notif-filter-bar card card-pad" style="margin-bottom: 16px;">
+        <div class="notif-filter-tabs" role="tablist" aria-label="Filter notifications">
+            <a href="/notifications?filter=all"
+               class="notif-filter-tab @(filter == "all" ? "active" : "")"
+               role="tab"
+               aria-selected="@(filter == "all" ? "true" : "false")">All</a>
+            <a href="/notifications?filter=unread"
+               class="notif-filter-tab @(filter == "unread" ? "active" : "")"
+               role="tab"
+               aria-selected="@(filter == "unread" ? "true" : "false")">
+                Unread @if (unreadCount > 0) { <span class="tag blue">@unreadCount</span> }
+            </a>
+            <a href="/notifications?filter=read"
+               class="notif-filter-tab @(filter == "read" ? "active" : "")"
+               role="tab"
+               aria-selected="@(filter == "read" ? "true" : "false")">Read</a>
+        </div>
+        <div class="notif-summary-meta">
+            @totalCount @(totalCount == 1 ? "notification" : "notifications")
+        </div>
+    </div>
+
     <div class="card card-pad">
-        <div class="task-row">
-            <div class="task-icon">✓</div>
-            <div class="task-mid">
-                <div class="name">Assessment Awaiting Supervisory Review <span class="tag blue">New</span></div>
-                <div class="line2">Bilal Ahmed — Lesson Plan Review submitted by Sana Fatima · Today, 10:20 AM</div>
+        @if (items.Count == 0)
+        {
+            <div class="notif-page-empty">
+                <div class="notif-empty-icon" aria-hidden="true">🔔</div>
+                <div class="notif-empty-title">
+                    @(filter == "unread"
+                        ? "You have no unread notifications"
+                        : filter == "read"
+                            ? "No read notifications yet"
+                            : "No notifications yet")
+                </div>
+                <div class="notif-empty-sub">
+                    @(filter == "unread"
+                        ? "You're all caught up. Switch to All to review earlier alerts."
+                        : "Updates about your assignments, reviews, observations, and corrective actions will appear here.")
+                </div>
             </div>
-            <a href="/reviews" class="btn sm primary">Review →</a>
-        </div>
-        <div class="task-row">
-            <div class="task-icon">⏱</div>
-            <div class="task-mid">
-                <div class="name">Notebook Inspection Due Tomorrow <span class="tag blue">New</span></div>
-                <div class="line2">Grade 7-A English — Student: Ali Raza · Assigned to Sana Fatima</div>
+        }
+        else
+        {
+            <div class="notif-page-list">
+                @foreach (var n in items)
+                {
+                    <div class="task-row notif-page-row @(n.IsRead ? "read" : "unread")">
+                        <div class="task-icon" aria-hidden="true">@n.Icon</div>
+                        <div class="task-mid">
+                            <div class="name">
+                                @if (!n.IsRead)
+                                {
+                                    <span class="notif-dot" aria-label="Unread"></span>
+                                }
+                                <span>@n.Title</span>
+                                <span class="tag @(n.IsRead ? "" : "blue")">@n.CategoryLabel</span>
+                            </div>
+                            <div class="line2">@n.Message</div>
+                            <div class="notif-page-time">@n.CreatedAtLocalDisplay</div>
+                        </div>
+                        <div class="notif-row-actions">
+                            <a href="@n.OpenUrl" class="btn sm @(n.IsRead ? "" : "primary")">Open →</a>
+                            @if (!n.IsRead)
+                            {
+                                <form method="post" action="/notifications/@n.Id/read" style="display:inline;">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="returnUrl" value="/notifications?filter=@filter&page=@(page)" />
+                                    <button type="submit" class="btn sm">Mark as Read</button>
+                                </form>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
-            <a href="/tasks/T-1002" class="btn sm">Open Task →</a>
-        </div>
-        <div class="task-row">
-            <div class="task-icon">⚑</div>
-            <div class="task-mid">
-                <div class="name">Corrective Action Assigned</div>
-                <div class="line2">Improve notebook checking consistency assigned to Hina Tariq · Yesterday</div>
-            </div>
-            <a href="/corrective-actions" class="btn sm">View Action →</a>
-        </div>
-        <div class="task-row">
-            <div class="task-icon">♧</div>
-            <div class="task-mid">
-                <div class="name">Classroom Observation Approved</div>
-                <div class="line2">Ayesha Malik — Classroom Observation authorized by Nadia Siddiqui · 2 days ago</div>
-            </div>
-            <a href="/observations" class="btn sm">View Feedback →</a>
-        </div>
+
+            @if (totalPages > 1)
+            {
+                <nav class="notif-pagination" aria-label="Notifications pagination">
+                    @if (page > 1)
+                    {
+                        <a href="/notifications?filter=@filter&page=@(page - 1)" class="btn sm">← Previous</a>
+                    }
+                    else
+                    {
+                        <span class="btn sm disabled" aria-disabled="true">← Previous</span>
+                    }
+
+                    <span class="notif-page-indicator">Page @(page) of @totalPages</span>
+
+                    @if (page < totalPages)
+                    {
+                        <a href="/notifications?filter=@filter&page=@(page + 1)" class="btn sm">Next →</a>
+                    }
+                    else
+                    {
+                        <span class="btn sm disabled" aria-disabled="true">Next →</span>
+                    }
+                </nav>
+            }
+        }
     </div>
 </div>
