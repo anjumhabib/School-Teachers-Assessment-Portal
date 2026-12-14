@@ -117,7 +117,7 @@
                                     <div>@(item.SubmittedAtUtc?.ToString("MMM dd, yyyy") ?? item.CreatedAtUtc.ToString("MMM dd, yyyy"))</div>
                                 </td>
                                 <td style="text-align:right;">
-                                    <a href="/tasks/@item.TaskOccurrenceId" class="btn sm primary">Open →</a>
+                                    <a href="/tasks/@item.TaskOccurrenceId?instanceId=@item.Id" class="btn sm primary">Open →</a>
                                 </td>
                             </tr>
                         }

@@ -1561,7 +1561,7 @@ body.review-drawer-open {
     print-color-adjust: exact;
   }
 
-  /* Hide all navigation, action bars, modals, drawers, and interactive chrome */
+  /* Hide all navigation, action bars, modals, drawers, transient alerts, and interactive chrome */
   .sidebar,
   .topbar,
   .bottom-nav,
@@ -1578,39 +1578,92 @@ body.review-drawer-open {
   .toast-container,
   #review-drawer,
   #review-drawer-backdrop,
-  .no-print {
+  .criterion-input-container .rating-pill-group,
+  .criterion-input-container .yesno-pill-group,
+  .criterion-input-container .numeric-input-wrap,
+  .criterion-input-container select,
+  .criterion-input-container input[type="date"],
+  .criterion-input-container input[type="file"],
+  .criterion-input-container .evidence-upload-wrap,
+  .criterion-input-container .rubric-text-input,
+  .rubric-na-label {
     display: none !important;
   }
 
-  /* Reset layout containers to full-width single-column flow without clipping */
+  .print-criterion-answer {
+    font-size: 9.5pt;
+    font-weight: 600;
+    color: #0f172a;
+    padding: 4px 8px;
+    border-left: 3px solid #475569;
+    background: #f8fafc;
+    border-radius: 2px;
+  }
+
+  /* Reset layout containers to full-width single-column flow without clipping,
+     independent of desktop, mobile, or Phone Preview mode */
   .app,
   .main,
   .content,
   .page-wrap,
   .task-layout,
+  .layout2,
   .grid,
   .grid-2,
-  .two-col {
+  .two-col,
+  .phone-mode .app,
+  .phone-mode .main,
+  .phone-mode .content,
+  .phone-mode .layout2 {
     display: block !important;
     position: static !important;
     width: 100% !important;
     max-width: none !important;
+    min-width: 0 !important;
     height: auto !important;
+    min-height: 0 !important;
     max-height: none !important;
     margin: 0 !important;
     padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
     overflow: visible !important;
+  }
+
+  /* Placed AFTER layout container resets with higher specificity so .grid never defeats .no-print */
+  .no-print,
+  .print-transient,
+  body .no-print,
+  body .print-transient,
+  .grid.no-print,
+  .card.no-print,
+  .callout.no-print,
+  body #toast,
+  body .toast,
+  body #action-alert,
+  body #validation-summary-box {
+    display: none !important;
   }
 
   .card {
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 6px !important;
-    margin-bottom: 12px !important;
+    margin-bottom: 10px !important;
     background: #ffffff !important;
     overflow: visible !important;
     height: auto !important;
     max-height: none !important;
+  }
+
+  /* Keep section headings with their first child, keep short rows intact, allow long remarks to flow */
+  .rubric-heading-block,
+  .rubric-heading-title {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .rubric-row-head {
@@ -1620,9 +1673,42 @@ body.review-drawer-open {
     page-break-after: avoid;
   }
 
-  /* Expandable print mirror for textareas so long remarks never clip */
+  .rubric-row {
+    margin: 7px 0 !important;
+    padding: 9px 11px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 5px !important;
+    background: #ffffff !important;
+  }
+
+  .rubric-level-1 { margin-left: 10px !important; }
+  .rubric-level-2 { margin-left: 20px !important; }
+  .rubric-level-3 { margin-left: 28px !important; }
+
+  /* Expandable print mirrors for textareas and long single-line inputs so remarks never clip */
   textarea.input,
-  textarea {
+  textarea,
+  input.rubric-remarks-input,
+  input.rubric-na-reason-input {
+    display: none !important;
+  }
+
+  .print-input-mirror {
+    display: block !important;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 5px 8px;
+    margin-top: 4px;
+    font-size: 9.5pt;
+    line-height: 1.4;
+    color: #0f172a;
+    background: #f8fafc;
+  }
+
+  .print-input-mirror.print-empty-mirror {
     display: none !important;
   }
 
@@ -1634,11 +1720,96 @@ body.review-drawer-open {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
     padding: 8px 10px;
-    min-height: 32px;
+    min-height: 28px;
     font-size: 10pt;
     line-height: 1.45;
     color: #0f172a;
     background: #ffffff;
+  }
+
+  .print-doc-kicker {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+  }
+
+  .print-sheet-sub {
+    font-size: 9pt;
+    color: #475569;
+    margin-top: 3px;
+  }
+
+  .print-score-status {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #1e293b;
+    margin-top: 2px;
+  }
+
+  .print-status-banner {
+    border: 1px solid #94a3b8;
+    border-left: 4px solid #475569;
+    border-radius: 4px;
+    padding: 6px 10px;
+    margin-bottom: 10px;
+    font-size: 8.5pt;
+    line-height: 1.35;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+
+  .print-status-banner.approved {
+    border-color: #166534;
+    border-left-color: #15803d;
+    background: #f0fdf4;
+  }
+
+  .print-status-banner.unapproved {
+    border-color: #b45309;
+    border-left-color: #d97706;
+    background: #fffbeb;
+  }
+
+  .print-status-banner strong {
+    display: block;
+    font-size: 8.5pt;
+    letter-spacing: 0.02em;
+  }
+
+  .print-review-summary {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-top: 12px;
+    background: #ffffff;
+    font-size: 9.5pt;
+    line-height: 1.45;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-section-title {
+    font-size: 10pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #1e293b;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+
+  .print-history-list ul {
+    margin: 4px 0 0 18px;
+    padding: 0;
+  }
+
+  .print-history-empty {
+    color: #64748b;
+    font-style: italic;
   }
 
   .card-head {
@@ -1656,6 +1827,11 @@ body.review-drawer-open {
   /* Reveal official print-only observation sheet header & signature blocks */
   .print-only {
     display: block !important;
+  }
+
+  .print-only.print-meta-grid,
+  .print-only.print-signature-grid {
+    display: grid !important;
   }
 
   .print-sheet-header {
@@ -1729,12 +1905,17 @@ body.review-drawer-open {
     letter-spacing: 0.03em;
   }
 
+  .print-keep-with-next {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
   .print-signature-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-top: 18px;
-    padding-top: 12px;
+    gap: 14px;
+    margin-top: 8px;
+    padding-top: 6px;
     border-top: 1.5px solid #0f172a;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -1743,8 +1924,8 @@ body.review-drawer-open {
   .print-signature-box {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
-    padding: 10px 10px 8px 10px;
-    min-height: 64px;
+    padding: 8px 10px 6px 10px;
+    min-height: 54px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1759,7 +1940,7 @@ body.review-drawer-open {
 
   .print-signature-line {
     border-top: 1px solid #64748b;
-    margin-top: 26px;
+    margin-top: 20px;
     padding-top: 4px;
     font-size: 8pt;
     color: #64748b;
@@ -1769,20 +1950,36 @@ body.review-drawer-open {
 
   /* Blank rubric mode for offline walkthroughs */
   body.print-blank .print-hide-when-blank,
+  body.print-blank .print-only.print-hide-when-blank,
   body.print-blank #live-score-badge,
   body.print-blank .criterion-input-container,
+  body.print-blank .print-criterion-answer,
   body.print-blank .rubric-na-label,
   body.print-blank .rating-selected-row,
   body.print-blank .print-textarea-mirror,
+  body.print-blank .print-input-mirror,
   body.print-blank .evidence-list,
   body.print-blank .na-reason-wrap,
   body.print-blank .criterion-notes-wrap,
+  body.print-blank .print-review-summary,
+  body.print-blank .print-status-banner,
+  body.print-blank .print-score-badge,
+  body.print-blank #fullpage-approval-history-card,
   body.print-blank .callout {
     display: none !important;
   }
 
   body.print-blank .print-blank-only {
     display: block !important;
+  }
+
+  body.print-blank span.print-blank-only {
+    display: inline !important;
+  }
+
+  body.print-blank .rubric-row {
+    margin: 4px 0 !important;
+    padding: 3px 10px !important;
   }
 
   .print-blank-scale {

@@ -3,6 +3,34 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [PRINT-DEBT-01..04] - 2026-12-14 (Accepted — Ready for Merge)
+### Accepted & Closed
+- **Product Owner Final Acceptance (`PRINT-DEBT-01`..`PRINT-DEBT-04`: Accepted; `TSK-521`: Done)**:
+  - Accepted based on independent Codex CLI verification (`148/148` Unit tests, `308/308` SQL Server Integration tests, 5/5 release-policy checks, `MT-PRINT-01..10` automated parity, 9 fresh PDFs inspected).
+  - Manual testing recorded as **Waived by Product Owner — covered by independent Codex automated acceptance**.
+  - Deferred nonblocking cosmetic items recorded in `PROGRESS.md` (`PRINT-COS-01`: supervisor signatures on separate page; `PRINT-COS-02`: long N/A reason page split).
+### Fixed & Enhanced
+- **PRINT-DEBT-01..04 Release, Mutation & Cross-School Query Security Closure (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_RELEASE_SCOPE_SECURITY_CLOSURE.md`)**:
+  - Hardened `ReviewEligibilityHelper.CanReleaseObservation` and `CanActOnCurrentTier` with `IsObservedTeacherSelf` precedence, `HasSupervisoryAuthority`, fail-closed `SchoolId`/`ActiveBranchId`, and same-school constraint on branch supervisors.
+  - Hardened `CurrentTenantContext.ResolveActiveBranchId` so `X-Branch-Context` scope grants cannot cross schools when `SchoolId.HasValue`.
+  - Aligned `AssessmentExecutionService.GetTasksAsync`, `CanAccessTaskOccurrenceAsync`, `GetAssessmentsListAsync`, `ObservationService.BuildScopedSupervisoryQuery`, and `AssessmentReviewService.GetPendingReviewsAsync` with detail-level school/branch isolation and additive role parity.
+  - Verified with `148/148` Unit tests, `308/308` SQL Server Integration tests, live HTTP/SQL release-mutation checks, and full un-sliced 1,460-char Source-to-PDF fidelity (`artifacts/print-debt-01-04-final-release-scope/`).
+- **PRINT-DEBT-01..04 Consolidated Security, Authorization & Print Remediation (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_CONSOLIDATED_SECURITY_REMEDIATION.md`)**:
+  - Enforced self-target teacher confidentiality (`IsObservedTeacherSelf`) ahead of all supervisory/evaluator roles in `ReviewEligibilityHelper` (`HasSupervisoryAuthority`, `CanReadAssessmentInstance`, `CanViewInternalApprovalHistory`), `ObservationService`, and `AssessmentReviewService` (review drawer).
+  - Hardened fail-closed `TenantId` (including `PlatformAdmin` support context), `SchoolId`, and `ActiveBranchId` checks across `AssessmentExecutionService`, `ObservationService`, and `AssessmentReviewService`, aligning `GetAssessmentsListAsync` SQL filtering with `GetAssessmentInstanceAsync` and redacting `TaskDto.ReturnReason` for self-target teacher occurrences.
+  - Added `.print-keep-with-next` on `Views/Observations/Details.cshtml` rubric heading, compacted `.print-signature-grid` spacing in `wwwroot/css/site.css`, and updated `Views/Tasks/Details.cshtml` rubric item counts (`4 rubric prompts (unscored)` / `7 scored items, 5 qualitative prompts`).
+  - Verified with `148/148` Unit tests, `308/308` SQL Server Integration tests, and 8 authenticated Chrome print-to-PDFs (`artifacts/print-debt-01-04-consolidated-final/`).
+- **PRINT-DEBT-01..04 Final Security Hotfix & Pagination Verification (`docs/EDUSCOPE_PRINT_DEBT_01_04_FINAL_SECURITY_HOTFIX_REPORT.md`)**:
+  - Added centralized `ReviewEligibilityHelper.CanViewInternalApprovalHistory` and applied it in `AssessmentExecutionService.MapToInstanceDtoAsync` and `ObservationService.cs` so observed teachers viewing their own released observations via `/api/v1/tasks/{id}/details`, `/api/v1/assessments/{id}`, `/api/v1/assessments`, or `/tasks/{id}` never receive internal `ApprovalHistory`, `ReturnReason`, `ReturnedByName`, `ReturnedByRole`, `ReviewedByUserId`, `ReviewedByName`, or `ReviewedAtUtc` while retaining permitted evaluator/final feedback.
+  - Guarded `#fullpage-approval-history-card` and empty-history messaging in `Views/Tasks/Details.cshtml`, and added `body.print-blank .rubric-row { margin: 4px 0 !important; padding: 3px 10px !important; }` in `wwwroot/css/site.css` so Blank Rubric fits cleanly on 2 A4 pages.
+  - Verified with `148/148` Unit tests, `307/307` SQL Server Integration tests, and authenticated Chrome print-to-PDFs (teacher task/observation, supervisor task, 2-page Blank Rubric, `320px` mobile capture).
+- **PRINT-DEBT-01..04 Security, Printing & PDF Remediation (`F-PRINT-01`..`F-PRINT-07`)**:
+  - Excluded `#live-score-badge`, operational callouts, `#fullpage-approval-history-card`, sidebar `Assignment Details` (fixing `.grid` vs `.no-print` CSS specificity), and all transient alerts (`#action-alert`, TempData alerts, `#validation-summary-box`, `#toast`) from print.
+  - Added dedicated `BLANK ASSESSMENT RUBRIC` print mode hiding student identity, status, approval history, and all responses; hid interactive form/file controls and rendered clean `.print-criterion-answer` representations.
+  - Added dedicated `TEACHER CLASSROOM OBSERVATION SHEET` print layout to `Views/Observations/Details.cshtml` while excluding `#acknowledgement-form-card`; fixed `.print-only.print-signature-grid` 3-column layout.
+  - Enforced explicit `404 NotFound` on forged/cross-occurrence `instanceId` in `AssessmentExecutionService.GetTaskDetailsAsync` and fail-closed existing-DB collision check in `TestDatabaseManager.cs`.
+  - Verified with `148/148` Unit tests, `306/306` SQL Server Integration tests, and 8 authenticated Chrome print-to-PDFs (`docs/EDUSCOPE_PRINT_DEBT_01_04_ANTIGRAVITY_REMEDIATION_REPORT.md`).
+
 ## [STAFF-DEBT-01] - 2026-12-11 (Done — Formally Accepted by Product Owner)
 ### Added & Enhanced
 - **Staff Management Rules & Validation (`StaffManagementRules.cs`, `StaffContracts.cs`)**:

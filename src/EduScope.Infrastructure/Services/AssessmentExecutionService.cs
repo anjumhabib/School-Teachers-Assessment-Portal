@@ -52,29 +52,48 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 .ThenInclude(v => v!.Criteria)
             .AsQueryable();
 
-        // Enforce role-based and branch-based scoping
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        // Enforce fail-closed tenant, role, school, and branch scoping
+        if (_tenantContext.TenantId == Guid.Empty || !_tenantContext.UserId.HasValue || _tenantContext.UserId.Value == Guid.Empty)
+            return new List<TaskDto>();
+
+        var uid = _tenantContext.UserId.Value;
+        query = query.Where(t => t.TenantId == _tenantContext.TenantId);
+
+        if (!_tenantContext.IsPlatformAdmin)
         {
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue)
+            bool isOwner = _tenantContext.HasRole(SystemRole.Owner);
+            bool isPrincipalOrHead = (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) && _tenantContext.SchoolId.HasValue;
+            bool isBranchSup = (_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin)) && _tenantContext.ActiveBranchId.HasValue;
+            bool isCoord = _tenantContext.HasRole(SystemRole.Coordinator) && _tenantContext.ActiveBranchId.HasValue;
+
+            var sid = _tenantContext.SchoolId;
+            var bid = _tenantContext.ActiveBranchId;
+
+            if (isOwner)
             {
-                query = query.Where(t => t.SchoolId == _tenantContext.SchoolId.Value);
+                if (sid.HasValue)
+                    query = query.Where(t => t.SchoolId == sid.Value);
             }
-            else if (_tenantContext.HasRole(SystemRole.Coordinator) || _tenantContext.HasRole(SystemRole.SeniorCoordinator))
+            else
             {
-                if (_tenantContext.ActiveBranchId.HasValue)
-                {
-                    query = query.Where(t => t.BranchId == _tenantContext.ActiveBranchId.Value || t.AssigneeUserId == _tenantContext.UserId);
-                }
-                else if (_tenantContext.UserId.HasValue)
-                {
-                    query = query.Where(t => t.AssigneeUserId == _tenantContext.UserId.Value);
-                }
-            }
-            else if (_tenantContext.HasRole(SystemRole.Teacher) && _tenantContext.UserId.HasValue)
-            {
-                query = query.Where(t => t.AssigneeUserId == _tenantContext.UserId.Value);
+                query = query.Where(t =>
+                    t.AssigneeUserId == uid ||
+                    (t.TargetType == AssessmentTargetType.Teacher && t.TargetId == uid) ||
+                    (isPrincipalOrHead && t.SchoolId == sid!.Value) ||
+                    (isBranchSup && t.BranchId == bid!.Value && (!sid.HasValue || t.SchoolId == sid.Value)) ||
+                    (isCoord && t.TargetType != AssessmentTargetType.Teacher && t.BranchId == bid!.Value && (!sid.HasValue || t.SchoolId == sid.Value)));
             }
         }
+
+        // Self-target teacher observation release gate applies regardless of additional roles
+        query = query.Where(t =>
+            !(t.TargetType == AssessmentTargetType.Teacher && t.TargetId == uid) ||
+            _context.AssessmentInstances.Any(a =>
+                a.TaskOccurrenceId == t.Id &&
+                a.TargetId == uid &&
+                a.TargetType == AssessmentTargetType.Teacher &&
+                a.Status == AssessmentStatus.Approved &&
+                a.IsReleased));
 
         if (branchId.HasValue)
             query = query.Where(t => t.BranchId == branchId.Value);
@@ -152,46 +171,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var (occ, code) = await ResolveOccurrenceByIdOrCodeAsync(idOrCode, ct);
         if (occ == null) return null;
 
-        // Enforce role-based and branch-based supervisory/evaluator scoping for task visibility
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
-        {
-            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Teacher) &&
-                !_tenantContext.HasRole(SystemRole.Principal) &&
-                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
-                !_tenantContext.HasRole(SystemRole.Coordinator) &&
-                !_tenantContext.HasRole(SystemRole.HOD))
-            {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
-                                          occ.Status == TaskOccurrenceStatus.Approved &&
-                                          await _context.AssessmentInstances.AnyAsync(a =>
-                                              a.TaskOccurrenceId == occ.Id &&
-                                              a.TargetId == _tenantContext.UserId &&
-                                              a.TargetType == AssessmentTargetType.Teacher &&
-                                              a.Status == AssessmentStatus.Approved &&
-                                              a.IsReleased, ct);
-                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
-                {
-                    return null;
-                }
-            }
-            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
-                     !_tenantContext.HasRole(SystemRole.Principal) &&
-                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
-            {
-                if (occ.AssigneeUserId != _tenantContext.UserId &&
-                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
-                {
-                    return null;
-                }
-            }
-        }
+        if (!await CanAccessTaskOccurrenceAsync(occ, ct))
+            return null;
 
         var school = await _context.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == occ.SchoolId, ct);
         var branch = await _context.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == occ.BranchId, ct);
@@ -226,46 +207,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var (occ, code) = await ResolveOccurrenceByIdOrCodeAsync(idOrCode, ct);
         if (occ == null) return null;
 
-        // Enforce role-based and branch-based supervisory/evaluator scoping for task visibility
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
-        {
-            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Teacher) &&
-                !_tenantContext.HasRole(SystemRole.Principal) &&
-                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
-                !_tenantContext.HasRole(SystemRole.Coordinator) &&
-                !_tenantContext.HasRole(SystemRole.HOD))
-            {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
-                                          occ.Status == TaskOccurrenceStatus.Approved &&
-                                          await _context.AssessmentInstances.AnyAsync(a =>
-                                              a.TaskOccurrenceId == occ.Id &&
-                                              a.TargetId == _tenantContext.UserId &&
-                                              a.TargetType == AssessmentTargetType.Teacher &&
-                                              a.Status == AssessmentStatus.Approved &&
-                                              a.IsReleased, ct);
-                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
-                {
-                    return null;
-                }
-            }
-            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
-                     !_tenantContext.HasRole(SystemRole.Principal) &&
-                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
-            {
-                if (occ.AssigneeUserId != _tenantContext.UserId &&
-                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
-                {
-                    return null;
-                }
-            }
-        }
+        if (!await CanAccessTaskOccurrenceAsync(occ, ct))
+            return null;
 
         var school = await _context.Schools.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == occ.SchoolId, ct);
         var branch = await _context.Branches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == occ.BranchId, ct);
@@ -407,10 +350,20 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             }
         }
 
+        instances = instances
+            .Where(i => ReviewEligibilityHelper.CanReadAssessmentInstance(i, _tenantContext))
+            .ToList();
+
         var instanceDtos = new List<AssessmentInstanceDto>();
         foreach (var inst in instances)
         {
             instanceDtos.Add(await MapToInstanceDtoAsync(inst, ct));
+        }
+
+        // Reject forged or cross-occurrence instanceId explicitly instead of falling back
+        if (instanceId.HasValue && instanceId.Value != Guid.Empty && !instances.Any(i => i.Id == instanceId.Value))
+        {
+            return null;
         }
 
         // Build Criteria Tree with existing responses from the target primary instance:
@@ -454,47 +407,31 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
             : new Dictionary<Guid, string>();
 
-        var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday());
+        string? academicSessionName = occ.AcademicSessionId.HasValue
+            ? await _context.AcademicSessions.IgnoreQueryFilters()
+                .Where(s => s.Id == occ.AcademicSessionId.Value)
+                .Select(s => s.Name)
+                .FirstOrDefaultAsync(ct)
+            : null;
+
+        var taskDto = MapToTaskDto(occ, code, schools, branches, sections, instanceSummaries, SchoolDateTimeHelper.GetLocalToday(), academicSessionName);
         return new TaskDetailDto(taskDto, instanceDtos, criteriaTree, canExecute, isEvaluator);
     }
 
     public async Task<AssessmentInstanceDto?> GetAssessmentInstanceAsync(Guid instanceId, CancellationToken ct = default)
     {
         var inst = await _context.AssessmentInstances
+            .Include(a => a.TaskOccurrence)
             .Include(a => a.Responses)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .FirstOrDefaultAsync(a => a.Id == instanceId, ct);
 
         if (inst == null) return null;
 
-        // Tenant Isolation and Scoping Check
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
-        {
-            if (_tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && inst.SchoolId != _tenantContext.SchoolId.Value)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Teacher) &&
-                !_tenantContext.HasRole(SystemRole.Principal) &&
-                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
-                !_tenantContext.HasRole(SystemRole.Coordinator) &&
-                !_tenantContext.HasRole(SystemRole.HOD))
-            {
-                bool isTargetOfApproved = inst.TargetId == _tenantContext.UserId &&
-                                          inst.TargetType == AssessmentTargetType.Teacher &&
-                                          inst.Status == AssessmentStatus.Approved &&
-                                          inst.IsReleased;
-                bool isAssignedEvaluator = inst.EvaluatorUserId == _tenantContext.UserId;
-                if (!isTargetOfApproved && !isAssignedEvaluator)
-                {
-                    return null;
-                }
-            }
-        }
+        if (!ReviewEligibilityHelper.CanReadAssessmentInstance(inst, _tenantContext))
+            return null;
 
         return await MapToInstanceDtoAsync(inst, ct);
     }
@@ -1158,31 +1095,50 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         string? targetType = null,
         CancellationToken ct = default)
     {
+        if (_tenantContext.TenantId == Guid.Empty || !_tenantContext.UserId.HasValue || _tenantContext.UserId.Value == Guid.Empty)
+            return new List<AssessmentInstanceDto>();
+
+        var uid = _tenantContext.UserId.Value;
+
         var query = _context.AssessmentInstances
             .Include(a => a.TaskOccurrence)
+            .Include(a => a.ApprovalHistory)
             .Include(a => a.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(a => a.Responses)
+            .Where(a => a.TenantId == _tenantContext.TenantId)
             .AsQueryable();
 
-        bool isStaffOrTeacherOnly = _tenantContext.HasRole(SystemRole.Teacher) &&
-            !_tenantContext.HasRole(SystemRole.Principal) &&
-            !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-            !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
-            !_tenantContext.HasRole(SystemRole.Coordinator) &&
-            !_tenantContext.HasRole(SystemRole.HOD) &&
-            !_tenantContext.HasRole(SystemRole.Owner) &&
-            !_tenantContext.IsPlatformAdmin;
+        // Self-target teacher observation release gate applies regardless of additional roles
+        query = query.Where(a =>
+            !(a.TargetType == AssessmentTargetType.Teacher && a.TargetId == uid) ||
+            (a.Status == AssessmentStatus.Approved && a.IsReleased));
 
-        if (isStaffOrTeacherOnly)
+        if (!_tenantContext.IsPlatformAdmin)
         {
-            var teacherId = _tenantContext.UserId;
-            // Teachers can only view approved & released teacher observations where they are the designated target
-            query = query.Where(a =>
-                a.TargetId == teacherId &&
-                a.TargetType == AssessmentTargetType.Teacher &&
-                a.Status == AssessmentStatus.Approved &&
-                a.IsReleased);
+            bool isOwner = _tenantContext.HasRole(SystemRole.Owner);
+            bool isPrincipalOrHead = (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) && _tenantContext.SchoolId.HasValue;
+            bool isBranchSup = (_tenantContext.HasRole(SystemRole.SeniorCoordinator) || _tenantContext.HasRole(SystemRole.HOD) || _tenantContext.HasRole(SystemRole.SchoolAdmin)) && _tenantContext.ActiveBranchId.HasValue;
+            bool isCoord = _tenantContext.HasRole(SystemRole.Coordinator) && _tenantContext.ActiveBranchId.HasValue;
+
+            var sid = _tenantContext.SchoolId;
+            var bid = _tenantContext.ActiveBranchId;
+
+            if (isOwner)
+            {
+                if (sid.HasValue)
+                    query = query.Where(a => a.SchoolId == sid.Value);
+            }
+            else
+            {
+                query = query.Where(a =>
+                    a.EvaluatorUserId == uid ||
+                    (a.TaskOccurrence != null && a.TaskOccurrence.AssigneeUserId == uid) ||
+                    (a.TargetType == AssessmentTargetType.Teacher && a.TargetId == uid && a.Status == AssessmentStatus.Approved && a.IsReleased) ||
+                    (isPrincipalOrHead && a.SchoolId == sid!.Value) ||
+                    (isBranchSup && a.BranchId == bid!.Value && (!sid.HasValue || a.SchoolId == sid.Value)) ||
+                    (isCoord && a.TargetType != AssessmentTargetType.Teacher && a.BranchId == bid!.Value && (!sid.HasValue || a.SchoolId == sid.Value)));
+            }
         }
 
         if (branchId.HasValue)
@@ -1197,7 +1153,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (!string.IsNullOrEmpty(targetType) && Enum.TryParse<AssessmentTargetType>(targetType, true, out var tt))
             query = query.Where(a => a.TargetType == tt);
 
-        var list = await query.OrderByDescending(a => a.CreatedAtUtc).ToListAsync(ct);
+        var list = (await query.OrderByDescending(a => a.CreatedAtUtc).ToListAsync(ct))
+            .Where(a => ReviewEligibilityHelper.CanReadAssessmentInstance(a, _tenantContext))
+            .ToList();
 
         var dtoList = new List<AssessmentInstanceDto>();
         foreach (var inst in list)
@@ -1284,7 +1242,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         Dictionary<Guid, string> branches,
         Dictionary<Guid, string>? sections = null,
         List<InstanceBucketSummary>? instances = null,
-        DateTime? localToday = null)
+        DateTime? localToday = null,
+        string? academicSessionName = null)
     {
         schools.TryGetValue(occ.SchoolId, out var schoolName);
         branches.TryGetValue(occ.BranchId, out var branchName);
@@ -1409,9 +1368,15 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             else if (occ.Status == TaskOccurrenceStatus.Scheduled && hasSavedWork) effectiveStatus = nameof(TaskOccurrenceStatus.InProgress);
         }
 
-        var effectiveReturnReason = !string.IsNullOrWhiteSpace(occ.ReturnReason)
-            ? occ.ReturnReason
-            : effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Returned && !string.IsNullOrWhiteSpace(i.ReturnReason))?.ReturnReason;
+        bool isSelfTeacherOcc = occ.TargetType == AssessmentTargetType.Teacher &&
+                                  _tenantContext.UserId.HasValue &&
+                                  occ.TargetId == _tenantContext.UserId.Value;
+
+        var effectiveReturnReason = isSelfTeacherOcc
+            ? null
+            : (!string.IsNullOrWhiteSpace(occ.ReturnReason)
+                ? occ.ReturnReason
+                : effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Returned && !string.IsNullOrWhiteSpace(i.ReturnReason))?.ReturnReason);
 
         Guid? activeInstanceId = effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Returned)?.Id
             ?? effectiveInstances.FirstOrDefault(i => i.Status == AssessmentStatus.Draft && (i.HasResponses || !string.IsNullOrWhiteSpace(i.EvaluatorRemarks)))?.Id
@@ -1477,22 +1442,82 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             IsUpcoming: isUpcoming,
             IsOverdue: isOverdue,
             ActiveInstanceId: activeInstanceId,
-            SectionName: sectionName
+            SectionName: sectionName,
+            AcademicSessionName: academicSessionName
         );
     }
 
     private async Task<AssessmentInstanceDto> MapToInstanceDtoAsync(AssessmentInstance inst, CancellationToken ct)
     {
-        string evaluatorName = string.Empty;
-        var user = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.EvaluatorUserId, ct);
-        if (user != null) evaluatorName = user.FullName;
+        var userIds = new HashSet<Guid> { inst.EvaluatorUserId };
+        if (inst.ReviewedByUserId.HasValue) userIds.Add(inst.ReviewedByUserId.Value);
+        if (inst.ApprovedByUserId.HasValue) userIds.Add(inst.ApprovedByUserId.Value);
+        if (inst.AcknowledgedByUserId.HasValue) userIds.Add(inst.AcknowledgedByUserId.Value);
 
+        var usersById = await _context.DomainUsers
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        usersById.TryGetValue(inst.EvaluatorUserId, out var evaluatorName);
         string reviewerName = string.Empty;
         if (inst.ReviewedByUserId.HasValue)
+            usersById.TryGetValue(inst.ReviewedByUserId.Value, out reviewerName!);
+        string? approvedByName = null;
+        if (inst.ApprovedByUserId.HasValue && usersById.TryGetValue(inst.ApprovedByUserId.Value, out var abn))
+            approvedByName = abn;
+        string? ackByName = null;
+        if (inst.AcknowledgedByUserId.HasValue && usersById.TryGetValue(inst.AcknowledgedByUserId.Value, out var akn))
+            ackByName = akn;
+
+        string? studentFullName = null;
+        string? studentRollNumber = null;
+        if (inst.TargetType == AssessmentTargetType.Student && inst.TargetId != Guid.Empty)
         {
-            var reviewer = await _context.DomainUsers.FirstOrDefaultAsync(u => u.Id == inst.ReviewedByUserId.Value, ct);
-            if (reviewer != null) reviewerName = reviewer.FullName;
+            var studentInfo = await _context.Students.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == inst.TargetId)
+                .Select(s => new { s.FullName, s.RollNumber })
+                .FirstOrDefaultAsync(ct);
+            if (studentInfo != null)
+            {
+                studentFullName = studentInfo.FullName;
+                studentRollNumber = AssessmentPrintMetadataHelper.NormalizeRollNumber(studentInfo.RollNumber);
+            }
         }
+        var (resolvedStudentName, resolvedStudentRoll) = AssessmentPrintMetadataHelper.ExtractStudentIdentity(
+            inst.TargetDisplayName, studentFullName, studentRollNumber);
+
+        string? sectionName = null;
+        var effectiveSectionId = inst.ClassSectionId ?? inst.TaskOccurrence?.ClassSectionId;
+        if (effectiveSectionId.HasValue)
+        {
+            sectionName = await _context.ClassSections.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == effectiveSectionId.Value)
+                .Select(s => s.SectionName)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        string? academicSessionName = null;
+        var effectiveSessionId = inst.AcademicSessionId ?? inst.TaskOccurrence?.AcademicSessionId;
+        if (effectiveSessionId.HasValue)
+        {
+            academicSessionName = await _context.AcademicSessions.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == effectiveSessionId.Value)
+                .Select(s => s.Name)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var branchTzId = await _context.Branches.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(b => b.Id == inst.BranchId)
+            .Select(b => b.TimeZoneId)
+            .FirstOrDefaultAsync(ct);
+        var schoolTz = SchoolDateTimeHelper.ResolveTimeZone(branchTzId);
+        DateTime? ConvertUtcToLocal(DateTime? utc) => utc.HasValue
+            ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc), schoolTz)
+            : null;
 
         var criteria = inst.TemplateVersion?.Criteria?.ToList()
             ?? await _context.TemplateCriteria.Where(c => c.TemplateVersionId == inst.TemplateVersionId).ToListAsync(ct);
@@ -1527,10 +1552,18 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         }
 
         var eligibility = ReviewEligibilityHelper.Evaluate(inst, _tenantContext);
-        var historyList = (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
-            .OrderBy(h => h.DecidedAtUtc)
-            .ToList();
-        var latestReturn = historyList.LastOrDefault(h => h.Decision == ApprovalDecision.Returned);
+        bool canViewHistory = ReviewEligibilityHelper.CanViewInternalApprovalHistory(inst, _tenantContext);
+        bool canViewReturnFeedback = ReviewEligibilityHelper.CanViewActionableReturnFeedback(inst, _tenantContext);
+        var historyList = canViewHistory
+            ? (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+                .OrderBy(h => h.DecidedAtUtc)
+                .ToList()
+            : new List<AssessmentApprovalHistory>();
+        var latestReturn = canViewReturnFeedback
+            ? (inst.ApprovalHistory ?? new List<AssessmentApprovalHistory>())
+                .OrderBy(h => h.DecidedAtUtc)
+                .LastOrDefault(h => h.Decision == ApprovalDecision.Returned)
+            : null;
 
         return new AssessmentInstanceDto
         {
@@ -1551,10 +1584,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             ApprovedAtUtc = inst.ApprovedAtUtc,
             ApprovedByUserId = inst.ApprovedByUserId,
             ReviewRemarks = inst.ReviewRemarks,
-            ReturnReason = inst.ReturnReason,
-            ReviewedByUserId = inst.ReviewedByUserId,
-            ReviewedByName = reviewerName,
-            ReviewedAtUtc = inst.ReviewedAtUtc,
+            ReturnReason = canViewReturnFeedback ? inst.ReturnReason : null,
+            ReviewedByUserId = canViewHistory ? inst.ReviewedByUserId : null,
+            ReviewedByName = canViewHistory ? reviewerName : null,
+            ReviewedAtUtc = canViewHistory ? inst.ReviewedAtUtc : null,
             ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
             RequiredApprovalTiers = inst.RequiredApprovalTiers,
             CurrentApprovalTier = inst.CurrentApprovalTier,
@@ -1562,8 +1595,23 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             CanApprove = eligibility.CanApprove,
             CanReturn = eligibility.CanReturn,
             CannotReviewReason = eligibility.CannotReviewReason,
-            ReturnedByName = latestReturn?.ReviewerName,
-            ReturnedByRole = latestReturn != null ? ReviewEligibilityHelper.FormatRoleDisplay(latestReturn.ReviewerRole) : null,
+            ReturnedByName = canViewReturnFeedback ? latestReturn?.ReviewerName : null,
+            ReturnedByRole = canViewReturnFeedback && latestReturn != null ? ReviewEligibilityHelper.FormatRoleDisplay(latestReturn.ReviewerRole) : null,
+            GradeName = inst.TaskOccurrence?.GradeName,
+            SectionName = sectionName,
+            SubjectName = inst.TaskOccurrence?.SubjectName,
+            StudentFullName = inst.TargetType == AssessmentTargetType.Student ? resolvedStudentName : null,
+            StudentRollNumber = inst.TargetType == AssessmentTargetType.Student ? resolvedStudentRoll : null,
+            AcademicSessionName = academicSessionName,
+            ApprovedByName = approvedByName,
+            ApprovedAtLocal = ConvertUtcToLocal(inst.ApprovedAtUtc),
+            SubmittedAtLocal = ConvertUtcToLocal(inst.SubmittedAtUtc),
+            IsReleased = inst.IsReleased,
+            ReleasedAtLocal = ConvertUtcToLocal(inst.ReleasedAtUtc),
+            IsAcknowledged = inst.AcknowledgedAtUtc.HasValue,
+            AcknowledgedAtLocal = ConvertUtcToLocal(inst.AcknowledgedAtUtc),
+            AcknowledgedByName = ackByName,
+            TeacherReflectionNotes = inst.TeacherReflectionNotes,
             Responses = respDtos,
             ApprovalHistory = historyList.Select(h => new AssessmentApprovalHistoryDto
             {
@@ -1582,6 +1630,59 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 DecidedAtUtc = h.DecidedAtUtc
             }).ToList()
         };
+    }
+
+    private async Task<bool> CanAccessTaskOccurrenceAsync(TaskOccurrence occ, CancellationToken ct)
+    {
+        if (!_tenantContext.UserId.HasValue || _tenantContext.UserId.Value == Guid.Empty)
+            return false;
+
+        if (_tenantContext.TenantId == Guid.Empty || occ.TenantId != _tenantContext.TenantId)
+            return false;
+
+        var uid = _tenantContext.UserId.Value;
+
+        // Self-target teacher observation release gate applies regardless of additional roles
+        if (occ.TargetType == AssessmentTargetType.Teacher && occ.TargetId == uid)
+        {
+            return await _context.AssessmentInstances.AnyAsync(a =>
+                a.TaskOccurrenceId == occ.Id &&
+                a.TargetId == uid &&
+                a.TargetType == AssessmentTargetType.Teacher &&
+                a.Status == AssessmentStatus.Approved &&
+                a.IsReleased, ct);
+        }
+
+        if (_tenantContext.IsPlatformAdmin)
+            return true;
+
+        if (_tenantContext.HasRole(SystemRole.Owner))
+            return !_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value;
+
+        if (occ.AssigneeUserId == uid)
+            return true;
+
+        if ((_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
+            _tenantContext.SchoolId.HasValue &&
+            occ.SchoolId == _tenantContext.SchoolId.Value)
+            return true;
+
+        if ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) ||
+             _tenantContext.HasRole(SystemRole.HOD) ||
+             _tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
+            _tenantContext.ActiveBranchId.HasValue &&
+            occ.BranchId == _tenantContext.ActiveBranchId.Value &&
+            (!_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value))
+            return true;
+
+        if (_tenantContext.HasRole(SystemRole.Coordinator) &&
+            occ.TargetType != AssessmentTargetType.Teacher &&
+            _tenantContext.ActiveBranchId.HasValue &&
+            occ.BranchId == _tenantContext.ActiveBranchId.Value &&
+            (!_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value))
+            return true;
+
+        return false;
     }
 
     private static string GetApprovalStatusLabel(AssessmentInstance inst) => inst.Status switch

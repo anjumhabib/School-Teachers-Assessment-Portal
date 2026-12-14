@@ -38,7 +38,8 @@ public record TaskDto(
     bool IsUpcoming = false,
     bool IsOverdue = false,
     Guid? ActiveInstanceId = null,
-    string? SectionName = null
+    string? SectionName = null,
+    string? AcademicSessionName = null
 );
 
 public record TaskCriterionDto(
@@ -303,6 +304,19 @@ public class AssessmentInstanceDto
     public string? CannotReviewReason { get; set; }
     public string? ReturnedByName { get; set; }
     public string? ReturnedByRole { get; set; }
+
+    public string? StudentFullName { get; set; }
+    public string? StudentRollNumber { get; set; }
+    public string? AcademicSessionName { get; set; }
+    public string? ApprovedByName { get; set; }
+    public DateTime? ApprovedAtLocal { get; set; }
+    public DateTime? SubmittedAtLocal { get; set; }
+    public bool IsReleased { get; set; }
+    public DateTime? ReleasedAtLocal { get; set; }
+    public bool IsAcknowledged { get; set; }
+    public DateTime? AcknowledgedAtLocal { get; set; }
+    public string? AcknowledgedByName { get; set; }
+    public string? TeacherReflectionNotes { get; set; }
 
     public List<AssessmentResponseDto> Responses { get; set; } = new();
     public List<AssessmentApprovalHistoryDto> ApprovalHistory { get; set; } = new();
