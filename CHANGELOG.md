@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [TSK-803] - 2026-12-15 (Done — Formally Accepted by Product Owner)
+### Remediated & Accepted
+- **Pre-Acceptance Audit & Blocker Remediation (`docs/EDUSCOPE_PHASE_8_3_PRE_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_PHASE_8_3_BLOCKER_REMEDIATION_REPORT.md`)**:
+  - Initial pre-acceptance audit concluded **NOT READY** due to **B1** (migration `defaultValue: false` on reminder booleans), **B2** (`ReportExportService` not passing `IStorageProvider` to `SchoolBrandingResolver`), and **B3** (`AssignmentPlanService.CalculateNextOccurrenceDate` omitting school working days/holidays).
+  - **B1**: Corrected `20261215135926_Phase83InstitutionSettings` `Up(...)` defaults (`true` for reminder booleans, `2`/`1`/`3`/PKT/Mon–Fri/`Principal`) and updated report to 15 columns.
+  - **B2**: Injected `IStorageProvider` into `ReportExportService` and passed to `SchoolBrandingResolver`, verified with actual DOCX/PDF logo embedding.
+  - **B3**: Added `GetSchoolCalendarAsync` in `AssignmentPlanService` and passed `(holidays, workingDays)` to all 4 `CalculateNextOccurrenceDate` calls.
+  - Documented accepted policy semantics: `ApprovalPolicySnapshot` captured on initial submission; `ReleasePolicySnapshot` captured at final approval (changes before final approval affect in-flight observations; previously approved observations remain unaffected); new school calendars affect future occurrences without rewriting historical due dates.
+  - Verified with clean Debug & Release builds (`0 errors, 0 warnings`), `203/203` Unit tests, two consecutive `327/327` SQL Server Integration passes, `0` NuGet vulnerabilities, and 4-role browser QA (`320px–1280px`).
+### Added & Enhanced
+- **Institution Settings & Policy Administration (`docs/EDUSCOPE_PHASE_8_3_INSTITUTION_SETTINGS_COMPLETION_REPORT.md`)**:
+  - Extended `School` additively (`ContactEmail`, `ContactPhone`, `Address`, `TimeZoneId`, `LogoFileId`, `DefaultDueDaysOffset`, `WorkingDays`, `HolidaysJson`, `EnableDueTomorrowReminders`, `EnableOverdueReminders`, `EnableAcknowledgementReminders`, `EnableCorrectiveActionReminders`, `ReminderLeadDays`, `OverdueEscalationDays`, `EscalationRecipientRole`) via migration `20261215135926_Phase83InstitutionSettings`.
+  - Added `SchoolSettingsPolicyHelper`, `SchoolBranchService` settings/logo/audit methods, `AssignmentPlanService` school calendar & due-offset integration, `NotificationReminderService` per-school reminder toggles & idempotent overdue escalation, and `SchoolBrandingResolver` `LogoFileId` support.
+  - Added `/api/v1/schools/{id}/{settings,profile,logo,deadlines-policy,notification-policy}`, Web MVC `SettingsController` endpoints, and 5-section plain-language responsive `/settings` UI (`320px–1280px`).
+  - Verified with clean Debug & Release builds (`0 errors, 0 warnings`), `202/202` Unit tests, `324/324` SQL Server Integration tests, `0` NuGet vulnerabilities, and 4-role browser QA.
+
 ## [TSK-802] - 2026-12-15 (Done — Formally Accepted by Product Owner)
 ### Remediated & Accepted
 - **Pre-Acceptance Audit & Blocker Remediation (`docs/EDUSCOPE_PHASE_8_2_PRE_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_PHASE_8_2_BLOCKER_REMEDIATION_REPORT.md`)**:

@@ -1,6 +1,10 @@
+using System.Text.Json;
+using EduScope.Application.Common.Exceptions;
+using EduScope.Application.Common.Helpers;
 using EduScope.Application.Common.Interfaces;
 using EduScope.Application.Interfaces;
 using EduScope.Contracts.Tenancy;
+using EduScope.Domain.Entities.Audit;
 using EduScope.Domain.Entities.Tenancy;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
@@ -149,7 +153,11 @@ public class SchoolBranchService : ISchoolBranchService
             throw new InvalidOperationException($"Invalid approval mode '{request.ApprovalMode}'. Allowed values: SingleTier, TwoTier.");
         }
 
+        var prevMode = school.ApprovalMode;
         school.ApprovalMode = mode;
+        RecordSchoolSettingsAudit(school, "SchoolSettings.ApprovalPolicyUpdated",
+            new { ApprovalMode = prevMode.ToString() },
+            new { ApprovalMode = mode.ToString(), EffectiveScope = "NewlySubmittedAssessments" });
         await _context.SaveChangesAsync(cancellationToken);
         return MapSchoolToDto(school);
     }
@@ -178,9 +186,301 @@ public class SchoolBranchService : ISchoolBranchService
             throw new InvalidOperationException($"Invalid observation release mode '{request.ObservationReleaseMode}'. Allowed values: AutoOnApproval, ManualRelease.");
         }
 
+        var prevMode = school.ObservationReleaseMode;
         school.ObservationReleaseMode = mode;
+        RecordSchoolSettingsAudit(school, "SchoolSettings.ReleasePolicyUpdated",
+            new { ObservationReleaseMode = prevMode.ToString() },
+            new { ObservationReleaseMode = mode.ToString(), EffectiveScope = "FinalApprovalEvaluation" });
         await _context.SaveChangesAsync(cancellationToken);
         return MapSchoolToDto(school);
+    }
+
+    public async Task<SchoolSettingsDto?> GetSchoolSettingsAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: false, cancellationToken);
+        if (school == null) return null;
+        return MapSettingsToDto(school, CanEditSchoolSettings(school));
+    }
+
+    public async Task<SchoolSettingsDto?> UpdateSchoolProfileAsync(Guid id, UpdateSchoolProfileRequest request, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: true, cancellationToken);
+        if (school == null) return null;
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new InvalidOperationException("School display name is required.");
+
+        var trimmedName = request.Name.Trim();
+        if (trimmedName.Length > 200)
+            throw new InvalidOperationException("School display name cannot exceed 200 characters.");
+
+        var tzId = SchoolSettingsPolicyHelper.ValidateTimeZone(request.TimeZoneId);
+
+        var oldValues = new
+        {
+            school.Name,
+            school.ContactEmail,
+            school.ContactPhone,
+            school.Address,
+            school.TimeZoneId
+        };
+
+        school.Name = trimmedName;
+        school.ContactEmail = string.IsNullOrWhiteSpace(request.ContactEmail) ? null : request.ContactEmail.Trim();
+        school.ContactPhone = string.IsNullOrWhiteSpace(request.ContactPhone) ? null : request.ContactPhone.Trim();
+        school.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
+        school.TimeZoneId = tzId;
+
+        RecordSchoolSettingsAudit(school, "SchoolSettings.ProfileUpdated", oldValues, new
+        {
+            school.Name,
+            school.ContactEmail,
+            school.ContactPhone,
+            school.Address,
+            school.TimeZoneId
+        });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSettingsToDto(school, true);
+    }
+
+    public async Task<SchoolSettingsDto?> UpdateSchoolLogoAsync(Guid id, Guid fileId, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: true, cancellationToken);
+        if (school == null) return null;
+
+        var linked = await EvidenceLinkingHelper.ValidateAndLinkAsync(
+            _context,
+            school.TenantId,
+            school.Id,
+            null,
+            _tenantContext.UserId ?? Guid.Empty,
+            "SchoolLogo",
+            school.Id,
+            [fileId],
+            school.LogoFileId.HasValue ? new HashSet<Guid> { school.LogoFileId.Value } : null,
+            cancellationToken);
+
+        if (!linked.TryGetValue(fileId, out var file))
+            throw new InvalidOperationException("Uploaded logo file was not found.");
+
+        var ext = Path.GetExtension(file.OriginalFileName);
+        if (!string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("School logo must be a PNG or JPG image.");
+        }
+
+        var oldLogoFileId = school.LogoFileId;
+        school.LogoFileId = file.Id;
+        school.LogoUrl = $"/api/v1/schools/{school.Id}/logo";
+
+        RecordSchoolSettingsAudit(school, "SchoolSettings.LogoUpdated",
+            new { LogoFileId = oldLogoFileId },
+            new { LogoFileId = file.Id, file.OriginalFileName });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSettingsToDto(school, true);
+    }
+
+    public async Task<SchoolSettingsDto?> RemoveSchoolLogoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: true, cancellationToken);
+        if (school == null) return null;
+
+        var oldLogoFileId = school.LogoFileId;
+        var oldLogoUrl = school.LogoUrl;
+        school.LogoFileId = null;
+        school.LogoUrl = null;
+
+        RecordSchoolSettingsAudit(school, "SchoolSettings.LogoRemoved",
+            new { LogoFileId = oldLogoFileId, LogoUrl = oldLogoUrl },
+            new { LogoFileId = (Guid?)null, LogoUrl = (string?)null });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSettingsToDto(school, true);
+    }
+
+    public async Task<SchoolSettingsDto?> UpdateSchoolDeadlinesPolicyAsync(Guid id, UpdateSchoolDeadlinesPolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: true, cancellationToken);
+        if (school == null) return null;
+
+        if (request.DefaultDueDaysOffset < 1 || request.DefaultDueDaysOffset > 30)
+            throw new InvalidOperationException("Default due days offset must be between 1 and 30 working days.");
+
+        var workingDaysCsv = SchoolSettingsPolicyHelper.NormalizeWorkingDays(request.WorkingDays);
+        var holidaysJson = SchoolSettingsPolicyHelper.NormalizeHolidaysJson(request.Holidays);
+
+        var oldValues = new
+        {
+            school.DefaultDueDaysOffset,
+            school.WorkingDays,
+            school.HolidaysJson
+        };
+
+        school.DefaultDueDaysOffset = request.DefaultDueDaysOffset;
+        school.WorkingDays = workingDaysCsv;
+        school.HolidaysJson = holidaysJson;
+
+        RecordSchoolSettingsAudit(school, "SchoolSettings.DeadlinesUpdated", oldValues, new
+        {
+            school.DefaultDueDaysOffset,
+            school.WorkingDays,
+            school.HolidaysJson,
+            EffectiveScope = "NewAssignmentsAndFutureOccurrences"
+        });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSettingsToDto(school, true);
+    }
+
+    public async Task<SchoolSettingsDto?> UpdateSchoolNotificationPolicyAsync(Guid id, UpdateSchoolNotificationPolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        var school = await LoadAuthorizedSchoolAsync(id, requireEdit: true, cancellationToken);
+        if (school == null) return null;
+
+        if (request.ReminderLeadDays < 1 || request.ReminderLeadDays > 7)
+            throw new InvalidOperationException("Upcoming reminder lead days must be between 1 and 7 days.");
+
+        if (request.OverdueEscalationDays < 1 || request.OverdueEscalationDays > 30)
+            throw new InvalidOperationException("Overdue escalation threshold must be between 1 and 30 days.");
+
+        var escalationRole = SchoolSettingsPolicyHelper.ValidateEscalationRole(request.EscalationRecipientRole);
+
+        var oldValues = new
+        {
+            school.EnableDueTomorrowReminders,
+            school.EnableOverdueReminders,
+            school.EnableAcknowledgementReminders,
+            school.EnableCorrectiveActionReminders,
+            school.ReminderLeadDays,
+            school.OverdueEscalationDays,
+            school.EscalationRecipientRole
+        };
+
+        school.EnableDueTomorrowReminders = request.EnableDueTomorrowReminders;
+        school.EnableOverdueReminders = request.EnableOverdueReminders;
+        school.EnableAcknowledgementReminders = request.EnableAcknowledgementReminders;
+        school.EnableCorrectiveActionReminders = request.EnableCorrectiveActionReminders;
+        school.ReminderLeadDays = request.ReminderLeadDays;
+        school.OverdueEscalationDays = request.OverdueEscalationDays;
+        school.EscalationRecipientRole = escalationRole;
+
+        RecordSchoolSettingsAudit(school, "SchoolSettings.NotificationsUpdated", oldValues, new
+        {
+            school.EnableDueTomorrowReminders,
+            school.EnableOverdueReminders,
+            school.EnableAcknowledgementReminders,
+            school.EnableCorrectiveActionReminders,
+            school.ReminderLeadDays,
+            school.OverdueEscalationDays,
+            school.EscalationRecipientRole
+        });
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSettingsToDto(school, true);
+    }
+
+    private async Task<School?> LoadAuthorizedSchoolAsync(Guid id, bool requireEdit, CancellationToken ct)
+    {
+        var school = await _context.Schools.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.Id == id && !s.IsDeleted, ct);
+
+        if (school == null) return null;
+
+        if (_tenantContext.TenantId == Guid.Empty || school.TenantId != _tenantContext.TenantId)
+            return null;
+
+        if (!CanReadSchoolSettings(school))
+            throw new UnauthorizedAccessException("You are not authorized to view settings for this school.");
+
+        if (requireEdit && !CanEditSchoolSettings(school))
+            throw new UnauthorizedAccessException("You do not have permission to modify settings for this school.");
+
+        return school;
+    }
+
+    private bool CanReadSchoolSettings(School school)
+    {
+        if (_tenantContext.IsPlatformAdmin)
+            return _tenantContext.TenantId == school.TenantId;
+
+        if (_tenantContext.HasRole(SystemRole.Owner))
+            return !_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == school.Id;
+
+        if (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.SchoolAdmin))
+            return _tenantContext.SchoolId.HasValue && _tenantContext.SchoolId.Value == school.Id;
+
+        return false;
+    }
+
+    private bool CanEditSchoolSettings(School school)
+    {
+        if (_tenantContext.IsPlatformAdmin)
+            return _tenantContext.TenantId == school.TenantId;
+
+        if (_tenantContext.HasRole(SystemRole.Owner))
+            return !_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == school.Id;
+
+        if (_tenantContext.HasRole(SystemRole.Principal))
+            return _tenantContext.SchoolId.HasValue && _tenantContext.SchoolId.Value == school.Id;
+
+        return false;
+    }
+
+    private void RecordSchoolSettingsAudit(School school, string action, object oldValues, object newValues)
+    {
+        _context.AuditLogs.Add(new AuditLog
+        {
+            TenantId = school.TenantId,
+            SchoolId = school.Id,
+            UserId = _tenantContext.UserId == Guid.Empty ? null : _tenantContext.UserId,
+            UserEmail = _tenantContext.UserEmail,
+            Action = action,
+            EntityType = nameof(School),
+            EntityId = school.Id.ToString(),
+            OldValuesJson = JsonSerializer.Serialize(oldValues),
+            NewValuesJson = JsonSerializer.Serialize(newValues),
+            TimestampUtc = DateTime.UtcNow
+        });
+    }
+
+    private static SchoolSettingsDto MapSettingsToDto(School s, bool canEdit)
+    {
+        var workingDays = s.WorkingDays
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        var holidays = SchoolSettingsPolicyHelper.ParseHolidays(s.HolidaysJson)
+            .OrderBy(d => d)
+            .Select(d => d.ToString("yyyy-MM-dd"))
+            .ToList();
+
+        return new SchoolSettingsDto(
+            SchoolId: s.Id,
+            TenantId: s.TenantId,
+            Name: s.Name,
+            Code: s.Code,
+            ContactEmail: s.ContactEmail,
+            ContactPhone: s.ContactPhone,
+            Address: s.Address,
+            TimeZoneId: string.IsNullOrWhiteSpace(s.TimeZoneId) ? SchoolDateTimeHelper.DefaultTimeZoneId : s.TimeZoneId,
+            LogoUrl: s.LogoUrl,
+            LogoFileId: s.LogoFileId,
+            ApprovalMode: s.ApprovalMode.ToString(),
+            ObservationReleaseMode: s.ObservationReleaseMode.ToString(),
+            DefaultDueDaysOffset: s.DefaultDueDaysOffset > 0 ? s.DefaultDueDaysOffset : 2,
+            WorkingDays: workingDays.Count > 0 ? workingDays : ["Mon", "Tue", "Wed", "Thu", "Fri"],
+            Holidays: holidays,
+            EnableDueTomorrowReminders: s.EnableDueTomorrowReminders,
+            EnableOverdueReminders: s.EnableOverdueReminders,
+            EnableAcknowledgementReminders: s.EnableAcknowledgementReminders,
+            EnableCorrectiveActionReminders: s.EnableCorrectiveActionReminders,
+            ReminderLeadDays: s.ReminderLeadDays > 0 ? s.ReminderLeadDays : 1,
+            OverdueEscalationDays: s.OverdueEscalationDays > 0 ? s.OverdueEscalationDays : 3,
+            EscalationRecipientRole: string.IsNullOrWhiteSpace(s.EscalationRecipientRole) ? "Principal" : s.EscalationRecipientRole,
+            CanEdit: canEdit);
     }
 
     public async Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default)

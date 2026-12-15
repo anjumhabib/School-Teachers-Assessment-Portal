@@ -1,22 +1,56 @@
+@model EduScope.Contracts.Tenancy.SchoolSettingsDto?
 @{
     ViewData["Title"] = "System & School Settings — EduScope";
-    var schoolId = ViewBag.SchoolId as Guid?;
-    var schoolName = ViewBag.SchoolName as string ?? "School";
-    var approvalMode = ViewBag.ApprovalMode as string ?? "SingleTier";
-    var releaseMode = ViewBag.ObservationReleaseMode as string ?? "AutoOnApproval";
+    var schools = ViewBag.Schools as IReadOnlyList<EduScope.Contracts.Tenancy.SchoolDto> ?? Array.Empty<EduScope.Contracts.Tenancy.SchoolDto>();
+    var schoolId = Model?.SchoolId ?? ViewBag.SchoolId as Guid?;
+    var schoolName = Model?.Name ?? ViewBag.SchoolName as string ?? "School";
+    var approvalMode = Model?.ApprovalMode ?? ViewBag.ApprovalMode as string ?? "SingleTier";
+    var releaseMode = Model?.ObservationReleaseMode ?? ViewBag.ObservationReleaseMode as string ?? "AutoOnApproval";
+    var canEdit = Model?.CanEdit ?? (User.IsInRole("PlatformAdmin") || User.IsInRole("Owner") || User.IsInRole("Principal"));
     var successMessage = ViewBag.SuccessMessage as string;
     var errorMessage = ViewBag.ErrorMessage as string;
+
+    var workingDays = Model?.WorkingDays ?? new[] { "Mon", "Tue", "Wed", "Thu", "Fri" };
+    var holidaysText = Model != null && Model.Holidays.Count > 0 ? string.Join("\n", Model.Holidays) : "";
+    var timeZones = new[]
+    {
+        ("Pakistan Standard Time", "Pakistan Standard Time (UTC+05:00)"),
+        ("Asia/Karachi", "Asia/Karachi (UTC+05:00)"),
+        ("Arabian Standard Time", "Arabian Standard Time (UTC+04:00)"),
+        ("GMT Standard Time", "GMT Standard Time (UTC+00:00)"),
+        ("UTC", "Coordinated Universal Time (UTC)")
+    };
+    var currentTz = Model?.TimeZoneId ?? "Pakistan Standard Time";
+    var allDays = new[] { ("Mon", "Monday"), ("Tue", "Tuesday"), ("Wed", "Wednesday"), ("Thu", "Thursday"), ("Fri", "Friday"), ("Sat", "Saturday"), ("Sun", "Sunday") };
 }
 
-<!-- Module 17: Settings -->
 <div id="view-settings" class="module-view">
     <div class="page-head">
         <div>
             <div class="eyebrow">System Configuration</div>
             <h1>School Settings</h1>
-            <p class="lead">Institution identity, supervisory approval policies, submission rules and teacher visibility controls.</p>
+            <p class="lead">Manage your school profile, branding, review rules, teacher feedback visibility, working days, and reminder preferences.</p>
         </div>
+        @if ((User.IsInRole("PlatformAdmin") || User.IsInRole("Owner")) && schools.Count > 1)
+        {
+            <form method="get" action="/settings" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label for="schoolSelector" class="small subtle" style="font-weight:600;">School:</label>
+                <select id="schoolSelector" name="schoolId" class="select" onchange="this.form.submit()" style="min-width:200px; max-width:100%;">
+                    @foreach (var s in schools)
+                    {
+                        <option value="@s.Id" selected="@(s.Id == schoolId)">@s.Name</option>
+                    }
+                </select>
+            </form>
+        }
     </div>
+
+    @if (!canEdit)
+    {
+        <div class="callout" style="background:#f8fafc; border-left:4px solid var(--primary); margin-bottom:16px;">
+            <b>Read-Only Access:</b> You can view school settings, while only the Principal, Organization Owner, or Platform Support can save changes.
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(successMessage))
     {
@@ -31,73 +65,239 @@
         </div>
     }
 
-    <div class="card card-pad" style="max-width:850px">
-        <form method="post" action="/settings/approval-policy">
+    <!-- 1. School Profile & Branding -->
+    <div class="card card-pad" style="max-width:850px; margin-bottom:16px;">
+        <h2 style="margin-top:0; font-size:18px; margin-bottom:4px;">1. School Profile &amp; Branding</h2>
+        <p class="subtle small" style="margin-bottom:14px;">Displayed on reports, exported observation sheets, and school headers.</p>
+
+        <form method="post" action="/settings/profile">
             @Html.AntiForgeryToken()
             <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
             <div class="form-grid">
                 <div class="field">
-                    <label>Institution Name</label>
-                    <input class="input" value="@schoolName" readonly />
+                    <label for="schoolNameInput">School Display Name</label>
+                    <input id="schoolNameInput" name="name" class="input" value="@schoolName" maxlength="200" required @(canEdit ? "" : "readonly") />
                 </div>
                 <div class="field">
-                    <label for="approvalModeSelect">Assessment Approval Policy</label>
-                    <select id="approvalModeSelect" name="approvalMode" class="select">
-                        @if (approvalMode == "TwoTier")
+                    <label for="schoolTzSelect">School Timezone</label>
+                    <select id="schoolTzSelect" name="timeZoneId" class="select" @(canEdit ? "" : "disabled")>
+                        @foreach (var (tzVal, tzLabel) in timeZones)
                         {
-                            <option value="SingleTier">Single-Tier Approval (Default — One Supervisory Sign-off)</option>
-                            <option value="TwoTier" selected>Two-Tier Approval (Tier 1: Senior Coordinator / HOD → Tier 2: Principal)</option>
+                            <option value="@tzVal" selected="@(string.Equals(currentTz, tzVal, StringComparison.OrdinalIgnoreCase))">@tzLabel</option>
                         }
-                        else
+                        @if (!timeZones.Any(t => string.Equals(t.Item1, currentTz, StringComparison.OrdinalIgnoreCase)))
                         {
-                            <option value="SingleTier" selected>Single-Tier Approval (Default — One Supervisory Sign-off)</option>
-                            <option value="TwoTier">Two-Tier Approval (Tier 1: Senior Coordinator / HOD → Tier 2: Principal)</option>
+                            <option value="@currentTz" selected>@currentTz</option>
                         }
                     </select>
                 </div>
+                <div class="field">
+                    <label for="contactEmailInput">Contact Email</label>
+                    <input id="contactEmailInput" name="contactEmail" type="email" class="input" value="@(Model?.ContactEmail ?? "")" maxlength="200" placeholder="office@school.edu.pk" @(canEdit ? "" : "readonly") />
+                </div>
+                <div class="field">
+                    <label for="contactPhoneInput">Contact Phone</label>
+                    <input id="contactPhoneInput" name="contactPhone" class="input" value="@(Model?.ContactPhone ?? "")" maxlength="50" placeholder="+92 42 3555 0100" @(canEdit ? "" : "readonly") />
+                </div>
+                <div class="field" style="grid-column: 1 / -1;">
+                    <label for="addressInput">School Address</label>
+                    <input id="addressInput" name="address" class="input" value="@(Model?.Address ?? "")" maxlength="500" placeholder="Street, Sector / Campus Area, City" @(canEdit ? "" : "readonly") />
+                </div>
             </div>
-            <div style="margin-top:16px; display:flex; justify-content:flex-end;">
-                <button type="submit" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Approval Policy</button>
+            @if (canEdit)
+            {
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-save-profile" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Profile &amp; Timezone</button>
+                </div>
+            }
+        </form>
+
+        <div class="divider"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                @if (Model?.LogoFileId.HasValue == true)
+                {
+                    <img src="/settings/logo/@Model.SchoolId" alt="@schoolName logo" style="height:48px; max-width:140px; object-fit:contain; border:1px solid var(--border); border-radius:6px; padding:4px; background:#fff;" />
+                }
+                else
+                {
+                    <div class="small subtle">No school logo uploaded yet (PNG or JPG up to 2 MB).</div>
+                }
             </div>
+            @if (canEdit && schoolId.HasValue)
+            {
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <form method="post" action="/settings/logo" enctype="multipart/form-data" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="schoolId" value="@schoolId" />
+                        <input type="file" name="logoFile" accept=".png,.jpg,.jpeg" class="input" style="max-width:220px; font-size:12px;" />
+                        <button type="submit" id="btn-upload-logo" class="btn sm secondary">Upload Logo</button>
+                    </form>
+                    @if (Model?.LogoFileId.HasValue == true)
+                    {
+                        <form method="post" action="/settings/logo/remove">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="schoolId" value="@schoolId" />
+                            <button type="submit" class="btn sm ghost" style="color:var(--red);">Remove</button>
+                        </form>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- 2. Assessment Approval Rules -->
+    <div class="card card-pad" style="max-width:850px; margin-bottom:16px;">
+        <h2 style="margin-top:0; font-size:18px; margin-bottom:4px;">2. Assessment Approval Rules</h2>
+        <p class="subtle small" style="margin-bottom:14px;">Controls how submitted coordinator evaluations are reviewed and approved. Evaluators can never approve or return their own work.</p>
+        <form method="post" action="/settings/approval-policy" onsubmit="return confirm('Apply this approval rule to newly submitted assessments? Already submitted assessments will keep their current workflow.');">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
+            <div class="form-grid">
+                <div class="field" style="grid-column: 1 / -1;">
+                    <label for="approvalModeSelect">Approval Workflow</label>
+                    <select id="approvalModeSelect" name="approvalMode" class="select" @(canEdit ? "" : "disabled")>
+                        <option value="SingleTier" selected="@(approvalMode != "TwoTier")">One approval required — Principal or Senior Coordinator gives final approval (Default)</option>
+                        <option value="TwoTier" selected="@(approvalMode == "TwoTier")">Two approvals required — Senior Coordinator reviews first, then Principal gives final approval</option>
+                    </select>
+                </div>
+            </div>
+            @if (canEdit)
+            {
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-save-approval" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Approval Rules</button>
+                </div>
+            }
         </form>
         <div class="divider"></div>
-        <p class="subtle small">
-            <b>Policy Snapshot Rule:</b> Changing the school approval policy applies to newly submitted assessments only. In-progress assessments retain the policy active when they entered the review workflow.
+        <p class="subtle small" style="margin:0;">
+            <b>What happens when changed:</b> Applies only to newly submitted assessments. Assessments already awaiting review keep the rule that was active when they were submitted.
         </p>
     </div>
 
-    <div class="card card-pad" style="max-width:850px; margin-top:16px;">
-        <form method="post" action="/settings/release-policy">
+    <!-- 3. Teacher Feedback Release -->
+    <div class="card card-pad" style="max-width:850px; margin-bottom:16px;">
+        <h2 style="margin-top:0; font-size:18px; margin-bottom:4px;">3. Teacher Feedback Release</h2>
+        <p class="subtle small" style="margin-bottom:14px;">Controls when approved classroom observation feedback becomes visible to the observed teacher.</p>
+        <form method="post" action="/settings/release-policy" onsubmit="return confirm('Update teacher feedback release rule for future approvals? Already approved observations will not be changed.');">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
+            <div class="form-grid">
+                <div class="field" style="grid-column: 1 / -1;">
+                    <label for="releaseModeSelect">Observation Release Policy</label>
+                    <select id="releaseModeSelect" name="observationReleaseMode" class="select" @(canEdit ? "" : "disabled")>
+                        <option value="AutoOnApproval" selected="@(releaseMode != "ManualRelease")">Share automatically on final approval (Default — Teacher sees feedback immediately)</option>
+                        <option value="ManualRelease" selected="@(releaseMode == "ManualRelease")">Hold for manual release (Supervisor clicks Release to Teacher after approval)</option>
+                    </select>
+                </div>
+            </div>
+            @if (canEdit)
+            {
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-save-release" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Release Rules</button>
+                </div>
+            }
+        </form>
+        <div class="divider"></div>
+        <p class="subtle small" style="margin:0;">
+            <b>What happens when changed:</b> Evaluated at the moment an observation receives final approval. Previously approved observations keep their current visibility.
+        </p>
+    </div>
+
+    <!-- 4. Deadlines & Working Days -->
+    <div class="card card-pad" style="max-width:850px; margin-bottom:16px;">
+        <h2 style="margin-top:0; font-size:18px; margin-bottom:4px;">4. Deadlines &amp; Working Days</h2>
+        <p class="subtle small" style="margin-bottom:14px;">Sets the default due window, school working week, and holidays used when scheduling new assignments and recurring tasks.</p>
+        <form method="post" action="/settings/deadlines-policy">
             @Html.AntiForgeryToken()
             <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
             <div class="form-grid">
                 <div class="field">
-                    <label>Institution Name</label>
-                    <input class="input" value="@schoolName" readonly />
+                    <label for="defaultDueDaysInput">Default Due Window (Working Days)</label>
+                    <input id="defaultDueDaysInput" name="defaultDueDaysOffset" type="number" min="1" max="30" class="input" value="@(Model?.DefaultDueDaysOffset ?? 2)" @(canEdit ? "" : "readonly") />
+                    <div class="small subtle" style="margin-top:4px;">Default number of working days after the scheduled date (1–30).</div>
                 </div>
                 <div class="field">
-                    <label for="releaseModeSelect">Observation Release Policy</label>
-                    <select id="releaseModeSelect" name="observationReleaseMode" class="select">
-                        @if (releaseMode == "ManualRelease")
+                    <label>School Working Days</label>
+                    <div style="display:flex; flex-wrap:wrap; gap:8px; padding-top:4px;">
+                        @foreach (var (dCode, dName) in allDays)
                         {
-                            <option value="AutoOnApproval">Auto-Release on Final Approval (Default — Immediately visible to teacher)</option>
-                            <option value="ManualRelease" selected>Manual Release (Supervisor explicitly clicks Release to Teacher)</option>
+                            var isChecked = workingDays.Contains(dCode, StringComparer.OrdinalIgnoreCase);
+                            <label style="display:inline-flex; align-items:center; gap:4px; font-size:13px; cursor:pointer;">
+                                <input type="checkbox" name="workingDays" value="@dCode" @(isChecked ? "checked" : "") @(canEdit ? "" : "disabled") />
+                                <span>@dCode</span>
+                            </label>
                         }
-                        else
-                        {
-                            <option value="AutoOnApproval" selected>Auto-Release on Final Approval (Default — Immediately visible to teacher)</option>
-                            <option value="ManualRelease">Manual Release (Supervisor explicitly clicks Release to Teacher)</option>
-                        }
+                    </div>
+                </div>
+                <div class="field" style="grid-column: 1 / -1;">
+                    <label for="holidaysTextArea">School Holidays (Optional, one YYYY-MM-DD per line)</label>
+                    <textarea id="holidaysTextArea" name="holidaysText" class="form-textarea" rows="3" placeholder="2026-08-14&#10;2026-12-25" @(canEdit ? "" : "readonly")>@holidaysText</textarea>
+                </div>
+            </div>
+            @if (canEdit)
+            {
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-save-deadlines" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Deadlines &amp; Calendar</button>
+                </div>
+            }
+        </form>
+        <div class="divider"></div>
+        <p class="subtle small" style="margin:0;">
+            <b>What happens when changed:</b> Existing assignments and completed assessments keep their scheduled due dates. New assignments and future recurring tasks use the updated working days and holidays.
+        </p>
+    </div>
+
+    <!-- 5. Notifications & Reminders -->
+    <div class="card card-pad" style="max-width:850px;">
+        <h2 style="margin-top:0; font-size:18px; margin-bottom:4px;">5. Notifications &amp; Reminders</h2>
+        <p class="subtle small" style="margin-bottom:14px;">Controls automated in-app reminders and overdue escalations using your school's local timezone. External email delivery remains disabled unless configured by platform operations.</p>
+        <form method="post" action="/settings/notification-policy">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="schoolId" value="@(schoolId?.ToString() ?? "")" />
+            <div class="form-grid">
+                <div class="field" style="grid-column: 1 / -1; display:flex; flex-direction:column; gap:8px;">
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                        <input type="checkbox" name="enableDueTomorrowReminders" value="true" @((Model?.EnableDueTomorrowReminders ?? true) ? "checked" : "") @(canEdit ? "" : "disabled") />
+                        <span>Send upcoming due reminders before assessments are due</span>
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                        <input type="checkbox" name="enableOverdueReminders" value="true" @((Model?.EnableOverdueReminders ?? true) ? "checked" : "") @(canEdit ? "" : "disabled") />
+                        <span>Send overdue assessment reminders and supervisor escalations</span>
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                        <input type="checkbox" name="enableAcknowledgementReminders" value="true" @((Model?.EnableAcknowledgementReminders ?? true) ? "checked" : "") @(canEdit ? "" : "disabled") />
+                        <span>Remind teachers when released observation feedback awaits acknowledgement</span>
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                        <input type="checkbox" name="enableCorrectiveActionReminders" value="true" @((Model?.EnableCorrectiveActionReminders ?? true) ? "checked" : "") @(canEdit ? "" : "disabled") />
+                        <span>Send due-soon and overdue reminders for corrective actions</span>
+                    </label>
+                </div>
+                <div class="field">
+                    <label for="reminderLeadDaysInput">Upcoming Reminder Lead Time (Days)</label>
+                    <input id="reminderLeadDaysInput" name="reminderLeadDays" type="number" min="1" max="7" class="input" value="@(Model?.ReminderLeadDays ?? 1)" @(canEdit ? "" : "readonly") />
+                </div>
+                <div class="field">
+                    <label for="overdueEscalationDaysInput">Escalate Overdue Tasks After (Days)</label>
+                    <input id="overdueEscalationDaysInput" name="overdueEscalationDays" type="number" min="1" max="30" class="input" value="@(Model?.OverdueEscalationDays ?? 3)" @(canEdit ? "" : "readonly") />
+                </div>
+                <div class="field" style="grid-column: 1 / -1;">
+                    <label for="escalationRoleSelect">Who Receives Overdue Escalations</label>
+                    <select id="escalationRoleSelect" name="escalationRecipientRole" class="select" @(canEdit ? "" : "disabled")>
+                        @{ var escRole = Model?.EscalationRecipientRole ?? "Principal"; }
+                        <option value="Principal" selected="@(escRole == "Principal")">Principal / Academic Head (Default)</option>
+                        <option value="SeniorCoordinator" selected="@(escRole == "SeniorCoordinator")">Branch Senior Coordinator / HOD</option>
+                        <option value="Both" selected="@(escRole == "Both")">Both Senior Coordinator and Principal</option>
                     </select>
                 </div>
             </div>
-            <div style="margin-top:16px; display:flex; justify-content:flex-end;">
-                <button type="submit" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Release Policy</button>
-            </div>
+            @if (canEdit)
+            {
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="submit" id="btn-save-notifications" class="btn primary" @(schoolId.HasValue ? "" : "disabled")>Save Notification Settings</button>
+                </div>
+            }
         </form>
-        <div class="divider"></div>
-        <p class="subtle small">
-            <b>Release Policy Rule:</b> Evaluated when an observation receives its final approval. Changing this setting does not retroactively release or hide already processed observations.
-        </p>
     </div>
 </div>

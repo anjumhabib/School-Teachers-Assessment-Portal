@@ -19,18 +19,21 @@ public sealed class ReportExportService : IReportExportService
     private readonly ICurrentTenantContext _tenantContext;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ReportingService _reportingService;
+    private readonly IStorageProvider _storageProvider;
 
     public ReportExportService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
         IHttpContextAccessor httpContextAccessor,
-        IReportingService reportingService)
+        IReportingService reportingService,
+        IStorageProvider storageProvider)
     {
         _context = context;
         _tenantContext = tenantContext;
         _httpContextAccessor = httpContextAccessor;
         _reportingService = reportingService as ReportingService
             ?? throw new InvalidOperationException("ReportExportService requires ReportingService.");
+        _storageProvider = storageProvider;
     }
 
     public async Task<ReportExportResult> ExportReportAsync(
@@ -62,7 +65,7 @@ public sealed class ReportExportService : IReportExportService
                     $"You do not have permission to export reports in {format.ToString().ToUpperInvariant()} format.");
             }
 
-            var branding = await new SchoolBrandingResolver(_context).ResolveAsync(scope, normalizedFilter, ct);
+            var branding = await new SchoolBrandingResolver(_context, _storageProvider).ResolveAsync(scope, normalizedFilter, ct);
             var generatedBy = await ResolveGeneratedByDisplayAsync(scope.CurrentUserId, ct);
             var appliedFilters = await ResolveAppliedFilterLabelsAsync(scope, normalizedFilter, ct);
 

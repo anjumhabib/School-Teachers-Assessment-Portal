@@ -118,7 +118,18 @@ internal static class EvidenceAuthorizationHelper
             return new EvidenceAccessDecision(false, "CorrectiveAction", actionIds[0]);
         }
 
-        // 4. Unlinked / draft upload (not yet attached to a saved entity)
+        // 4. SchoolLogo: any authenticated user in the same tenant/school
+        if (string.Equals(attachment.ParentEntityType, "SchoolLogo", StringComparison.Ordinal))
+        {
+            bool matchesLogoSchool = !attachment.SchoolId.HasValue ||
+                                     !tenantContext.SchoolId.HasValue ||
+                                     attachment.SchoolId.Value == tenantContext.SchoolId.Value ||
+                                     tenantContext.HasRole(SystemRole.Owner) ||
+                                     tenantContext.IsPlatformAdmin;
+            return new EvidenceAccessDecision(matchesLogoSchool, attachment.ParentEntityType, attachment.ParentEntityId);
+        }
+
+        // 5. Unlinked / draft upload (not yet attached to a saved entity)
         if (tenantContext.IsPlatformAdmin)
             return new EvidenceAccessDecision(true, attachment.ParentEntityType, attachment.ParentEntityId);
 
