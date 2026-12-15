@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [TSK-801] - 2026-12-15 (Audit Blockers B1/B2/B3 Remediated — Awaiting Codex Retest)
+## [TSK-801] - 2026-12-15 (Done — Formally Accepted by Product Owner)
 ### Fixed
 - **Independent Audit Blocker Remediation (`docs/EDUSCOPE_PHASE_8_1_AUDIT_REMEDIATION_REPORT.md`)**:
   - **B1**: Enforced current `SchoolId` and `BranchId` (or active same-school `UserScopeGrant`) in `NotificationService.BuildWritableQuery`, `NotificationService.ReauthorizeTargetRecordAsync`, `ReviewEligibilityHelper.CanReadAssessmentInstance`, and `AssessmentExecutionService` (`CanAccessTaskOccurrenceAsync`, `GetTasksAsync`, `SaveDraftAssessmentAsync`, `SubmitAssessmentAsync`, `GetStudentBatchRosterAsync`, `BatchSaveDraftAsync`, `BatchSubmitAsync`, `GetAssessmentsListAsync`) so transferred coordinators cannot access or mutate old-school notifications or tasks.
