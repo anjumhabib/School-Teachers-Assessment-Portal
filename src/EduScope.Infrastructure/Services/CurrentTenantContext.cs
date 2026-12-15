@@ -74,10 +74,6 @@ public class CurrentTenantContext : ICurrentTenantContext
         if (!IsPlatformAdmin || !UserId.HasValue)
             return null;
 
-        var header = _httpContextAccessor.HttpContext?.Request.Headers["X-Support-Session"].FirstOrDefault();
-        if (!Guid.TryParse(header, out var sessionId) || sessionId == Guid.Empty)
-            return null;
-
         var db = _httpContextAccessor.HttpContext?.RequestServices.GetService(typeof(EduScopeDbContext)) as EduScopeDbContext;
         if (db == null)
             return null;
@@ -90,12 +86,31 @@ public class CurrentTenantContext : ICurrentTenantContext
         if (!isStillPlatformAdmin)
             return null;
 
+        var header = _httpContextAccessor.HttpContext?.Request.Headers["X-Support-Session"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(header))
+        {
+            if (!Guid.TryParse(header, out var sessionId) || sessionId == Guid.Empty)
+                return null;
+
+            _cachedSupportSession = db.SupportSessions.AsNoTracking()
+                .FirstOrDefault(s =>
+                    s.Id == sessionId &&
+                    s.PlatformAdminUserId == uid &&
+                    s.Status == SupportSessionStatus.Active &&
+                    s.ExpiresAtUtc > now);
+
+            return _cachedSupportSession;
+        }
+
+        // If X-Support-Session is omitted, still bind to any active unexpired SupportSession
+        // owned by this PlatformAdmin so ReadOnly mode cannot be bypassed by omitting the header.
         _cachedSupportSession = db.SupportSessions.AsNoTracking()
-            .FirstOrDefault(s =>
-                s.Id == sessionId &&
+            .Where(s =>
                 s.PlatformAdminUserId == uid &&
                 s.Status == SupportSessionStatus.Active &&
-                s.ExpiresAtUtc > now);
+                s.ExpiresAtUtc > now)
+            .OrderByDescending(s => s.StartedAtUtc)
+            .FirstOrDefault();
 
         return _cachedSupportSession;
     }

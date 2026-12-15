@@ -475,6 +475,84 @@ public class Phase84AuditTrailAndSupportAccessIntegrationTests : IClassFixture<E
         Assert.Equal(HttpStatusCode.Forbidden, afterEndResp.StatusCode);
     }
 
+    [Fact]
+    public async Task FinalSecurityGate_HeaderOmission_AndBranchContext_CannotBypassActiveReadOnlySupportSession()
+    {
+        var (adminToken, _) = await LoginAsync("admin@eduscope.app", "Admin@123!");
+        var (_, gfPrincipal) = await LoginAsync("nadia@greenfield.edu.pk");
+        var (_, beaconOwner) = await LoginAsync("owner@beacon.edu.pk");
+        Assert.NotNull(gfPrincipal.TenantId);
+        Assert.NotNull(gfPrincipal.SchoolId);
+        Assert.NotNull(gfPrincipal.BranchId);
+        Assert.NotNull(beaconOwner.BranchId);
+
+        // Start ReadOnly support session for Tenant A (Greenfield)
+        var startResp = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            "/api/v1/support-access/sessions",
+            adminToken,
+            new StartSupportSessionRequest(gfPrincipal.TenantId!.Value, gfPrincipal.SchoolId, null, "Final security gate test", 30));
+        Assert.Equal(HttpStatusCode.Created, startResp.StatusCode);
+        var session = (await startResp.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto>>())!.Data!;
+        var sid = session.Id.ToString();
+
+        EduScope.Domain.Enums.ApprovalMode beforeMode;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            beforeMode = (await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == gfPrincipal.SchoolId.Value)).ApprovalMode;
+        }
+
+        var url = $"/api/v1/schools/{gfPrincipal.SchoolId}/approval-policy";
+        var payload = new UpdateSchoolApprovalPolicyRequest("TwoTier");
+
+        // 1. Valid X-Support-Session -> 403
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAuthorizedAsync(HttpMethod.Put, url, adminToken, payload, sid)).StatusCode);
+
+        // 2. X-Support-Session omitted -> 403 (bound to active ReadOnly session in SQL)
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAuthorizedAsync(HttpMethod.Put, url, adminToken, payload)).StatusCode);
+
+        // 3. X-Support-Session omitted + X-Branch-Context targeting Tenant A -> 403
+        using (var req3 = new HttpRequestMessage(HttpMethod.Put, url))
+        {
+            req3.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            req3.Headers.Add("X-Branch-Context", gfPrincipal.BranchId.Value.ToString());
+            req3.Content = JsonContent.Create(payload);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(req3)).StatusCode);
+        }
+
+        // 4. X-Branch-Context targeting Tenant B -> 403
+        using (var req4 = new HttpRequestMessage(HttpMethod.Put, url))
+        {
+            req4.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+            req4.Headers.Add("X-Branch-Context", beaconOwner.BranchId.Value.ToString());
+            req4.Content = JsonContent.Create(payload);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(req4)).StatusCode);
+        }
+
+        // 5. Invalid/random X-Support-Session -> 403
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAuthorizedAsync(HttpMethod.Put, url, adminToken, payload, Guid.NewGuid().ToString())).StatusCode);
+
+        // 6. Freshly issued PlatformAdmin JWT without X-Support-Session while session is active -> 403
+        var (freshAdminToken, _) = await LoginAsync("admin@eduscope.app", "Admin@123!");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAuthorizedAsync(HttpMethod.Put, url, freshAdminToken, payload)).StatusCode);
+
+        // 7. End support session and verify SQL ApprovalMode remained unchanged
+        var endResp = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/support-access/sessions/{session.Id}/end",
+            adminToken,
+            new EndSupportSessionRequest("Final gate complete"));
+        Assert.Equal(HttpStatusCode.OK, endResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var afterMode = (await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == gfPrincipal.SchoolId.Value)).ApprovalMode;
+            Assert.Equal(beforeMode, afterMode);
+        }
+    }
+
     private async Task<int> CountAuditActionAsync(string action)
     {
         using var scope = _factory.Services.CreateScope();
