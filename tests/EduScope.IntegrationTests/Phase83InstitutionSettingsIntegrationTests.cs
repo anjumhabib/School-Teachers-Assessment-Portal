@@ -320,4 +320,215 @@ public class Phase83InstitutionSettingsIntegrationTests : IClassFixture<EduScope
             await db.SaveChangesAsync();
         }
     }
+
+    [Fact]
+    public async Task B1_MigrationDefaults_PreserveEnabledReminders_AndAllowExplicitFalse()
+    {
+        var schoolId = await GetPrimarySchoolIdAsync();
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var school = await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == schoolId);
+            Assert.True(school.EnableDueTomorrowReminders);
+            Assert.True(school.EnableOverdueReminders);
+            Assert.True(school.EnableAcknowledgementReminders);
+            Assert.True(school.EnableCorrectiveActionReminders);
+            Assert.Equal(2, school.DefaultDueDaysOffset);
+            Assert.Equal(1, school.ReminderLeadDays);
+            Assert.Equal(3, school.OverdueEscalationDays);
+            Assert.Equal("Principal", school.EscalationRecipientRole);
+            Assert.Equal("Mon,Tue,Wed,Thu,Fri", school.WorkingDays);
+        }
+
+        try
+        {
+            using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{schoolId}/notification-policy"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                req.Content = JsonContent.Create(new UpdateSchoolNotificationPolicyRequest(false, true, false, true, 2, 4, "Both"));
+                (await _client.SendAsync(req)).EnsureSuccessStatusCode();
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var school = await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == schoolId);
+                Assert.False(school.EnableDueTomorrowReminders);
+                Assert.True(school.EnableOverdueReminders);
+                Assert.False(school.EnableAcknowledgementReminders);
+                Assert.True(school.EnableCorrectiveActionReminders);
+            }
+        }
+        finally
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{schoolId}/notification-policy");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+            req.Content = JsonContent.Create(new UpdateSchoolNotificationPolicyRequest(true, true, true, true, 1, 3, "Principal"));
+            await _client.SendAsync(req);
+        }
+    }
+
+    [Fact]
+    public async Task B2_UploadedSchoolLogo_EmbeddedInExportedPdfAndDocx()
+    {
+        var schoolId = await GetPrimarySchoolIdAsync();
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+
+        // Real 1x1 valid PNG image
+        byte[] real1x1Png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+
+        try
+        {
+            using (var logoReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/schools/{schoolId}/logo"))
+            {
+                logoReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                var form = new MultipartFormDataContent();
+                var png = new ByteArrayContent(real1x1Png);
+                png.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                form.Add(png, "file", "brand-logo.png");
+                logoReq.Content = form;
+                (await _client.SendAsync(logoReq)).EnsureSuccessStatusCode();
+            }
+
+            // Export DOCX and verify word/media/image1.png is embedded
+            using (var docxReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/reports/export/docx?report=assessment-summary&schoolId={schoolId}"))
+            {
+                docxReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                var docxResp = await _client.SendAsync(docxReq);
+                Assert.Equal(HttpStatusCode.OK, docxResp.StatusCode);
+                var docxBytes = await docxResp.Content.ReadAsByteArrayAsync();
+                using var ms = new MemoryStream(docxBytes);
+                using var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Read);
+                var entryNames = string.Join(", ", zip.Entries.Select(e => e.FullName));
+                var mediaEntry = zip.Entries.FirstOrDefault(e => e.FullName.Contains("media/", StringComparison.OrdinalIgnoreCase));
+                Assert.True(mediaEntry != null, $"No media entry found in DOCX. Entries: {entryNames}");
+                await using var entryStream = mediaEntry!.Open();
+                using var entryMs = new MemoryStream();
+                await entryStream.CopyToAsync(entryMs);
+                Assert.Equal(real1x1Png, entryMs.ToArray());
+            }
+
+            // Export PDF and verify image XObject is embedded
+            using (var pdfReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/reports/export/pdf?report=assessment-summary&schoolId={schoolId}"))
+            {
+                pdfReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                var pdfResp = await _client.SendAsync(pdfReq);
+                Assert.Equal(HttpStatusCode.OK, pdfResp.StatusCode);
+                var pdfBytes = await pdfResp.Content.ReadAsByteArrayAsync();
+                var pdfAscii = System.Text.Encoding.ASCII.GetString(pdfBytes);
+                Assert.StartsWith("%PDF-", pdfAscii);
+                Assert.True(
+                    pdfAscii.Contains("/Subtype/Image", StringComparison.Ordinal) ||
+                    pdfAscii.Contains("/Subtype /Image", StringComparison.Ordinal),
+                    "Exported PDF did not contain an embedded Image XObject.");
+            }
+
+            // Remove logo and verify exports still succeed without logo
+            using (var delReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/schools/{schoolId}/logo"))
+            {
+                delReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                (await _client.SendAsync(delReq)).EnsureSuccessStatusCode();
+            }
+
+            using (var pdfNoLogoReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/reports/export/pdf?report=assessment-summary&schoolId={schoolId}"))
+            {
+                pdfNoLogoReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                var pdfNoLogoResp = await _client.SendAsync(pdfNoLogoReq);
+                Assert.Equal(HttpStatusCode.OK, pdfNoLogoResp.StatusCode);
+            }
+        }
+        finally
+        {
+            using var delReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/schools/{schoolId}/logo");
+            delReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+            await _client.SendAsync(delReq);
+        }
+    }
+
+    [Fact]
+    public async Task B3_RecurringPlan_UsesSchoolWorkingDaysAndHolidays_ForNextOccurrenceDate()
+    {
+        var schoolId = await GetPrimarySchoolIdAsync();
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+
+        Guid planId = Guid.Empty;
+        try
+        {
+            // Configure Sunday-Thursday school week with a holiday on Sunday 2030-01-06
+            using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{schoolId}/deadlines-policy"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+                req.Content = JsonContent.Create(new UpdateSchoolDeadlinesPolicyRequest(
+                    2,
+                    ["Sun", "Mon", "Tue", "Wed", "Thu"],
+                    ["2030-01-06"]));
+                (await _client.SendAsync(req)).EnsureSuccessStatusCode();
+            }
+
+            Guid sanaId, branchId, ayeshaId, tplId;
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var sana = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Email == "sana@greenfield.edu.pk");
+                var ayesha = await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "ayesha@greenfield.edu.pk");
+                var tpl = await db.AssessmentTemplates.IgnoreQueryFilters()
+                    .FirstAsync(t => t.TenantId == sana.CurrentTenantId && !t.IsDeleted && t.IsActive && t.TargetType == AssessmentTargetType.Teacher);
+                sanaId = sana.Id;
+                branchId = sana.CurrentBranchId!.Value;
+                ayeshaId = ayesha.Id;
+                tplId = tpl.Id;
+            }
+
+            // Create Daily plan starting Thursday 2030-01-03 -> Fri/Sat off -> Sun 2030-01-06 holiday -> NextOccurrenceDate = Mon 2030-01-07
+            using var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assessment-assignments");
+            createReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+            createReq.Content = JsonContent.Create(new EduScope.Contracts.Tasks.CreateAssignmentPlanRequest
+            {
+                Title = "B3 Calendar Recurrence Test",
+                TemplateId = tplId,
+                SchoolId = schoolId,
+                BranchId = branchId,
+                AssigneeUserId = sanaId,
+                TargetType = "Teacher",
+                TargetTeacherUserId = ayeshaId,
+                ExecutionMode = "SingleTarget",
+                Priority = "Normal",
+                Frequency = "Daily",
+                StartDate = new DateTime(2030, 1, 3),
+                EndDate = new DateTime(2030, 1, 20),
+                DueDaysOffset = 0,
+                GenerateImmediateOccurrence = true
+            });
+            var createResp = await _client.SendAsync(createReq);
+            createResp.EnsureSuccessStatusCode();
+            var created = (await createResp.Content.ReadFromJsonAsync<ApiResponse<EduScope.Contracts.Tasks.AssignmentPlanDto>>())!.Data!;
+            planId = created.Id;
+
+            Assert.Equal(new DateTime(2030, 1, 7), created.NextOccurrenceDate);
+        }
+        finally
+        {
+            if (planId != Guid.Empty)
+            {
+                using var scope = _factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var occs = await db.TaskOccurrences.IgnoreQueryFilters().Where(o => o.AssignmentPlanId == planId).ToListAsync();
+                var occIds = occs.Select(o => o.Id).ToList();
+                var insts = await db.AssessmentInstances.IgnoreQueryFilters().Where(i => occIds.Contains(i.TaskOccurrenceId)).ToListAsync();
+                if (insts.Count > 0) db.AssessmentInstances.RemoveRange(insts);
+                if (occs.Count > 0) db.TaskOccurrences.RemoveRange(occs);
+                var plan = await db.AssignmentPlans.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == planId);
+                if (plan != null) db.AssignmentPlans.Remove(plan);
+                await db.SaveChangesAsync();
+            }
+
+            using var restoreReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/schools/{schoolId}/deadlines-policy");
+            restoreReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", principalToken);
+            restoreReq.Content = JsonContent.Create(new UpdateSchoolDeadlinesPolicyRequest(2, ["Mon", "Tue", "Wed", "Thu", "Fri"], []));
+            await _client.SendAsync(restoreReq);
+        }
+    }
 }

@@ -220,9 +220,16 @@ public class AssignmentPlanService : IAssignmentPlanService
                 plan.Occurrences.Add(occ);
             }
             plan.LastOccurrenceDate = plan.StartDate;
-            plan.NextOccurrenceDate = frequency == RecurrenceFrequency.OneTime
-                ? null
-                : _recurrenceService.CalculateNextOccurrenceDate(plan.StartDate, frequency, plan.RecurrenceRuleJson);
+            if (frequency == RecurrenceFrequency.OneTime)
+            {
+                plan.NextOccurrenceDate = null;
+            }
+            else
+            {
+                var cal = await GetSchoolCalendarAsync(schoolId, ct);
+                plan.NextOccurrenceDate = _recurrenceService.CalculateNextOccurrenceDate(
+                    plan.StartDate, frequency, plan.RecurrenceRuleJson, cal.Holidays, cal.WorkingDays);
+            }
             await _context.SaveChangesAsync(ct);
         }
 
@@ -381,7 +388,10 @@ public class AssignmentPlanService : IAssignmentPlanService
 
         // Recalculate next occurrence date
         var baseDate = plan.LastOccurrenceDate ?? plan.StartDate;
-        plan.NextOccurrenceDate = _recurrenceService.CalculateNextOccurrenceDate(baseDate, plan.Frequency, plan.RecurrenceRuleJson);
+        var cal = await GetSchoolCalendarAsync(plan.SchoolId, ct);
+        plan.NextOccurrenceDate = plan.Frequency == RecurrenceFrequency.OneTime
+            ? null
+            : _recurrenceService.CalculateNextOccurrenceDate(baseDate, plan.Frequency, plan.RecurrenceRuleJson, cal.Holidays, cal.WorkingDays);
 
         await _context.SaveChangesAsync(ct);
 
@@ -416,8 +426,11 @@ public class AssignmentPlanService : IAssignmentPlanService
         plan.IsActive = true;
         plan.Status = "Active";
 
-        var baseDate = DateTime.UtcNow.Date;
-        plan.NextOccurrenceDate = _recurrenceService.CalculateNextOccurrenceDate(baseDate, plan.Frequency, plan.RecurrenceRuleJson);
+        var cal = await GetSchoolCalendarAsync(plan.SchoolId, ct);
+        var baseDate = SchoolDateTimeHelper.GetLocalToday(cal.TimeZoneId);
+        plan.NextOccurrenceDate = plan.Frequency == RecurrenceFrequency.OneTime
+            ? null
+            : _recurrenceService.CalculateNextOccurrenceDate(baseDate, plan.Frequency, plan.RecurrenceRuleJson, cal.Holidays, cal.WorkingDays);
 
         await _context.SaveChangesAsync(ct);
 
@@ -648,9 +661,17 @@ public class AssignmentPlanService : IAssignmentPlanService
                 }
 
                 plan.LastOccurrenceDate = occDate;
-                var nextDate = plan.Frequency == RecurrenceFrequency.OneTime
-                    ? (DateTime?)null
-                    : _recurrenceService.CalculateNextOccurrenceDate(occDate, plan.Frequency, plan.RecurrenceRuleJson);
+                DateTime? nextDate;
+                if (plan.Frequency == RecurrenceFrequency.OneTime)
+                {
+                    nextDate = null;
+                }
+                else
+                {
+                    var cal = await GetSchoolCalendarAsync(plan.SchoolId, ct);
+                    nextDate = _recurrenceService.CalculateNextOccurrenceDate(
+                        occDate, plan.Frequency, plan.RecurrenceRuleJson, cal.Holidays, cal.WorkingDays);
+                }
 
                 if (nextDate.HasValue && nextDate.Value.Date <= occDate)
                 {
@@ -792,15 +813,8 @@ public class AssignmentPlanService : IAssignmentPlanService
             return null;
         }
 
-        var schoolCalendar = await _context.Schools.IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.Id == plan.SchoolId && !s.IsDeleted)
-            .Select(s => new { s.WorkingDays, s.HolidaysJson })
-            .FirstOrDefaultAsync(ct);
-
-        var workingDays = SchoolSettingsPolicyHelper.ParseWorkingDays(schoolCalendar?.WorkingDays);
-        var holidays = SchoolSettingsPolicyHelper.ParseHolidays(schoolCalendar?.HolidaysJson);
-        DateTime dueDate = _recurrenceService.CalculateDueDate(scheduledDate, plan.DueDaysOffset, holidays, workingDays);
+        var cal = await GetSchoolCalendarAsync(plan.SchoolId, ct);
+        DateTime dueDate = _recurrenceService.CalculateDueDate(scheduledDate, plan.DueDaysOffset, cal.Holidays, cal.WorkingDays);
 
         string targetName = plan.TargetType switch
         {
@@ -1093,5 +1107,22 @@ public class AssignmentPlanService : IAssignmentPlanService
         }
 
         throw new UnauthorizedAccessException("Unauthorized: User does not have permission to manage assignment plans or recurrence schedules.");
+    }
+
+    private async Task<(HashSet<DayOfWeek> WorkingDays, HashSet<DateTime> Holidays, string? TimeZoneId)> GetSchoolCalendarAsync(
+        Guid schoolId,
+        CancellationToken ct)
+    {
+        var school = await _context.Schools.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Id == schoolId && !s.IsDeleted)
+            .Select(s => new { s.WorkingDays, s.HolidaysJson, s.TimeZoneId })
+            .FirstOrDefaultAsync(ct);
+
+        return (
+            SchoolSettingsPolicyHelper.ParseWorkingDays(school?.WorkingDays),
+            SchoolSettingsPolicyHelper.ParseHolidays(school?.HolidaysJson),
+            school?.TimeZoneId
+        );
     }
 }

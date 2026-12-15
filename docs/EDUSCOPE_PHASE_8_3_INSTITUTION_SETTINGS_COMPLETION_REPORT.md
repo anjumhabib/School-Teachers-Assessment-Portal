@@ -41,14 +41,14 @@
 
 ## 4. Policy Precedence & Snapshot Semantics
 
-- **Approval & Release Policies**: `ApprovalPolicySnapshot` (captured on submission) and `ReleasePolicySnapshot` (captured on final approval) remain immutable; changing `School.ApprovalMode` or `School.ObservationReleaseMode` never alters in-flight or historical assessments.
+- **Approval & Release Policies**: `ApprovalPolicySnapshot` is captured on initial submission and remains immutable across return/resubmission cycles. `ReleasePolicySnapshot` is captured at **final approval** (not frozen at initial submission), so changing `School.ObservationReleaseMode` before final approval affects how an in-flight observation is released upon final approval, while previously approved observations remain unaffected.
 - **Deadlines & Working Days**: `DefaultDueDaysOffset` applies to newly created `AssignmentPlan`s when no custom offset is specified; `WorkingDays` and `HolidaysJson` apply to newly generated occurrences. Existing `TaskOccurrence` due dates and completed assessments are never rewritten.
 
 ---
 
 ## 5. Database Migration Impact & Notification Integration
 
-- **Additive Migration**: `20261215135926_Phase83InstitutionSettings` adds 13 nullable/defaulted columns on `Schools` with zero destructive changes. Rollback: `dotnet ef database update 20261215072906_Phase82EvidenceSecureStorage`.
+- **Additive Migration**: `20261215135926_Phase83InstitutionSettings` adds 15 nullable/defaulted columns on `Schools` with zero destructive changes. Rollback: `dotnet ef database update 20261215072906_Phase82EvidenceSecureStorage`.
 - **Notifications**: `NotificationReminderService` reads school toggles, `ReminderLeadDays`, `OverdueEscalationDays`, and `EscalationRecipientRole` without altering `NotificationBackgroundService` or enabling SMTP (email remains disabled by default).
 
 ---

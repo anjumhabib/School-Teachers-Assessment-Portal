@@ -65,4 +65,30 @@ public class Phase83InstitutionSettingsUnitTests
         Assert.Equal("Asia/Karachi", SchoolSettingsPolicyHelper.ValidateTimeZone("Asia/Karachi"));
         Assert.Equal("UTC", SchoolSettingsPolicyHelper.ValidateTimeZone("UTC"));
     }
+
+    [Fact]
+    public void CalculateNextOccurrenceDate_RespectsSundayToThursdayAndConsecutiveHolidays()
+    {
+        var svc = new TaskRecurrenceService();
+        var sunToThu = SchoolSettingsPolicyHelper.ParseWorkingDays("Sun,Mon,Tue,Wed,Thu");
+        // Thursday Dec 17, 2026 -> Fri/Sat off -> Sunday Dec 20 is holiday, Monday Dec 21 is holiday -> Tuesday Dec 22
+        var holidays = new HashSet<DateTime> { new(2026, 12, 20), new(2026, 12, 21) };
+
+        var nextDaily = svc.CalculateNextOccurrenceDate(
+            new DateTime(2026, 12, 17),
+            Domain.Enums.RecurrenceFrequency.Daily,
+            null,
+            holidays,
+            sunToThu);
+        Assert.Equal(new DateTime(2026, 12, 22), nextDaily);
+
+        // Weekly from Sunday Dec 13 -> Dec 20 is holiday -> moves to Tuesday Dec 22
+        var nextWeekly = svc.CalculateNextOccurrenceDate(
+            new DateTime(2026, 12, 13),
+            Domain.Enums.RecurrenceFrequency.Weekly,
+            null,
+            holidays,
+            sunToThu);
+        Assert.Equal(new DateTime(2026, 12, 22), nextWeekly);
+    }
 }

@@ -37,35 +37,35 @@ namespace EduScope.Infrastructure.Migrations
                 table: "Schools",
                 type: "int",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 2);
 
             migrationBuilder.AddColumn<bool>(
                 name: "EnableAcknowledgementReminders",
                 table: "Schools",
                 type: "bit",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: true);
 
             migrationBuilder.AddColumn<bool>(
                 name: "EnableCorrectiveActionReminders",
                 table: "Schools",
                 type: "bit",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: true);
 
             migrationBuilder.AddColumn<bool>(
                 name: "EnableDueTomorrowReminders",
                 table: "Schools",
                 type: "bit",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: true);
 
             migrationBuilder.AddColumn<bool>(
                 name: "EnableOverdueReminders",
                 table: "Schools",
                 type: "bit",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: true);
 
             migrationBuilder.AddColumn<string>(
                 name: "EscalationRecipientRole",
@@ -73,7 +73,7 @@ namespace EduScope.Infrastructure.Migrations
                 type: "nvarchar(32)",
                 maxLength: 32,
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "Principal");
 
             migrationBuilder.AddColumn<string>(
                 name: "HolidaysJson",
@@ -93,14 +93,14 @@ namespace EduScope.Infrastructure.Migrations
                 table: "Schools",
                 type: "int",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 3);
 
             migrationBuilder.AddColumn<int>(
                 name: "ReminderLeadDays",
                 table: "Schools",
                 type: "int",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 1);
 
             migrationBuilder.AddColumn<string>(
                 name: "TimeZoneId",
@@ -108,7 +108,7 @@ namespace EduScope.Infrastructure.Migrations
                 type: "nvarchar(100)",
                 maxLength: 100,
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "Pakistan Standard Time");
 
             migrationBuilder.AddColumn<string>(
                 name: "WorkingDays",
@@ -116,7 +116,7 @@ namespace EduScope.Infrastructure.Migrations
                 type: "nvarchar(64)",
                 maxLength: 64,
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "Mon,Tue,Wed,Thu,Fri");
         }
 
         /// <inheritdoc />
