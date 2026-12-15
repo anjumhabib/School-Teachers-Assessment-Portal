@@ -2038,12 +2038,68 @@ public class EduScopeApiClient : IEduScopeApiClient
             {
                 return ApiResponse<FileUploadResponseDto>.Fail($"Upload failed with status {(int)response.StatusCode}.");
             }
-            return await response.Content.ReadFromJsonAsync<ApiResponse<FileUploadResponseDto>>(cancellationToken: cancellationToken);
+            var parsed = await response.Content.ReadFromJsonAsync<ApiResponse<FileUploadResponseDto>>(cancellationToken: cancellationToken);
+            if (parsed != null)
+                return parsed;
+
+            return ApiResponse<FileUploadResponseDto>.Fail($"Upload failed with status {(int)response.StatusCode}.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to upload attachment '{FileName}'", fileName);
             return ApiResponse<FileUploadResponseDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<(byte[] bytes, string contentType, string fileName)?> DownloadAttachmentAsync(
+        Guid fileId,
+        bool inline = false,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = inline
+                ? $"/api/v1/attachments/{fileId}?inline=true"
+                : $"/api/v1/attachments/{fileId}";
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                           ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                           ?? "evidence";
+            return (bytes, contentType, fileName);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to download attachment '{FileId}'", fileId);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<object>?> DeleteAttachmentAsync(
+        Guid fileId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/attachments/{fileId}", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+            {
+                return response.IsSuccessStatusCode
+                    ? ApiResponse<object>.Ok(new { fileId }, "Evidence file removed.")
+                    : ApiResponse<object>.Fail($"Delete failed with status {(int)response.StatusCode}.");
+            }
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<object>>(cancellationToken: cancellationToken)
+                   ?? ApiResponse<object>.Fail($"Delete failed with status {(int)response.StatusCode}.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to delete attachment '{FileId}'", fileId);
+            return ApiResponse<object>.Fail(ex.Message);
         }
     }
 

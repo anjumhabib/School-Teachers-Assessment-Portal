@@ -633,9 +633,11 @@
         var notesHtml = (node.remarks && node.remarks.trim().length > 0)
             ? '<div class="review-criterion-note"><strong>Observation note:</strong> ' + escapeHtml(node.remarks) + '</div>'
             : '';
-        var attachmentHtml = (node.attachmentFileName && node.attachmentFileName.trim().length > 0)
-            ? '<div class="review-criterion-attachment"><span class="tag sm blue">📎 Evidence: ' + escapeHtml(node.attachmentFileName) + '</span></div>'
-            : '';
+        var attachmentHtml = (node.attachmentFileId && node.attachmentFileName && node.attachmentFileName.trim().length > 0)
+            ? '<div class="review-criterion-attachment"><a href="/attachments/' + encodeURIComponent(node.attachmentFileId) + '" class="tag sm blue" style="text-decoration:none;">📎 Download Evidence: ' + escapeHtml(node.attachmentFileName) + '</a></div>'
+            : (node.attachmentFileName && node.attachmentFileName.trim().length > 0
+                ? '<div class="review-criterion-attachment"><span class="tag sm blue">📎 Evidence: ' + escapeHtml(node.attachmentFileName) + '</span></div>'
+                : '');
 
         return '<div class="review-criterion-card review-level-' + level + '">' +
             '<div class="review-criterion-head">' +

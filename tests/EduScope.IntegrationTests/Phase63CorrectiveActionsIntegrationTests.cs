@@ -107,11 +107,13 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
         var ayesha = await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "ayesha@greenfield.edu.pk");
         var bilal = await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "bilal@greenfield.edu.pk");
         var sana = await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "sana@greenfield.edu.pk");
-        var greenfield = await db.Tenants.IgnoreQueryFilters().FirstAsync(t => t.Code == "greenfield");
-        var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => s.TenantId == greenfield.Id);
+        var sanaAppUser = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Email == "sana@greenfield.edu.pk");
+        var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => s.Id == sanaAppUser.CurrentSchoolId!.Value);
 
         var approvedTeacherInst = await db.AssessmentInstances.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(a => a.TenantId == school.TenantId
+            .FirstOrDefaultAsync(a => !a.IsDeleted
+                && a.TenantId == school.TenantId
+                && a.SchoolId == school.Id
                 && a.TargetType == AssessmentTargetType.Teacher
                 && a.Status == AssessmentStatus.Approved
                 && a.TargetId == ayesha.Id
@@ -119,7 +121,9 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
         if (approvedTeacherInst == null)
         {
             approvedTeacherInst = await db.AssessmentInstances.IgnoreQueryFilters()
-                .FirstAsync(a => a.TenantId == school.TenantId
+                .FirstAsync(a => !a.IsDeleted
+                    && a.TenantId == school.TenantId
+                    && a.SchoolId == school.Id
                     && a.TargetType == AssessmentTargetType.Teacher
                     && db.TemplateCriteria.IgnoreQueryFilters().Any(c => c.TemplateVersionId == a.TemplateVersionId && c.ScoringMode != CriterionScoringMode.NoneGroup));
             approvedTeacherInst.TargetId = ayesha.Id;
@@ -131,14 +135,14 @@ public class Phase63CorrectiveActionsIntegrationTests : IClassFixture<EduScopeAp
         }
 
         var unapprovedInst = await db.AssessmentInstances.IgnoreQueryFilters()
-            .FirstAsync(a => a.TenantId == school.TenantId && a.Status != AssessmentStatus.Approved);
+            .FirstAsync(a => !a.IsDeleted && a.TenantId == school.TenantId && a.SchoolId == school.Id && a.Status != AssessmentStatus.Approved);
 
         var studentInst = await db.AssessmentInstances.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(a => a.TenantId == school.TenantId && a.TargetType == AssessmentTargetType.Student && a.Status == AssessmentStatus.Approved);
+            .FirstOrDefaultAsync(a => !a.IsDeleted && a.TenantId == school.TenantId && a.SchoolId == school.Id && a.TargetType == AssessmentTargetType.Student && a.Status == AssessmentStatus.Approved);
         if (studentInst == null)
         {
             studentInst = await db.AssessmentInstances.IgnoreQueryFilters()
-                .FirstOrDefaultAsync(a => a.TenantId == school.TenantId && a.TargetType == AssessmentTargetType.Student && a.Id != unapprovedInst.Id);
+                .FirstOrDefaultAsync(a => !a.IsDeleted && a.TenantId == school.TenantId && a.SchoolId == school.Id && a.TargetType == AssessmentTargetType.Student && a.Id != unapprovedInst.Id);
             if (studentInst != null)
             {
                 studentInst.Status = AssessmentStatus.Approved;

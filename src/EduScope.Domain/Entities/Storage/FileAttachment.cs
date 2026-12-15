@@ -14,4 +14,12 @@ public class FileAttachment : AuditableEntity, ITenantScopedEntity
     public long FileSizeBytes { get; set; }
     public string RelativePath { get; set; } = string.Empty;
     public string? Description { get; set; }
+
+    // Phase 8.2: Secure storage metadata (additive, nullable for historical compatibility)
+    public string StorageProvider { get; set; } = "Local";
+    public string? StorageKey { get; set; }
+    public string? Sha256Hash { get; set; }
+    public Guid? UploadedByUserId { get; set; }
+    public string? ParentEntityType { get; set; }
+    public Guid? ParentEntityId { get; set; }
 }

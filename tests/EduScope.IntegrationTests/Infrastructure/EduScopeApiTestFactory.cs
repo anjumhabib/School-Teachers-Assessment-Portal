@@ -47,7 +47,8 @@ public class EduScopeApiTestFactory : WebApplicationFactory<EduScope.Api.Program
                 ["ConnectionStrings:DefaultConnection0"] = testConnStr,
                 ["Seeding:SeedDemoTransactions"] = "false",
                 ["Notifications:BackgroundWorker:Enabled"] = "false",
-                ["Notifications:Email:Enabled"] = "false"
+                ["Notifications:Email:Enabled"] = "false",
+                ["Storage:LocalRootPath"] = Path.Combine(Path.GetTempPath(), "EduScope_IT_Storage", new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(testConnStr).InitialCatalog)
             };
             if (enableDemoQuickLogin)
             {

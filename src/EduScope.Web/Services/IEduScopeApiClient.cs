@@ -217,6 +217,10 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<EduScope.Contracts.Storage.FileUploadResponseDto>?>(null);
     Task<(byte[] bytes, string contentType, string fileName)?> DownloadCorrectiveActionEvidenceAsync(Guid correctiveActionId, Guid fileId, CancellationToken cancellationToken = default)
         => Task.FromResult<(byte[] bytes, string contentType, string fileName)?>(null);
+    Task<(byte[] bytes, string contentType, string fileName)?> DownloadAttachmentAsync(Guid fileId, bool inline = false, CancellationToken cancellationToken = default)
+        => Task.FromResult<(byte[] bytes, string contentType, string fileName)?>(null);
+    Task<ApiResponse<object>?> DeleteAttachmentAsync(Guid fileId, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<object>?>(null);
 
     // Phase 7.1 Reporting Engine & Aggregations
     Task<ApiResponse<ReportFilterMetadataDto>?> GetReportFilterMetadataAsync(CancellationToken cancellationToken = default)

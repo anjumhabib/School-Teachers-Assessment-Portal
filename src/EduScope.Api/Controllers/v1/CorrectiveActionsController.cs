@@ -199,6 +199,7 @@ public class CorrectiveActionsController : ControllerBase
         if (fileData == null)
             return NotFound(ApiResponse<object>.Fail("Evidence file was not found or access is denied."));
 
+        AttachmentsController.ApplySecureDownloadHeaders(Response);
         return File(fileData.Value.stream, fileData.Value.contentType, fileData.Value.fileName);
     }
 

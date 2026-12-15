@@ -234,7 +234,18 @@ public class Phase554PrincipalReviewIntegrationTests : IClassFixture<EduScopeApi
             p => p.AssessmentInstanceId == inst.Id);
 
         // 2. Submit assessment with Rating=4, Numeric=0, YesNo=No, N/A+Reason, Evidence attachment
-        var attachmentId = Guid.NewGuid();
+        using var uploadReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/attachments/upload");
+        uploadReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sanaToken);
+        var uploadForm = new MultipartFormDataContent();
+        var jpgBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 };
+        var jpgContent = new ByteArrayContent(jpgBytes);
+        jpgContent.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        uploadForm.Add(jpgContent, "file", "board-photo.jpg");
+        uploadReq.Content = uploadForm;
+        var uploadResp = await _client.SendAsync(uploadReq);
+        uploadResp.EnsureSuccessStatusCode();
+        var uploadDto = await uploadResp.Content.ReadFromJsonAsync<ApiResponse<EduScope.Contracts.Storage.FileUploadResponseDto>>();
+        var attachmentId = uploadDto!.Data!.FileId;
         var submitResp = await SendPostAsync($"/api/v1/assessments/{inst.Id}/submit", sanaToken, new SubmitAssessmentRequest
         {
             InstanceId = inst.Id,

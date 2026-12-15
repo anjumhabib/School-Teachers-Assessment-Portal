@@ -664,10 +664,10 @@ public class CorrectiveActionService : ICorrectiveActionService
         if (!string.IsNullOrWhiteSpace(request.Notes) && request.Notes.Trim().Length > MaxTextLength)
             throw new ArgumentException($"Notes cannot exceed {MaxTextLength} characters.");
 
-        var evidence = isAssignee
-            ? await ValidateEvidenceFileAsync(request.EvidenceFileId, action.TenantId, ct)
-            : null;
         var actor = await ResolveActorAsync(actorEmail, ct);
+        var evidence = isAssignee
+            ? await ValidateEvidenceFileAsync(request.EvidenceFileId, action, actor.UserId, ct)
+            : null;
         var now = DateTime.UtcNow;
         var prev = action.Status;
 
@@ -750,8 +750,8 @@ public class CorrectiveActionService : ICorrectiveActionService
         if (!string.IsNullOrWhiteSpace(request.Notes) && request.Notes.Trim().Length > MaxTextLength)
             throw new ArgumentException($"Submission notes cannot exceed {MaxTextLength} characters.");
 
-        var evidence = await ValidateEvidenceFileAsync(request.EvidenceFileId, action.TenantId, ct);
         var actor = await ResolveActorAsync(actorEmail, ct);
+        var evidence = await ValidateEvidenceFileAsync(request.EvidenceFileId, action, actor.UserId, ct);
         var now = DateTime.UtcNow;
         var prev = action.Status;
 
@@ -1145,7 +1145,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         if (!isLinkedToAction)
             return null;
 
-        return await _fileStorageService.GetFileAsync(fileId, action.TenantId, ct);
+        return await _fileStorageService.GetAuthorizedFileAsync(fileId, ct);
     }
 
     private IQueryable<CorrectiveAction> BuildVisibleActionsQuery(Guid currentUserId, bool isSupervisorOrOversight)
@@ -1397,20 +1397,31 @@ public class CorrectiveActionService : ICorrectiveActionService
 
     private async Task<Domain.Entities.Storage.FileAttachment?> ValidateEvidenceFileAsync(
         Guid? fileId,
-        Guid tenantId,
+        CorrectiveAction action,
+        Guid actorUserId,
         CancellationToken ct)
     {
         if (!fileId.HasValue || fileId.Value == Guid.Empty)
             return null;
 
-        var file = await _context.FileAttachments.IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(f => f.Id == fileId.Value && f.TenantId == tenantId && !f.IsDeleted, ct);
+        var existingIds = action.Updates
+            .Where(u => u.EvidenceFileId.HasValue && u.EvidenceFileId.Value != Guid.Empty)
+            .Select(u => u.EvidenceFileId!.Value)
+            .ToHashSet();
 
-        if (file == null)
-            throw new InvalidOperationException("The referenced evidence file was not found or belongs to another organization.");
+        var linked = await EvidenceLinkingHelper.ValidateAndLinkAsync(
+            _context,
+            action.TenantId,
+            action.SchoolId,
+            action.BranchId,
+            actorUserId,
+            "CorrectiveAction",
+            action.Id,
+            [fileId],
+            existingIds,
+            ct);
 
-        return file;
+        return linked.TryGetValue(fileId.Value, out var file) ? file : null;
     }
 
     private async Task<(Guid UserId, string FullName, string Email, string RoleDisplay)> ResolveActorAsync(
