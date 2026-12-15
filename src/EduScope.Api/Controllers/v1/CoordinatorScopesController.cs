@@ -26,8 +26,18 @@ public class CoordinatorScopesController : ControllerBase
     [HttpGet("summary/{userId}")]
     public async Task<IActionResult> GetCoordinatorScopeSummary(Guid userId, [FromQuery] Guid? branchId, CancellationToken cancellationToken)
     {
-        var summary = await _scopeService.GetCoordinatorScopeSummaryAsync(userId, branchId, cancellationToken);
-        return Ok(ApiResponse<CoordinatorScopeSummaryDto>.Ok(summary));
+        if (!CanInspectUserScope(userId))
+            return Forbid();
+
+        try
+        {
+            var summary = await _scopeService.GetCoordinatorScopeSummaryAsync(userId, branchId, cancellationToken);
+            return Ok(ApiResponse<CoordinatorScopeSummaryDto>.Ok(summary));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<object>.Fail(ex.Message));
+        }
     }
 
     [HttpGet("my-scope")]
@@ -42,6 +52,7 @@ public class CoordinatorScopesController : ControllerBase
     }
 
     [HttpGet("check-evaluation")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Principal,AcademicHead,BranchManager,SeniorCoordinator,Coordinator,HOD,SchoolAdmin")]
     public async Task<IActionResult> CheckEvaluation(
         [FromQuery] Guid coordinatorUserId,
         [FromQuery] Guid branchId,
@@ -52,5 +63,19 @@ public class CoordinatorScopesController : ControllerBase
     {
         var canEvaluate = await _scopeService.CanEvaluateOccurrenceAsync(coordinatorUserId, branchId, gradeName, sectionName, subjectName, cancellationToken);
         return Ok(ApiResponse<bool>.Ok(canEvaluate));
+    }
+
+    private bool CanInspectUserScope(Guid targetUserId)
+    {
+        if (_tenantContext.UserId.HasValue && _tenantContext.UserId.Value == targetUserId)
+            return true;
+
+        return User.IsInRole("PlatformAdmin") ||
+               User.IsInRole("Owner") ||
+               User.IsInRole("Principal") ||
+               User.IsInRole("AcademicHead") ||
+               User.IsInRole("BranchManager") ||
+               User.IsInRole("SeniorCoordinator") ||
+               User.IsInRole("SchoolAdmin");
     }
 }

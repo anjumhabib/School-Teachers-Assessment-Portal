@@ -8,6 +8,7 @@ using EduScope.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -44,6 +45,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting("auth-login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var user = await _userManager.FindByEmailAsync(request.Email);
@@ -67,12 +69,13 @@ public class AuthController : ControllerBase
                     : $"Failed sign-in attempt for inactive account {request.Email}.",
                 NewValues = new { Email = request.Email, Reason = user == null ? "UnknownAccount" : "InactiveAccount" }
             });
-            return Unauthorized(ApiResponse<object>.Fail("Invalid credentials or account is inactive."));
+            return Unauthorized(ApiResponse<object>.Fail("Invalid credentials."));
         }
 
-        var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: false);
+        var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (!result.Succeeded)
         {
+            var reason = result.IsLockedOut ? "LockedOut" : "InvalidCredentials";
             await _auditService.RecordStandaloneAsync(new AuditEntryRequest
             {
                 TenantId = user.CurrentTenantId,
@@ -85,8 +88,10 @@ public class AuthController : ControllerBase
                 EntityType = "UserAccount",
                 EntityId = user.Id.ToString(),
                 Outcome = "Failed",
-                Summary = $"Failed sign-in attempt for {user.Email} due to invalid credentials.",
-                NewValues = new { Email = user.Email, Reason = "InvalidCredentials" }
+                Summary = result.IsLockedOut
+                    ? $"Locked-out sign-in attempt for {user.Email}."
+                    : $"Failed sign-in attempt for {user.Email} due to invalid credentials.",
+                NewValues = new { Email = user.Email, Reason = reason }
             });
             return Unauthorized(ApiResponse<object>.Fail("Invalid credentials."));
         }
@@ -235,6 +240,7 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("reset-password")]
+    [EnableRateLimiting("auth-reset")]
     public async Task<IActionResult> CompletePasswordReset([FromBody] CompletePasswordResetRequest request)
     {
         Response.Headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate";
@@ -254,7 +260,10 @@ public class AuthController : ControllerBase
         var result = await _userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
         if (!result.Succeeded)
         {
-            var errText = string.Join(" ", result.Errors.Select(e => e.Description));
+            var isInvalidToken = result.Errors.Any(e => string.Equals(e.Code, "InvalidToken", StringComparison.OrdinalIgnoreCase));
+            var errText = isInvalidToken
+                ? "Invalid or expired password reset link."
+                : string.Join(" ", result.Errors.Select(e => e.Description));
             await _auditService.RecordStandaloneAsync(new AuditEntryRequest
             {
                 TenantId = user.CurrentTenantId,

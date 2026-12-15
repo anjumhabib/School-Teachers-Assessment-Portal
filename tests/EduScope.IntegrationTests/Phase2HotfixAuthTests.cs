@@ -169,8 +169,20 @@ public class Phase2HotfixAuthTests : IClassFixture<EduScopeWebTestFactory>
         // Sign in first
         await PostLoginAsync(client, "admin@eduscope.app", "Admin@123!");
 
-        // Now logout
-        var logoutResponse = await client.GetAsync("/auth/logout");
+        // GET /auth/logout must be rejected (CSRF protection)
+        var getLogout = await client.GetAsync("/auth/logout");
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, getLogout.StatusCode);
+
+        // Now logout via POST with antiforgery token
+        var dashboardGet = await client.GetAsync("/platform");
+        var dashboardHtml = await dashboardGet.Content.ReadAsStringAsync();
+        var tokenMatch = Regex.Match(dashboardHtml, @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
+        Assert.True(tokenMatch.Success, "Expected antiforgery token on authenticated page.");
+
+        var logoutResponse = await client.PostAsync("/auth/logout", new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("__RequestVerificationToken", tokenMatch.Groups[1].Value)
+        }));
         Assert.Equal(HttpStatusCode.Redirect, logoutResponse.StatusCode);
         Assert.Equal("/auth/login", GetLocationPath(logoutResponse));
 

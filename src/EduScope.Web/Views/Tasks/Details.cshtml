@@ -948,7 +948,7 @@
         var form = document.getElementById('form-supervisor-approve');
         if (form) form.action = '/tasks/' + encodeURIComponent(taskId) + '/assessments/' + encodeURIComponent(activeInstanceId) + '/approve';
         var tText = document.getElementById('modal-approve-target-text');
-        if (tText && curInst) tText.innerHTML = 'Target: <strong>' + curInst.targetName + '</strong>';
+        if (tText && curInst) tText.innerHTML = 'Target: <strong>' + escapeHtmlStr(curInst.targetName) + '</strong>';
         if (modal) modal.style.display = 'flex';
     }
 
@@ -964,7 +964,7 @@
         var form = document.getElementById('form-supervisor-return');
         if (form) form.action = '/tasks/' + encodeURIComponent(taskId) + '/assessments/' + encodeURIComponent(activeInstanceId) + '/return';
         var tText = document.getElementById('modal-return-target-text');
-        if (tText && curInst) tText.innerHTML = 'Target: <strong>' + curInst.targetName + '</strong>';
+        if (tText && curInst) tText.innerHTML = 'Target: <strong>' + escapeHtmlStr(curInst.targetName) + '</strong>';
         var inp = document.getElementById('supervisor-return-reason-input');
         if (inp) inp.value = '';
         if (modal) modal.style.display = 'flex';
@@ -1160,7 +1160,7 @@
         el.style.background = isError ? '#fde8e8' : '#e8f7ee';
         el.style.borderLeft = isError ? '4px solid var(--red)' : '4px solid var(--green)';
         el.style.color = isError ? '#bf4351' : '#16866a';
-        el.innerHTML = (isError ? '<b>Error:</b> ' : '<b>Success:</b> ') + msg;
+        el.innerHTML = (isError ? '<b>Error:</b> ' : '<b>Success:</b> ') + escapeHtmlStr(msg);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -1668,9 +1668,12 @@
             var targetIdSnapshot = activeInstanceId;
             var payload = gatherPayloadForInstance(targetIdSnapshot);
             var tId = document.getElementById('task-id').value;
+            var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            var draftHeaders = { 'Content-Type': 'application/json' };
+            if (csrfToken) draftHeaders['RequestVerificationToken'] = csrfToken;
             var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/draft?instanceId=' + encodeURIComponent(targetIdSnapshot), {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: draftHeaders,
                 body: JSON.stringify(payload)
             });
 
@@ -1752,9 +1755,12 @@
             var targetIdSnapshot = activeInstanceId;
             var payload = gatherPayloadForInstance(targetIdSnapshot);
             var tId = document.getElementById('task-id').value;
+            var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            var submitHeaders = { 'Content-Type': 'application/json' };
+            if (csrfToken) submitHeaders['RequestVerificationToken'] = csrfToken;
             var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/submit?instanceId=' + encodeURIComponent(targetIdSnapshot), {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: submitHeaders,
                 body: JSON.stringify(payload)
             });
 
@@ -1929,9 +1935,12 @@
 
         isSaving = true;
         try {
+            var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            var batchDraftHeaders = { 'Content-Type': 'application/json' };
+            if (csrfToken) batchDraftHeaders['RequestVerificationToken'] = csrfToken;
             var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/batch-draft', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: batchDraftHeaders,
                 body: JSON.stringify({
                     taskOccurrenceId: tId,
                     items: studentDrafts,
@@ -1966,9 +1975,12 @@
         var tId = document.getElementById('task-id').value;
         isSubmitting = true;
         try {
+            var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            var batchSubmitHeaders = { 'Content-Type': 'application/json' };
+            if (csrfToken) batchSubmitHeaders['RequestVerificationToken'] = csrfToken;
             var response = await fetch('/tasks/' + encodeURIComponent(tId) + '/batch-submit', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: batchSubmitHeaders,
                 body: JSON.stringify({
                     taskOccurrenceId: tId,
                     assessmentInstanceIds: editableIds,

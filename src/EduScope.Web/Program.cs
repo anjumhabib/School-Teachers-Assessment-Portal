@@ -4,8 +4,11 @@ using EduScope.Infrastructure.Persistence;
 using EduScope.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,6 +50,9 @@ builder.Services.AddAuthentication(options =>
     options.Cookie.Name = "EduScope.Auth";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing")
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = true;
     options.Events = new CookieAuthenticationEvents
@@ -103,6 +109,58 @@ builder.Services.ConfigureApplicationCookie(options =>
 // Add MVC Services
 builder.Services.AddControllersWithViews();
 
+// Rate Limiting for Web authentication endpoints
+var webLoginLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 60);
+var webLoginWindowSec = builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60);
+var webResetLimit = builder.Configuration.GetValue("RateLimiting:PasswordResetPermitLimit", 8);
+var webResetWindowSec = builder.Configuration.GetValue("RateLimiting:PasswordResetWindowSeconds", 300);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, ct) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+        await context.HttpContext.Response.WriteAsync("Too many requests. Please wait a moment and try again.", ct);
+    };
+
+    options.AddPolicy("web-auth-login", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"web-login:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = webLoginLimit,
+                Window = TimeSpan.FromSeconds(webLoginWindowSec),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("web-auth-reset", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"web-reset:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = webResetLimit,
+                Window = TimeSpan.FromSeconds(webResetWindowSec),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
+
 var app = builder.Build();
 
 // Run Database Seeding on startup
@@ -124,10 +182,28 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
+var apiOrigin = new Uri(apiBaseUrl).GetLeftPart(UriPartial.Authority);
+var cspConnectSrc = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing")
+    ? $"'self' {apiOrigin} https://localhost:7055 http://localhost:5055 ws: wss:"
+    : $"'self' {apiOrigin}";
+var webCsp = $"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {cspConnectSrc}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
+    context.Response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+    context.Response.Headers.TryAdd("Content-Security-Policy", webCsp);
+    await next();
+});
+
 app.UseRouting();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

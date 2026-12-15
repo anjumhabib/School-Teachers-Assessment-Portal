@@ -137,6 +137,7 @@ public class TasksController : Controller
     }
 
     [HttpPost("{id}/draft")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> SaveDraft(string id, [FromQuery] Guid? instanceId, [FromBody] SaveAssessmentDraftRequest request, CancellationToken ct)
     {
         Guid targetInstanceId;
@@ -176,6 +177,7 @@ public class TasksController : Controller
     }
 
     [HttpPost("{id}/submit")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> SubmitAssessment(string id, [FromQuery] Guid? instanceId, [FromBody] SubmitAssessmentRequest request, CancellationToken ct)
     {
         Guid targetInstanceId;
@@ -215,6 +217,7 @@ public class TasksController : Controller
     }
 
     [HttpPost("{id}/batch-draft")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> BatchSaveDraft(string id, [FromBody] BatchSaveDraftRequest request, CancellationToken ct)
     {
         var items = request?.Items ?? request?.StudentDrafts;
@@ -240,6 +243,7 @@ public class TasksController : Controller
     }
 
     [HttpPost("{id}/batch-submit")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> BatchSubmit(string id, [FromBody] BatchSubmitRequest request, CancellationToken ct)
     {
         var ids = request?.AssessmentInstanceIds ?? request?.InstanceIds;

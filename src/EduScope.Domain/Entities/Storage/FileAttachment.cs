@@ -2,6 +2,15 @@ using EduScope.Domain.Common;
 
 namespace EduScope.Domain.Entities.Storage;
 
+public enum MalwareScanStatus
+{
+    Pending = 0,
+    Clean = 1,
+    Quarantined = 2,
+    ScanFailed = 3,
+    UnscannedDevOnly = 4
+}
+
 public class FileAttachment : AuditableEntity, ITenantScopedEntity
 {
     public Guid TenantId { get; set; }
@@ -22,4 +31,9 @@ public class FileAttachment : AuditableEntity, ITenantScopedEntity
     public Guid? UploadedByUserId { get; set; }
     public string? ParentEntityType { get; set; }
     public Guid? ParentEntityId { get; set; }
+
+    // Phase 9.1: Malware scan state & auditability
+    public MalwareScanStatus MalwareScanStatus { get; set; } = MalwareScanStatus.Pending;
+    public string? MalwareScannerName { get; set; }
+    public DateTime? ScannedAtUtc { get; set; }
 }

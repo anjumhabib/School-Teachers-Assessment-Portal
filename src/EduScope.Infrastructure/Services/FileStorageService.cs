@@ -107,6 +107,8 @@ public class FileStorageService : IFileStorageService
 
                 tempStream.Position = 0;
                 var scanResult = await _malwareScanner.ScanAsync(tempStream, validated.SafeFileName, ct);
+                var requireScan = _options.RequireMalwareScan ?? (!_environment.IsDevelopment() && !_environment.IsEnvironment("Testing"));
+
                 if (!scanResult.IsClean)
                 {
                     await RecordAuditSafeAsync(
@@ -121,110 +123,156 @@ public class FileStorageService : IFileStorageService
                         ct);
                     throw new InvalidOperationException("The uploaded file was rejected by the security scanner.");
                 }
-            }
 
-            if (_options.TenantQuotaBytes > 0)
-            {
-                var usedBytes = await _context.FileAttachments
-                    .IgnoreQueryFilters()
-                    .AsNoTracking()
-                    .Where(f => f.TenantId == tenantId && !f.IsDeleted)
-                    .SumAsync(f => (long?)f.FileSizeBytes, ct) ?? 0L;
-
-                if (usedBytes + validated.FileSizeBytes > _options.TenantQuotaBytes)
+                if (requireScan && !scanResult.WasScanned)
                 {
-                    throw new InvalidOperationException(
-                        "Your organization's evidence storage limit has been reached. Please contact your administrator.");
+                    await RecordAuditSafeAsync(
+                        tenantId,
+                        schoolId,
+                        branchId,
+                        uploadedByUserId,
+                        actorEmail,
+                        "EvidenceFile.ScanUnavailableRejected",
+                        Guid.Empty,
+                        new { validated.SafeFileName, Reason = "MalwareScannerUnavailable", scanResult.ScannerName },
+                        ct);
+                    throw new InvalidOperationException("File upload rejected: required malware scanning is currently unavailable.");
                 }
-            }
 
-            var fileId = Guid.NewGuid();
-            var now = DateTime.UtcNow;
-            var storageKey = $"{tenantId:N}/{now:yyyy}/{now:MM}/{fileId:N}{validated.Extension}";
+                var scanStatus = scanResult.WasScanned ? MalwareScanStatus.Clean : MalwareScanStatus.UnscannedDevOnly;
+                var scannerName = scanResult.ScannerName;
+                DateTime? scannedAtUtc = scanResult.WasScanned ? DateTime.UtcNow : null;
 
-            await using (var readTemp = new FileStream(
-                tempBufferPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 64 * 1024,
-                useAsync: true))
-            {
-                await _storageProvider.SaveAsync(storageKey, readTemp, ct);
-            }
+                var fileId = Guid.NewGuid();
+                var now = DateTime.UtcNow;
+                var storageKey = $"{tenantId:N}/{now:yyyy}/{now:MM}/{fileId:N}{validated.Extension}";
 
-            var attachment = new FileAttachment
-            {
-                Id = fileId,
-                TenantId = tenantId,
-                SchoolId = schoolId,
-                BranchId = branchId,
-                OriginalFileName = validated.SafeFileName,
-                StoredFileName = $"{fileId:N}{validated.Extension}",
-                ContentType = validated.CanonicalContentType,
-                FileSizeBytes = validated.FileSizeBytes,
-                RelativePath = storageKey,
-                StorageProvider = _storageProvider.ProviderName,
-                StorageKey = storageKey,
-                Sha256Hash = validated.Sha256Hash,
-                UploadedByUserId = uploadedByUserId,
-                ParentEntityType = parentEntityType,
-                ParentEntityId = parentEntityId
-            };
-
-            try
-            {
-                _context.FileAttachments.Add(attachment);
-                _context.AuditLogs.Add(new AuditLog
+                var strategy = _context.Database.CreateExecutionStrategy();
+                return await strategy.ExecuteAsync(async () =>
                 {
-                    TenantId = tenantId,
-                    SchoolId = schoolId,
-                    BranchId = branchId,
-                    UserId = uploadedByUserId == Guid.Empty ? null : uploadedByUserId,
-                    UserEmail = actorEmail,
-                    Action = "EvidenceFile.Uploaded",
-                    EntityType = nameof(FileAttachment),
-                    EntityId = attachment.Id.ToString(),
-                    NewValuesJson = JsonSerializer.Serialize(new
+                    bool physicalFileSaved = false;
+                    await using var tx = _context.Database.IsSqlServer()
+                        ? await _context.Database.BeginTransactionAsync(ct)
+                        : null;
+
+                    try
                     {
-                        attachment.OriginalFileName,
-                        attachment.ContentType,
-                        attachment.FileSizeBytes,
-                        attachment.Sha256Hash,
-                        attachment.StorageProvider,
-                        attachment.ParentEntityType,
-                        attachment.ParentEntityId
-                    }),
-                    TimestampUtc = now
+                        if (_options.TenantQuotaBytes > 0)
+                        {
+                            if (tx != null)
+                            {
+                                var lockResource = $"EduScope_StorageQuota_{tenantId:N}";
+                                await _context.Database.ExecuteSqlRawAsync(
+                                    "EXEC sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000",
+                                    new object[] { lockResource },
+                                    ct);
+                            }
+
+                            var usedBytes = await _context.FileAttachments
+                                .IgnoreQueryFilters()
+                                .AsNoTracking()
+                                .Where(f => f.TenantId == tenantId && !f.IsDeleted)
+                                .SumAsync(f => (long?)f.FileSizeBytes, ct) ?? 0L;
+
+                            if (usedBytes + validated.FileSizeBytes > _options.TenantQuotaBytes)
+                            {
+                                throw new InvalidOperationException(
+                                    "Your organization's evidence storage limit has been reached. Please contact your administrator.");
+                            }
+                        }
+
+                        tempStream.Position = 0;
+                        await _storageProvider.SaveAsync(storageKey, tempStream, ct);
+                        physicalFileSaved = true;
+
+                        var attachment = new FileAttachment
+                        {
+                            Id = fileId,
+                            TenantId = tenantId,
+                            SchoolId = schoolId,
+                            BranchId = branchId,
+                            OriginalFileName = validated.SafeFileName,
+                            StoredFileName = $"{fileId:N}{validated.Extension}",
+                            ContentType = validated.CanonicalContentType,
+                            FileSizeBytes = validated.FileSizeBytes,
+                            RelativePath = storageKey,
+                            StorageProvider = _storageProvider.ProviderName,
+                            StorageKey = storageKey,
+                            Sha256Hash = validated.Sha256Hash,
+                            UploadedByUserId = uploadedByUserId,
+                            ParentEntityType = parentEntityType,
+                            ParentEntityId = parentEntityId,
+                            MalwareScanStatus = scanStatus,
+                            MalwareScannerName = scannerName,
+                            ScannedAtUtc = scannedAtUtc
+                        };
+
+                        _context.FileAttachments.Add(attachment);
+                        _context.AuditLogs.Add(new AuditLog
+                        {
+                            TenantId = tenantId,
+                            SchoolId = schoolId,
+                            BranchId = branchId,
+                            UserId = uploadedByUserId == Guid.Empty ? null : uploadedByUserId,
+                            UserEmail = actorEmail,
+                            Action = "EvidenceFile.Uploaded",
+                            EntityType = nameof(FileAttachment),
+                            EntityId = attachment.Id.ToString(),
+                            NewValuesJson = JsonSerializer.Serialize(new
+                            {
+                                attachment.OriginalFileName,
+                                attachment.ContentType,
+                                attachment.FileSizeBytes,
+                                attachment.Sha256Hash,
+                                attachment.StorageProvider,
+                                attachment.ParentEntityType,
+                                attachment.ParentEntityId,
+                                MalwareScanStatus = attachment.MalwareScanStatus.ToString(),
+                                attachment.MalwareScannerName
+                            }),
+                            TimestampUtc = now
+                        });
+
+                        await _context.SaveChangesAsync(ct);
+                        if (tx != null)
+                        {
+                            await tx.CommitAsync(ct);
+                        }
+
+                        _logger.LogInformation(
+                            "Saved evidence attachment '{FileId}' ({ContentType}, {SizeBytes} bytes, Scan={ScanStatus}) for Tenant {TenantId}",
+                            attachment.Id, attachment.ContentType, attachment.FileSizeBytes, attachment.MalwareScanStatus, tenantId);
+
+                        return new FileUploadResponseDto
+                        {
+                            FileId = attachment.Id,
+                            FileName = attachment.OriginalFileName,
+                            ContentType = attachment.ContentType,
+                            FileSizeBytes = attachment.FileSizeBytes,
+                            DownloadUrl = $"/api/v1/attachments/{attachment.Id}"
+                        };
+                    }
+                    catch
+                    {
+                        if (tx != null)
+                        {
+                            try { await tx.RollbackAsync(CancellationToken.None); } catch { }
+                        }
+                        if (physicalFileSaved)
+                        {
+                            try
+                            {
+                                await _storageProvider.DeleteIfExistsAsync(storageKey, CancellationToken.None);
+                            }
+                            catch (Exception cleanupEx)
+                            {
+                                _logger.LogWarning(cleanupEx, "Failed to clean up physical file '{StorageKey}' after DB save failure.", storageKey);
+                            }
+                        }
+                        throw;
+                    }
                 });
-
-                await _context.SaveChangesAsync(ct);
             }
-            catch
-            {
-                try
-                {
-                    await _storageProvider.DeleteIfExistsAsync(storageKey, CancellationToken.None);
-                }
-                catch (Exception cleanupEx)
-                {
-                    _logger.LogWarning(cleanupEx, "Failed to clean up physical file '{StorageKey}' after DB save failure.", storageKey);
-                }
-                throw;
-            }
-
-            _logger.LogInformation(
-                "Saved evidence attachment '{FileId}' ({ContentType}, {SizeBytes} bytes) for Tenant {TenantId}",
-                attachment.Id, attachment.ContentType, attachment.FileSizeBytes, tenantId);
-
-            return new FileUploadResponseDto
-            {
-                FileId = attachment.Id,
-                FileName = attachment.OriginalFileName,
-                ContentType = attachment.ContentType,
-                FileSizeBytes = attachment.FileSizeBytes,
-                DownloadUrl = $"/api/v1/attachments/{attachment.Id}"
-            };
         }
         finally
         {
@@ -267,6 +315,22 @@ public class FileStorageService : IFileStorageService
 
         if (attachment == null)
             return null;
+
+        if (attachment.MalwareScanStatus == MalwareScanStatus.Quarantined ||
+            attachment.MalwareScanStatus == MalwareScanStatus.ScanFailed)
+        {
+            await RecordAuditSafeAsync(
+                attachment.TenantId,
+                attachment.SchoolId,
+                attachment.BranchId,
+                _tenantContext.UserId,
+                _tenantContext.UserEmail,
+                "EvidenceFile.QuarantinedAccessBlocked",
+                attachment.Id,
+                new { MalwareScanStatus = attachment.MalwareScanStatus.ToString() },
+                ct);
+            return null;
+        }
 
         var decision = await EvidenceAuthorizationHelper.CanReadAttachmentAsync(_context, _tenantContext, attachment, ct);
         if (!decision.IsAllowed)
@@ -324,6 +388,22 @@ public class FileStorageService : IFileStorageService
 
         if (attachment == null)
             return null;
+
+        if (attachment.MalwareScanStatus == MalwareScanStatus.Quarantined ||
+            attachment.MalwareScanStatus == MalwareScanStatus.ScanFailed)
+        {
+            await RecordAuditSafeAsync(
+                attachment.TenantId,
+                attachment.SchoolId,
+                attachment.BranchId,
+                _tenantContext.UserId,
+                _tenantContext.UserEmail,
+                "EvidenceFile.QuarantinedAccessBlocked",
+                attachment.Id,
+                new { MalwareScanStatus = attachment.MalwareScanStatus.ToString() },
+                ct);
+            return null;
+        }
 
         var decision = await EvidenceAuthorizationHelper.CanReadAttachmentAsync(_context, _tenantContext, attachment, ct);
         if (!decision.IsAllowed)
@@ -463,10 +543,17 @@ public class FileStorageService : IFileStorageService
             .Select(h => h.EvidenceFileId!.Value)
             .ToListAsync(ct);
 
+        var linkedSchoolLogoIds = await _context.Schools
+            .IgnoreQueryFilters()
+            .Where(s => s.LogoFileId.HasValue && candidateIds.Contains(s.LogoFileId.Value))
+            .Select(s => s.LogoFileId!.Value)
+            .ToListAsync(ct);
+
         var allLinked = new HashSet<Guid>(linkedAssessmentIds
             .Concat(linkedFormIds)
             .Concat(linkedCaUpdateIds)
-            .Concat(linkedCaHistoryIds));
+            .Concat(linkedCaHistoryIds)
+            .Concat(linkedSchoolLogoIds));
 
         int cleaned = 0;
         var now = DateTime.UtcNow;

@@ -44,7 +44,16 @@ public class CoordinatorScopeService : ICoordinatorScopeService
         var grants = await query.ToListAsync(cancellationToken);
 
         var user = await _context.DomainUsers.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            .FirstOrDefaultAsync(u =>
+                u.Id == userId &&
+                !u.IsDeleted &&
+                u.TenantMemberships.Any(m => m.TenantId == tenantId && !m.IsDeleted),
+                cancellationToken);
+
+        if (user == null)
+        {
+            throw new KeyNotFoundException($"Staff member '{userId}' was not found in the active organization.");
+        }
 
         var isSuperCoordinator = grants.Any(g =>
             string.IsNullOrEmpty(g.ScopedGrade) &&

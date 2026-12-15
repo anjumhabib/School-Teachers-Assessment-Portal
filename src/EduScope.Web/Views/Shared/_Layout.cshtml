@@ -92,9 +92,12 @@
                     </div>
                     @if (isAuthenticated)
                     {
-                        <a href="/auth/logout" title="Sign Out" style="color: #94a3b8; text-decoration: none; font-size: 14px; padding: 4px;">
-                            ↪
-                        </a>
+                        <form method="post" action="/auth/logout" style="display:inline; margin:0;">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" title="Sign Out" aria-label="Sign Out" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:14px; padding:4px;">
+                                ↪
+                            </button>
+                        </form>
                     }
                     else
                     {

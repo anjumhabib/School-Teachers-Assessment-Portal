@@ -1961,6 +1961,12 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<string>("LastModifiedBy")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("MalwareScanStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MalwareScannerName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("OriginalFileName")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1975,6 +1981,9 @@ namespace EduScope.Infrastructure.Migrations
                     b.Property<string>("RelativePath")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ScannedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid?>("SchoolId")
                         .HasColumnType("uniqueidentifier");

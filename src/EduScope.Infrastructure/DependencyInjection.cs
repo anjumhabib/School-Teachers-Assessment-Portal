@@ -35,6 +35,9 @@ public static class DependencyInjection
             options.Password.RequireNonAlphanumeric = false;
             options.Password.RequiredLength = 6;
             options.User.RequireUniqueEmail = true;
+            options.Lockout.AllowedForNewUsers = true;
+            options.Lockout.MaxFailedAccessAttempts = 10;
+            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
         })
         .AddEntityFrameworkStores<EduScopeDbContext>()
         .AddDefaultTokenProviders();
@@ -59,10 +62,18 @@ public static class DependencyInjection
         services.AddScoped<ITemplateService, TemplateService>();
         services.AddScoped<ITeacherFormService, TeacherFormService>();
 
-        // Phase 8.2 Evidence Files & Secure Storage
+        // Phase 8.2 / 9.1 Evidence Files & Secure Storage
         services.Configure<Storage.StorageOptions>(configuration.GetSection(Storage.StorageOptions.SectionName));
         services.AddSingleton<IStorageProvider, Storage.LocalFileStorageProvider>();
-        services.AddSingleton<IFileMalwareScanner, Storage.NoOpFileMalwareScanner>();
+        var malwareProvider = configuration.GetValue<string>($"{Storage.StorageOptions.SectionName}:MalwareScannerProvider");
+        if (string.Equals(malwareProvider, "ClamAv", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IFileMalwareScanner, Storage.ClamAvFileMalwareScanner>();
+        }
+        else
+        {
+            services.AddSingleton<IFileMalwareScanner, Storage.NoOpFileMalwareScanner>();
+        }
         services.AddScoped<IFileStorageService, FileStorageService>();
 
         // Phase 5 Coordinator Task Assignments, Scheduling & Academic Assessment Execution

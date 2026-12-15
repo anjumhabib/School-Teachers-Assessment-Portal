@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EduScope.Web.Controllers;
 
@@ -51,6 +52,7 @@ public class AuthController : Controller
 
     [HttpPost("auth/login")]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("web-auth-login")]
     public async Task<IActionResult> Login([FromForm] string email, [FromForm] string password, [FromForm] string? returnUrl = null)
     {
         ViewBag.ReturnUrl = returnUrl;
@@ -129,12 +131,13 @@ public class AuthController : Controller
         return Redirect(_landingPageService.GetLandingPage(principal));
     }
 
-    [HttpGet("auth/logout")]
     [HttpPost("auth/logout")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
     {
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         Response.Cookies.Delete("eduscope_jwt");
+        Response.Cookies.Delete("eduscope_support_session");
         Response.Cookies.Delete("EduScope.Auth");
         return Redirect("/auth/login");
     }
@@ -167,6 +170,7 @@ public class AuthController : Controller
     [AllowAnonymous]
     [HttpPost("auth/reset-password")]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("web-auth-reset")]
     public async Task<IActionResult> ResetPassword(
         [FromForm] Guid userId,
         [FromForm] string token,

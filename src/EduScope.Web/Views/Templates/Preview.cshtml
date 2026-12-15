@@ -176,9 +176,12 @@
         const responses = collectResponses();
 
         try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const headers = { 'Content-Type': 'application/json' };
+            if (csrfToken) headers['RequestVerificationToken'] = csrfToken;
             const resp = await fetch('/templates/preview-calculate', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: headers,
                 body: JSON.stringify({
                     templateVersionId: '@Model?.Id',
                     responses: responses
