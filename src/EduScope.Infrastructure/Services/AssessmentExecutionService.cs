@@ -499,6 +499,13 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         // Upsert responses
         var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
 
+        var attachmentMap = await ResolveAndLinkAttachmentsAsync(
+            inst.TenantId,
+            "AssessmentResponse",
+            inst.Id,
+            request.Responses.Select(r => r.AttachmentFileId),
+            ct);
+
         foreach (var input in request.Responses)
         {
             var targetCriterionId = input.CriterionId;
@@ -536,6 +543,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 continue;
             }
 
+            var resolvedFileName = input.AttachmentFileId.HasValue && attachmentMap.TryGetValue(input.AttachmentFileId.Value, out var mappedName)
+                ? mappedName
+                : null;
+
             if (existingResponseMap.TryGetValue(targetCriterionId, out var existing))
             {
                 existing.NumericScore = input.NumericScore;
@@ -544,7 +555,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 existing.NotApplicableReason = input.NotApplicableReason;
                 existing.Remarks = input.Remarks;
                 existing.AttachmentFileId = input.AttachmentFileId;
-                existing.AttachmentFileName = input.AttachmentFileName;
+                existing.AttachmentFileName = resolvedFileName;
             }
             else
             {
@@ -559,7 +570,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                     NotApplicableReason = input.NotApplicableReason,
                     Remarks = input.Remarks,
                     AttachmentFileId = input.AttachmentFileId,
-                    AttachmentFileName = input.AttachmentFileName
+                    AttachmentFileName = resolvedFileName
                 };
                 _context.AssessmentResponses.Add(newResp);
                 if (!inst.Responses.Contains(newResp))
@@ -637,6 +648,13 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         // Upsert responses from request
         var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
 
+        var attachmentMap = await ResolveAndLinkAttachmentsAsync(
+            inst.TenantId,
+            "AssessmentResponse",
+            inst.Id,
+            request.Responses.Select(r => r.AttachmentFileId),
+            ct);
+
         foreach (var input in request.Responses)
         {
             var targetCriterionId = input.CriterionId;
@@ -674,6 +692,10 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 continue;
             }
 
+            var resolvedFileName = input.AttachmentFileId.HasValue && attachmentMap.TryGetValue(input.AttachmentFileId.Value, out var mappedName)
+                ? mappedName
+                : null;
+
             if (existingResponseMap.TryGetValue(targetCriterionId, out var existing))
             {
                 existing.NumericScore = input.NumericScore;
@@ -682,7 +704,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 existing.NotApplicableReason = input.NotApplicableReason;
                 existing.Remarks = input.Remarks;
                 existing.AttachmentFileId = input.AttachmentFileId;
-                existing.AttachmentFileName = input.AttachmentFileName;
+                existing.AttachmentFileName = resolvedFileName;
             }
             else
             {
@@ -697,7 +719,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                     NotApplicableReason = input.NotApplicableReason,
                     Remarks = input.Remarks,
                     AttachmentFileId = input.AttachmentFileId,
-                    AttachmentFileName = input.AttachmentFileName
+                    AttachmentFileName = resolvedFileName
                 };
                 _context.AssessmentResponses.Add(newResp);
                 if (!inst.Responses.Contains(newResp))
@@ -1774,4 +1796,45 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         AssessmentStatus.Submitted or AssessmentStatus.UnderReview => "Awaiting Review",
         _ => inst.Status.ToString()
     };
+
+    private async Task<Dictionary<Guid, string>> ResolveAndLinkAttachmentsAsync(
+        Guid tenantId,
+        string parentEntityType,
+        Guid parentEntityId,
+        IEnumerable<Guid?> fileIds,
+        CancellationToken ct)
+    {
+        var requested = fileIds
+            .Where(id => id.HasValue && id.Value != Guid.Empty)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+
+        var result = new Dictionary<Guid, string>();
+        if (requested.Count == 0)
+            return result;
+
+        var files = await _context.FileAttachments
+            .IgnoreQueryFilters()
+            .Where(f => requested.Contains(f.Id) && f.TenantId == tenantId && !f.IsDeleted)
+            .ToListAsync(ct);
+
+        foreach (var file in files)
+        {
+            if (file.ParentEntityId.HasValue && file.ParentEntityId.Value != parentEntityId)
+                throw new InvalidOperationException("One or more referenced evidence files belong to another record.");
+
+            if (string.IsNullOrWhiteSpace(file.ParentEntityType))
+            {
+                file.ParentEntityType = parentEntityType;
+                file.ParentEntityId = parentEntityId;
+            }
+            result[file.Id] = file.OriginalFileName;
+        }
+
+        if (result.Count != requested.Count)
+            throw new InvalidOperationException("One or more referenced evidence files were not found or belong to another organization.");
+
+        return result;
+    }
 }

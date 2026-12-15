@@ -144,8 +144,8 @@
                                 <td>
                                     @if (resp.AttachmentFileId.HasValue)
                                     {
-                                        <a href="/api/v1/attachments/@resp.AttachmentFileId.Value" target="_blank" class="btn sm secondary" style="text-decoration: none;">
-                                            📎 @(resp.AttachmentFileName ?? "View File")
+                                        <a href="/teacher-forms/@Model.Id/attachments/@resp.AttachmentFileId.Value" class="btn sm secondary" style="text-decoration: none;">
+                                            📎 @(resp.AttachmentFileName ?? "Download File")
                                         </a>
                                     }
                                     else

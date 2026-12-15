@@ -1174,6 +1174,156 @@
         }
     }
 
+    function formatTaskFileBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function getOrCreateCurrentResponseEntry(criterionId) {
+        var curInst = instancesData.find(function(i) { return i.id === activeInstanceId; });
+        if (!curInst) return null;
+        if (!curInst.responses) curInst.responses = [];
+        var cMeta = criteriaMeta.find(function(c) { return c.id === criterionId; });
+        var resp = findResponseByCriterion(curInst.responses, cMeta || { id: criterionId, code: '' });
+        if (!resp) {
+            resp = {
+                criterionId: criterionId,
+                criterionCode: cMeta ? cMeta.code : '',
+                numericScore: null,
+                stringValue: '',
+                isNotApplicable: false,
+                notApplicableReason: '',
+                remarks: '',
+                attachmentFileId: null,
+                attachmentFileName: ''
+            };
+            curInst.responses.push(resp);
+        }
+        return resp;
+    }
+
+    function renderTaskAttachmentDisplay(criterionId, fileId, fileName) {
+        var attachEl = document.getElementById('attachment-name-' + criterionId);
+        if (!attachEl) return;
+        attachEl.innerHTML = '';
+        if (fileId && fileName) {
+            attachEl.style.display = 'flex';
+            var link = document.createElement('a');
+            link.href = '/attachments/' + encodeURIComponent(fileId);
+            link.className = 'btn sm secondary';
+            link.style.textDecoration = 'none';
+            link.textContent = '📎 Download ' + fileName;
+            attachEl.appendChild(link);
+
+            if (!isReadOnly) {
+                var rmBtn = document.createElement('button');
+                rmBtn.type = 'button';
+                rmBtn.className = 'btn sm ghost';
+                rmBtn.style.color = 'var(--red)';
+                rmBtn.textContent = 'Remove';
+                rmBtn.onclick = function() { removeTaskEvidenceFile(criterionId); };
+                attachEl.appendChild(rmBtn);
+            }
+        } else {
+            attachEl.style.display = 'none';
+        }
+    }
+
+    function removeTaskEvidenceFile(criterionId) {
+        if (isReadOnly) return;
+        var resp = getOrCreateCurrentResponseEntry(criterionId);
+        if (resp) {
+            resp.attachmentFileId = null;
+            resp.attachmentFileName = '';
+        }
+        var inp = document.getElementById('input_' + criterionId);
+        if (inp) inp.value = '';
+        var fileInp = document.getElementById('file_' + criterionId);
+        if (fileInp) fileInp.value = '';
+        var statusEl = document.getElementById('attachment-status-' + criterionId);
+        if (statusEl) {
+            statusEl.textContent = '';
+            statusEl.style.display = 'none';
+        }
+        renderTaskAttachmentDisplay(criterionId, null, null);
+    }
+
+    async function uploadTaskEvidenceFile(fileInput, criterionId) {
+        clearCriterionError(criterionId);
+        if (!fileInput.files || fileInput.files.length === 0) return;
+        var file = fileInput.files[0];
+        var statusEl = document.getElementById('attachment-status-' + criterionId);
+
+        if (file.size === 0) {
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.color = 'var(--red)';
+                statusEl.textContent = 'The selected file is empty. Please choose a non-empty file.';
+            }
+            fileInput.value = '';
+            return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.color = 'var(--red)';
+                statusEl.textContent = 'The selected file is too large. Maximum allowed size is 10 MB.';
+            }
+            fileInput.value = '';
+            return;
+        }
+
+        var formData = new FormData();
+        formData.append('file', file);
+        var headers = {};
+        if (antiForgeryToken) headers['RequestVerificationToken'] = antiForgeryToken;
+
+        if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = 'var(--text-muted)';
+            statusEl.textContent = 'Uploading ' + file.name + ' (' + formatTaskFileBytes(file.size) + ')...';
+        }
+
+        try {
+            var resp = await fetch('/attachments/upload', {
+                method: 'POST',
+                headers: headers,
+                body: formData
+            });
+            var data = await resp.json().catch(function() { return null; });
+            if (resp.ok && data && data.success && data.data) {
+                var entry = getOrCreateCurrentResponseEntry(criterionId);
+                if (entry) {
+                    entry.attachmentFileId = data.data.fileId;
+                    entry.attachmentFileName = data.data.fileName;
+                }
+                var inp = document.getElementById('input_' + criterionId);
+                if (inp) inp.value = data.data.fileName;
+                if (statusEl) {
+                    statusEl.style.display = 'block';
+                    statusEl.style.color = 'var(--green, #15803d)';
+                    statusEl.textContent = 'Uploaded: ' + data.data.fileName + ' (' + formatTaskFileBytes(data.data.fileSizeBytes) + ')';
+                }
+                renderTaskAttachmentDisplay(criterionId, data.data.fileId, data.data.fileName);
+            } else {
+                if (statusEl) {
+                    statusEl.style.display = 'block';
+                    statusEl.style.color = 'var(--red)';
+                    statusEl.textContent = (data && data.message) ? data.message : 'Unable to upload the selected file.';
+                }
+                fileInput.value = '';
+            }
+        } catch (err) {
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.color = 'var(--red)';
+                statusEl.textContent = 'Upload failed. Please check your connection and try again.';
+            }
+        }
+    }
+
     function showCriterionError(id, msg) {
         var row = document.getElementById('criterion-row-' + id);
         if (row) row.style.borderColor = 'var(--red)';
@@ -1712,16 +1862,12 @@
                 if (fileInp) {
                     fileInp.value = '';
                 }
-                var attachEl = document.getElementById('attachment-name-' + c.id);
-                if (attachEl) {
-                    if (r && r.attachmentFileName) {
-                        attachEl.textContent = '📎 ' + r.attachmentFileName;
-                        attachEl.style.display = '';
-                    } else {
-                        attachEl.textContent = '';
-                        attachEl.style.display = 'none';
-                    }
+                var statusEl = document.getElementById('attachment-status-' + c.id);
+                if (statusEl) {
+                    statusEl.textContent = '';
+                    statusEl.style.display = 'none';
                 }
+                renderTaskAttachmentDisplay(c.id, r ? r.attachmentFileId : null, r ? r.attachmentFileName : null);
 
                 if (c.type === 'Rating' || c.type === 'Rating1To5') {
                     var rVal = parseInt(val);

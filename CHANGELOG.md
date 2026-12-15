@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [TSK-802] - 2026-12-15 (Implemented on feature/phase-8-2-evidence-secure-storage — Pending Product Owner Acceptance)
+### Added & Enhanced
+- **Secure Storage & Provider Abstraction (`StorageOptions`, `IStorageProvider`, `LocalFileStorageProvider`, `IFileMalwareScanner`, `NoOpFileMalwareScanner`)**:
+  - Configurable `Storage:LocalRootPath` outside public `wwwroot`, server-generated hierarchical storage keys (`{tenantId:N}/{yyyy}/{MM}/{fileId:N}{ext}`), atomic `.tmp` write-and-move, path-traversal protection, per-tenant quota enforcement (`Storage:TenantQuotaBytes`), and `NoOpFileMalwareScanner` hook (explicitly `WasScanned = false` when no AV engine is configured).
+  - Preserved backward-compatible read fallback for historical `FileAttachment` records (`StorageKey == null`) using `RelativePath` canonicalized under `App_Data/uploads`.
+- **Server-Side Upload Validation (`EvidenceFileValidationPolicy`)**:
+  - Enforced extension allowlist (`.pdf`, `.doc`, `.docx`, `.jpg`, `.jpeg`, `.png`, `.webp`, `.txt`), extension-to-MIME matching, magic-byte signature validation (plus binary-byte rejection for `.txt`), empty-file rejection, size limits (10 MB default), bounded file counts, and filename sanitization.
+- **Parent-Record Authorization & Safe Streaming (`EvidenceAuthorizationHelper`, `FileStorageService`, `AttachmentsController`)**:
+  - Eliminated tenant-wide IDOR on `GET /api/v1/attachments/{id}` by resolving parent `AssessmentInstance`, `TeacherForm`, `CorrectiveAction`, or unlinked uploader ownership and enforcing tenant, school, branch, coordinator assignment, and `TargetType == Teacher` release-gate (`Status == Approved && IsReleased`) rules, returning `404` on unauthorized or cross-tenant access.
+  - Added `GET /api/v1/attachments/{id}/metadata`, `DELETE /api/v1/attachments/{id}`, `CleanupOrphanedFilesAsync`, `AuditLog` tracking (`EvidenceFile.Uploaded`, `EvidenceFile.Downloaded`, `EvidenceFile.Deleted`, `EvidenceFile.AccessDenied`, `EvidenceFile.ValidationRejected`) without file bytes or physical paths, and safe download headers (`Cache-Control: private, no-store, no-cache, must-revalidate`, `Pragma: no-cache`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `X-Frame-Options: DENY`).
+  - Added service-layer `AttachmentFileId` validation and parent linking in `AssessmentExecutionService`, `TeacherFormService`, and `CorrectiveActionService`.
+- **Additive Schema & MVC UI (`Phase82EvidenceSecureStorage`, `Web/Controllers/AttachmentsController.cs`)**:
+  - Added nullable/defaulted metadata columns (`StorageProvider`, `StorageKey`, `Sha256Hash`, `UploadedByUserId`, `ParentEntityType`, `ParentEntityId`) and indexes to `FileAttachment` via additive migration `Phase82EvidenceSecureStorage`.
+  - Added Web MVC `/attachments/*` proxy and wired upload, download, remove, and plain-language validation feedback across Tasks, Reviews, Teacher Forms, and Corrective Actions.
+- **Tests**:
+  - Added `Phase82EvidenceStorageUnitTests` (24 tests) and `Phase82EvidenceStorageIntegrationTests` (5 SQL Server suites); updated `Phase554PrincipalReviewIntegrationTests` to upload a real attachment. Verified `197/197` Unit + `320/320` Integration + 4-role browser QA (`320px–1280px`).
+
 ## [TSK-801] - 2026-12-15 (Done — Formally Accepted by Product Owner)
 ### Fixed
 - **Independent Audit Blocker Remediation (`docs/EDUSCOPE_PHASE_8_1_AUDIT_REMEDIATION_REPORT.md`)**:

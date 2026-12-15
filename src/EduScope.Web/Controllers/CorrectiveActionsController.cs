@@ -385,6 +385,7 @@ public class CorrectiveActionsController : Controller
             return NotFound();
         }
 
+        AttachmentsController.ApplySecureDownloadHeaders(Response);
         return File(fileData.Value.bytes, fileData.Value.contentType, fileData.Value.fileName);
     }
 }

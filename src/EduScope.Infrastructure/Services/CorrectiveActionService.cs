@@ -1145,7 +1145,7 @@ public class CorrectiveActionService : ICorrectiveActionService
         if (!isLinkedToAction)
             return null;
 
-        return await _fileStorageService.GetFileAsync(fileId, action.TenantId, ct);
+        return await _fileStorageService.GetAuthorizedFileAsync(fileId, ct);
     }
 
     private IQueryable<CorrectiveAction> BuildVisibleActionsQuery(Guid currentUserId, bool isSupervisorOrOversight)
@@ -1404,11 +1404,18 @@ public class CorrectiveActionService : ICorrectiveActionService
             return null;
 
         var file = await _context.FileAttachments.IgnoreQueryFilters()
-            .AsNoTracking()
             .FirstOrDefaultAsync(f => f.Id == fileId.Value && f.TenantId == tenantId && !f.IsDeleted, ct);
 
         if (file == null)
             throw new InvalidOperationException("The referenced evidence file was not found or belongs to another organization.");
+
+        if (file.ParentEntityId.HasValue && file.ParentEntityId.Value != Guid.Empty &&
+            !string.IsNullOrWhiteSpace(file.ParentEntityType) &&
+            file.ParentEntityType != "CorrectiveAction" &&
+            file.ParentEntityType != "CorrectiveActionUpdate")
+        {
+            throw new InvalidOperationException("The referenced evidence file is already linked to another record.");
+        }
 
         return file;
     }

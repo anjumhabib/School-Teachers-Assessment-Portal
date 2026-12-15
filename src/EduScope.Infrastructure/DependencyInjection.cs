@@ -58,6 +58,11 @@ public static class DependencyInjection
         // Phase 4 Assessment Templates, Scoring & Teacher Forms
         services.AddScoped<ITemplateService, TemplateService>();
         services.AddScoped<ITeacherFormService, TeacherFormService>();
+
+        // Phase 8.2 Evidence Files & Secure Storage
+        services.Configure<Storage.StorageOptions>(configuration.GetSection(Storage.StorageOptions.SectionName));
+        services.AddSingleton<IStorageProvider, Storage.LocalFileStorageProvider>();
+        services.AddSingleton<IFileMalwareScanner, Storage.NoOpFileMalwareScanner>();
         services.AddScoped<IFileStorageService, FileStorageService>();
 
         // Phase 5 Coordinator Task Assignments, Scheduling & Academic Assessment Execution

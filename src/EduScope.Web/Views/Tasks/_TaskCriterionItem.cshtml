@@ -267,12 +267,30 @@ else
             }
             else if (Model.ResponseType == "EvidenceUpload")
             {
-                <div class="evidence-upload-wrap">
-                    <input type="file" id="file_@Model.CriterionId" class="input" style="font-size: 12px; max-width:100%;" @(isReadOnly ? "disabled" : "") onchange="clearCriterionError('@Model.CriterionId')" />
-                    @if (!string.IsNullOrWhiteSpace(Model.AttachmentFileName))
+                <div class="evidence-upload-wrap" style="display:flex; flex-direction:column; gap:6px; max-width:100%;">
+                    @if (!isReadOnly)
                     {
-                        <div class="small subtle" id="attachment-name-@Model.CriterionId">📎 @Model.AttachmentFileName</div>
+                        <input type="file"
+                               id="file_@Model.CriterionId"
+                               class="input"
+                               accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.txt"
+                               style="font-size: 12px; max-width:100%;"
+                               onchange="uploadTaskEvidenceFile(this, '@Model.CriterionId')" />
+                        <div class="small subtle">Accepted: PDF, Word, JPG, PNG, WEBP, or TXT (max 10 MB)</div>
                     }
+                    <div id="attachment-name-@Model.CriterionId" class="small" style="display:@(Model.AttachmentFileId.HasValue ? "flex" : "none"); align-items:center; flex-wrap:wrap; gap:8px;">
+                        @if (Model.AttachmentFileId.HasValue)
+                        {
+                            <a href="/attachments/@Model.AttachmentFileId.Value" class="btn sm secondary" style="text-decoration:none;">
+                                📎 Download @(string.IsNullOrWhiteSpace(Model.AttachmentFileName) ? "Evidence" : Model.AttachmentFileName)
+                            </a>
+                            @if (!isReadOnly)
+                            {
+                                <button type="button" class="btn sm ghost" style="color:var(--red);" onclick="removeTaskEvidenceFile('@Model.CriterionId')">Remove</button>
+                            }
+                        }
+                    </div>
+                    <div id="attachment-status-@Model.CriterionId" class="small subtle" style="display:none;"></div>
                     <input type="hidden" id="input_@Model.CriterionId" value="@existing" />
                 </div>
             }

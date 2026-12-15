@@ -407,6 +407,16 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<FileAttachment>(b =>
+        {
+            b.Property(f => f.StorageProvider).HasMaxLength(32);
+            b.Property(f => f.StorageKey).HasMaxLength(500);
+            b.Property(f => f.Sha256Hash).HasMaxLength(64);
+            b.Property(f => f.ParentEntityType).HasMaxLength(64);
+            b.HasIndex(f => new { f.TenantId, f.ParentEntityType, f.ParentEntityId });
+            b.HasIndex(f => new { f.TenantId, f.IsDeleted, f.CreatedAtUtc });
+        });
+
         // Global Query Filters for Tenancy and Soft Delete
         Guid currentTenantId = _tenantContext?.TenantId ?? Guid.Empty;
         bool isPlatformAdmin = _tenantContext?.IsPlatformAdmin ?? false;
