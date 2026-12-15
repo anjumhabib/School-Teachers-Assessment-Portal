@@ -507,6 +507,7 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
     public override int SaveChanges()
     {
         EnforceAppendOnlyAuditLogs();
+        EnforceReadOnlySupportSession();
         ApplyAuditTrailMetadata();
         return base.SaveChanges();
     }
@@ -514,8 +515,28 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         EnforceAppendOnlyAuditLogs();
+        EnforceReadOnlySupportSession();
         ApplyAuditTrailMetadata();
         return base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void EnforceReadOnlySupportSession()
+    {
+        if (_tenantContext == null || !_tenantContext.IsPlatformAdmin || !_tenantContext.SupportSessionId.HasValue)
+            return;
+
+        var hasTenantMutations = ChangeTracker.Entries<ITenantScopedEntity>()
+            .Any(e => e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted);
+
+        if (!hasTenantMutations)
+            return;
+
+        var sessionId = _tenantContext.SupportSessionId.Value;
+        var session = SupportSessions.AsNoTracking().FirstOrDefault(s => s.Id == sessionId);
+        if (session == null || session.AccessMode == SupportAccessMode.ReadOnly)
+        {
+            throw new UnauthorizedAccessException("Read-only support mode is active. Tenant data mutations are prohibited.");
+        }
     }
 
     private void EnforceAppendOnlyAuditLogs()

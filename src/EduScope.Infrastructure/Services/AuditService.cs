@@ -106,10 +106,14 @@ public class AuditService : IAuditService
     {
         var scope = await ResolveAuditScopeAsync(ct);
 
-        if (filter.SchoolId.HasValue && !scope.IsPlatformAdmin && !scope.IsOwner)
+        if (scope.PlatformOnly && (filter.SchoolId.HasValue || filter.BranchId.HasValue))
         {
-            if (scope.AllowedSchoolId.HasValue && filter.SchoolId.Value != scope.AllowedSchoolId.Value)
-                throw new UnauthorizedAccessException("You are not authorized to view audit history for another school.");
+            throw new UnauthorizedAccessException("An active tenant support session is required to filter audit history by school or campus.");
+        }
+
+        if (filter.SchoolId.HasValue && scope.AllowedSchoolId.HasValue && filter.SchoolId.Value != scope.AllowedSchoolId.Value)
+        {
+            throw new UnauthorizedAccessException("You are not authorized to view audit history for another school.");
         }
 
         if (filter.BranchId.HasValue && scope.RestrictedBranchIds != null && !scope.RestrictedBranchIds.Contains(filter.BranchId.Value))
@@ -273,6 +277,22 @@ public class AuditService : IAuditService
     {
         var scope = await ResolveAuditScopeAsync(ct);
 
+        if (scope.PlatformOnly)
+        {
+            var platformEntityTypes = await BuildScopedQuery(scope)
+                .Select(a => a.EntityType)
+                .Distinct()
+                .OrderBy(e => e)
+                .ToListAsync(ct);
+
+            return new AuditFilterOptionsDto(
+                Schools: Array.Empty<AuditFilterOptionDto>(),
+                Branches: Array.Empty<AuditFilterOptionDto>(),
+                Users: Array.Empty<AuditFilterOptionDto>(),
+                Categories: DefaultCategories.Select(c => new AuditFilterOptionDto(c, c)).ToList(),
+                EntityTypes: platformEntityTypes.Select(e => new AuditFilterOptionDto(e, e)).ToList());
+        }
+
         var schoolsQuery = _context.Schools.IgnoreQueryFilters().AsNoTracking().Where(s => !s.IsDeleted);
         var branchesQuery = _context.Branches.IgnoreQueryFilters().AsNoTracking().Where(b => !b.IsDeleted);
 
@@ -333,6 +353,11 @@ public class AuditService : IAuditService
     {
         var query = _context.AuditLogs.AsNoTracking();
 
+        if (scope.PlatformOnly)
+        {
+            return query.Where(a => a.TenantId == null);
+        }
+
         if (scope.TenantId.HasValue)
         {
             query = query.Where(a => a.TenantId == scope.TenantId.Value);
@@ -368,13 +393,40 @@ public class AuditService : IAuditService
             if (!isVerifiedAdmin)
                 throw new UnauthorizedAccessException("PlatformAdmin privileges have been revoked or deactivated.");
 
-            Guid? scopedTenant = _tenantContext.TenantId != Guid.Empty ? _tenantContext.TenantId : null;
+            if (_tenantContext.SupportSessionId.HasValue)
+            {
+                var now = DateTime.UtcNow;
+                var session = await _context.SupportSessions.AsNoTracking()
+                    .FirstOrDefaultAsync(s =>
+                        s.Id == _tenantContext.SupportSessionId.Value &&
+                        s.PlatformAdminUserId == uid &&
+                        s.Status == SupportSessionStatus.Active &&
+                        s.ExpiresAtUtc > now, ct);
+
+                if (session == null)
+                    throw new UnauthorizedAccessException("Support access session is invalid, expired, or has ended.");
+
+                return new AuditQueryScope
+                {
+                    IsPlatformAdmin = true,
+                    IsOwner = false,
+                    PlatformOnly = false,
+                    TenantId = session.TargetTenantId,
+                    AllowedSchoolId = session.TargetSchoolId,
+                    RestrictedBranchIds = session.TargetBranchId.HasValue
+                        ? new HashSet<Guid> { session.TargetBranchId.Value }
+                        : null,
+                    CanViewTechnicalDetails = true
+                };
+            }
+
             return new AuditQueryScope
             {
                 IsPlatformAdmin = true,
                 IsOwner = false,
-                TenantId = scopedTenant,
-                AllowedSchoolId = _tenantContext.SchoolId,
+                PlatformOnly = true,
+                TenantId = null,
+                AllowedSchoolId = null,
                 RestrictedBranchIds = null,
                 CanViewTechnicalDetails = true
             };
@@ -485,6 +537,7 @@ public class AuditService : IAuditService
     {
         public bool IsPlatformAdmin { get; init; }
         public bool IsOwner { get; init; }
+        public bool PlatformOnly { get; init; }
         public Guid? TenantId { get; init; }
         public Guid? AllowedSchoolId { get; init; }
         public HashSet<Guid>? RestrictedBranchIds { get; init; }

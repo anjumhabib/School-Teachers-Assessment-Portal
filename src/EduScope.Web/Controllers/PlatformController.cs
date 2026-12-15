@@ -46,6 +46,10 @@ public class PlatformController : Controller
 
         Guid? cookieSessionId = Guid.TryParse(Request.Cookies["eduscope_support_session"], out var parsedSid) ? parsedSid : null;
         var activeSupport = await _apiClient.GetActiveSupportSessionAsync(cookieSessionId);
+        if (cookieSessionId.HasValue && (activeSupport == null || !activeSupport.Success || activeSupport.Data == null || !activeSupport.Data.IsActiveNow))
+        {
+            Response.Cookies.Delete("eduscope_support_session");
+        }
         ViewBag.ActiveSupportSession = activeSupport?.Data;
 
         return View("Index", orgs);

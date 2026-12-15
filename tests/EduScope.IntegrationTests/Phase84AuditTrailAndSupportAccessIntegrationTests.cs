@@ -291,6 +291,190 @@ public class Phase84AuditTrailAndSupportAccessIntegrationTests : IClassFixture<E
         Assert.DoesNotContain("secret456", legacyDto.RedactedNewValuesJson ?? string.Empty);
     }
 
+    [Fact]
+    public async Task BlockerA1_PlatformAdminWithoutSupportSession_CannotReadTenantLogsOrFilters_AndForgedSessionsFailClosed()
+    {
+        var (adminToken, _) = await LoginAsync("admin@eduscope.app", "Admin@123!");
+        var (gfPrincipalToken, gfPrincipal) = await LoginAsync("nadia@greenfield.edu.pk");
+        var (_, beaconOwner) = await LoginAsync("owner@beacon.edu.pk");
+        Assert.NotNull(gfPrincipal.SchoolId);
+
+        // Ensure Greenfield has at least one tenant audit log
+        var policyResp = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            $"/api/v1/schools/{gfPrincipal.SchoolId}/approval-policy",
+            gfPrincipalToken,
+            new UpdateSchoolApprovalPolicyRequest("SingleTier"));
+        Assert.Equal(HttpStatusCode.OK, policyResp.StatusCode);
+
+        // 1. PlatformAdmin WITHOUT support session: /api/v1/audit must NOT return any tenant-scoped rows
+        var noSupportAudit = await SendAuthorizedAsync(HttpMethod.Get, "/api/v1/audit?pageSize=100", adminToken);
+        Assert.Equal(HttpStatusCode.OK, noSupportAudit.StatusCode);
+        var noSupportPage = (await noSupportAudit.Content.ReadFromJsonAsync<ApiResponse<AuditLogPageResponse>>())!.Data!;
+        Assert.All(noSupportPage.Items, item => Assert.Null(item.TenantId));
+
+        // 2. PlatformAdmin WITHOUT support session: /api/v1/audit/filters must NOT enumerate tenant schools/branches/users
+        var noSupportFilters = await SendAuthorizedAsync(HttpMethod.Get, "/api/v1/audit/filters", adminToken);
+        Assert.Equal(HttpStatusCode.OK, noSupportFilters.StatusCode);
+        var filterOptions = (await noSupportFilters.Content.ReadFromJsonAsync<ApiResponse<AuditFilterOptionsDto>>())!.Data!;
+        Assert.Empty(filterOptions.Schools);
+        Assert.Empty(filterOptions.Branches);
+        Assert.Empty(filterOptions.Users);
+
+        // 3. PlatformAdmin WITHOUT support session: filtering by tenant SchoolId -> 403 Forbidden
+        var schoolFilterNoSupport = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/audit?schoolId={gfPrincipal.SchoolId}",
+            adminToken);
+        Assert.Equal(HttpStatusCode.Forbidden, schoolFilterNoSupport.StatusCode);
+
+        // 4. Random / forged X-Support-Session -> 403 Forbidden (fail-closed)
+        var forgedResp = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            "/api/v1/audit",
+            adminToken,
+            supportSessionId: Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, forgedResp.StatusCode);
+
+        // 5. School-scoped SupportSession for Greenfield cannot query Beacon's SchoolId
+        var startResp = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            "/api/v1/support-access/sessions",
+            adminToken,
+            new StartSupportSessionRequest(gfPrincipal.TenantId!.Value, gfPrincipal.SchoolId, null, "A1 scope test for Greenfield", 30));
+        Assert.Equal(HttpStatusCode.Created, startResp.StatusCode);
+        var session = (await startResp.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto>>())!.Data!;
+
+        if (beaconOwner.SchoolId.HasValue)
+        {
+            var crossSchoolInSupport = await SendAuthorizedAsync(
+                HttpMethod.Get,
+                $"/api/v1/audit?schoolId={beaconOwner.SchoolId.Value}",
+                adminToken,
+                supportSessionId: session.Id.ToString());
+            Assert.Equal(HttpStatusCode.Forbidden, crossSchoolInSupport.StatusCode);
+        }
+
+        // Clean up session
+        await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/support-access/sessions/{session.Id}/end",
+            adminToken,
+            new EndSupportSessionRequest("A1 test complete"));
+    }
+
+    [Fact]
+    public async Task BlockerA2_ReadOnlySupportSession_BlocksTenantMutations_WithZeroSqlSideEffects()
+    {
+        var (adminToken, _) = await LoginAsync("admin@eduscope.app", "Admin@123!");
+        var (_, gfPrincipal) = await LoginAsync("nadia@greenfield.edu.pk");
+        var (_, gfCoordinator) = await LoginAsync("sana@greenfield.edu.pk");
+        Assert.NotNull(gfPrincipal.TenantId);
+        Assert.NotNull(gfPrincipal.SchoolId);
+
+        // Start ReadOnly support session for Greenfield
+        var startResp = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            "/api/v1/support-access/sessions",
+            adminToken,
+            new StartSupportSessionRequest(gfPrincipal.TenantId!.Value, gfPrincipal.SchoolId, null, "A2 read-only enforcement test", 30));
+        Assert.Equal(HttpStatusCode.Created, startResp.StatusCode);
+        var session = (await startResp.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto>>())!.Data!;
+        var sid = session.Id.ToString();
+
+        // Capture SQL before-state
+        EduScope.Domain.Enums.ApprovalMode beforeMode;
+        string beforeSchoolName;
+        int beforeSessionCount;
+        int beforeTemplateCount;
+        int beforePolicyAuditCount;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var school = await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == gfPrincipal.SchoolId.Value);
+            beforeMode = school.ApprovalMode;
+            beforeSchoolName = school.Name;
+            beforeSessionCount = await db.AcademicSessions.IgnoreQueryFilters().CountAsync();
+            beforeTemplateCount = await db.AssessmentTemplates.IgnoreQueryFilters().CountAsync();
+            beforePolicyAuditCount = await db.AuditLogs.AsNoTracking().CountAsync(a => a.Action == "SchoolSettings.ApprovalPolicyUpdated");
+        }
+
+        // Attempt mutations during ReadOnly support session -> ALL must return 403 Forbidden
+        var policyMutation = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            $"/api/v1/schools/{gfPrincipal.SchoolId}/approval-policy",
+            adminToken,
+            new UpdateSchoolApprovalPolicyRequest("TwoTier"),
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, policyMutation.StatusCode);
+
+        var profileMutation = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            $"/api/v1/schools/{gfPrincipal.SchoolId}/profile",
+            adminToken,
+            new UpdateSchoolProfileRequest("Hijacked School Name", null, null, null, "Pakistan Standard Time"),
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, profileMutation.StatusCode);
+
+        var staffMutation = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            $"/api/v1/staff/{gfCoordinator.Id}",
+            adminToken,
+            new { FullName = "Hijacked Staff", Email = gfCoordinator.Email, Role = "Coordinator", IsActive = true },
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, staffMutation.StatusCode);
+
+        var academicMutation = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            "/api/v1/academic/sessions",
+            adminToken,
+            new { BranchId = gfPrincipal.BranchId, Name = "2099-2100", Code = "2099", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddMonths(9), IsCurrent = false },
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, academicMutation.StatusCode);
+
+        var templateMutation = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            "/api/v1/assessment-templates",
+            adminToken,
+            new { Code = "HIJACK-TPL", Name = "Hijack Template", Category = "General", TargetType = "Teacher", TemplateType = "Observation" },
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, templateMutation.StatusCode);
+
+        // Verify SQL after-state: ZERO mutations, ZERO misleading success audit logs, MutationDenied recorded
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var schoolAfter = await db.Schools.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == gfPrincipal.SchoolId.Value);
+            Assert.Equal(beforeMode, schoolAfter.ApprovalMode);
+            Assert.Equal(beforeSchoolName, schoolAfter.Name);
+            Assert.Equal(beforeSessionCount, await db.AcademicSessions.IgnoreQueryFilters().CountAsync());
+            Assert.Equal(beforeTemplateCount, await db.AssessmentTemplates.IgnoreQueryFilters().CountAsync());
+            Assert.Equal(beforePolicyAuditCount, await db.AuditLogs.AsNoTracking().CountAsync(a => a.Action == "SchoolSettings.ApprovalPolicyUpdated"));
+            Assert.True(await db.AuditLogs.AsNoTracking().AnyAsync(a => a.Action == "SupportAccess.MutationDenied" && a.SupportSessionId == session.Id));
+        }
+
+        // Legitimate platform-level read without support session still works
+        var orgsResp = await SendAuthorizedAsync(HttpMethod.Get, "/api/v1/organizations", adminToken);
+        Assert.Equal(HttpStatusCode.OK, orgsResp.StatusCode);
+
+        // Ending the support session WHILE X-Support-Session header is present must still succeed
+        var endResp = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/support-access/sessions/{session.Id}/end",
+            adminToken,
+            new EndSupportSessionRequest("A2 test complete"),
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.OK, endResp.StatusCode);
+
+        // Subsequent request with ended X-Support-Session must fail closed (403)
+        var afterEndResp = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            "/api/v1/audit",
+            adminToken,
+            supportSessionId: sid);
+        Assert.Equal(HttpStatusCode.Forbidden, afterEndResp.StatusCode);
+    }
+
     private async Task<int> CountAuditActionAsync(string action)
     {
         using var scope = _factory.Services.CreateScope();
