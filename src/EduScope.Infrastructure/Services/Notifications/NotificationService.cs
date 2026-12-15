@@ -258,8 +258,18 @@ public sealed class NotificationService : INotificationService
                 if (inst == null || inst.TenantId != entity.TenantId)
                     return false;
 
-                if (!ReviewEligibilityHelper.CanReadAssessmentInstance(inst, _tenantContext))
+                if (!await HasCurrentSchoolBranchScopeAsync(inst.TenantId, inst.SchoolId, inst.BranchId, userId, ct))
                     return false;
+
+                if (!ReviewEligibilityHelper.CanReadAssessmentInstance(inst, _tenantContext))
+                {
+                    // Allow legitimate same-school cross-branch explicit grant for assigned evaluator
+                    bool isAssignedEval = inst.EvaluatorUserId == userId ||
+                                          (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == userId);
+                    bool isSelfTeacher = ReviewEligibilityHelper.IsObservedTeacherSelf(inst, _tenantContext);
+                    if (!isAssignedEval || isSelfTeacher || !await HasExplicitBranchGrantAsync(userId, inst.TenantId, inst.SchoolId, inst.BranchId, ct))
+                        return false;
+                }
 
                 if (entity.Type == NotificationType.ReviewAwaitingAction)
                 {
@@ -279,6 +289,9 @@ public sealed class NotificationService : INotificationService
                     .FirstOrDefaultAsync(o => o.Id == entityId && !o.IsDeleted, ct);
 
                 if (occ == null || occ.TenantId != entity.TenantId)
+                    return false;
+
+                if (!await HasCurrentSchoolBranchScopeAsync(occ.TenantId, occ.SchoolId, occ.BranchId, userId, ct))
                     return false;
 
                 if (occ.AssigneeUserId == userId)
@@ -305,6 +318,9 @@ public sealed class NotificationService : INotificationService
                     .FirstOrDefaultAsync(c => c.Id == entityId && !c.IsDeleted, ct);
 
                 if (action == null || action.TenantId != entity.TenantId)
+                    return false;
+
+                if (!await HasCurrentSchoolBranchScopeAsync(action.TenantId, action.SchoolId, action.BranchId, userId, ct))
                     return false;
 
                 if (action.AssignedToUserId == userId || action.CreatedByUserId == userId)
@@ -351,16 +367,93 @@ public sealed class NotificationService : INotificationService
         {
             if (_tenantContext.TenantId != Guid.Empty)
                 query = query.Where(n => n.TenantId == _tenantContext.TenantId);
+            if (_tenantContext.SchoolId.HasValue)
+                query = query.Where(n => n.SchoolId == _tenantContext.SchoolId.Value);
+            return query;
         }
-        else
-        {
-            if (_tenantContext.TenantId == Guid.Empty)
-                return query.Where(_ => false);
 
-            query = query.Where(n => n.TenantId == _tenantContext.TenantId);
+        if (_tenantContext.TenantId == Guid.Empty)
+            return query.Where(_ => false);
+
+        query = query.Where(n => n.TenantId == _tenantContext.TenantId);
+
+        // Enforce current school boundary
+        if (_tenantContext.HasRole(SystemRole.Owner))
+        {
+            if (_tenantContext.SchoolId.HasValue)
+                query = query.Where(n => n.SchoolId == _tenantContext.SchoolId.Value);
+            return query;
         }
+
+        if (!_tenantContext.SchoolId.HasValue || _tenantContext.SchoolId.Value == Guid.Empty)
+            return query.Where(_ => false);
+
+        var currentSchoolId = _tenantContext.SchoolId.Value;
+        query = query.Where(n => n.SchoolId == currentSchoolId);
+
+        // School-level roles can access all branches within their authorized school
+        if (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead))
+            return query;
+
+        // Branch-scoped roles: enforce active branch or explicit active same-school UserScopeGrant
+        if (!_tenantContext.ActiveBranchId.HasValue || _tenantContext.ActiveBranchId.Value == Guid.Empty)
+            return query.Where(_ => false);
+
+        var currentBranchId = _tenantContext.ActiveBranchId.Value;
+        var nowUtc = DateTime.UtcNow;
+
+        query = query.Where(n =>
+            n.BranchId == currentBranchId ||
+            _context.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                !g.IsDeleted &&
+                g.IsActive &&
+                g.UserId == userId &&
+                g.TenantId == _tenantContext.TenantId &&
+                g.SchoolId == currentSchoolId &&
+                g.BranchId == n.BranchId &&
+                (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc)));
 
         return query;
+    }
+
+    private async Task<bool> HasCurrentSchoolBranchScopeAsync(Guid tenantId, Guid schoolId, Guid branchId, Guid userId, CancellationToken ct)
+    {
+        if (_tenantContext.IsPlatformAdmin)
+            return _tenantContext.TenantId == Guid.Empty || tenantId == _tenantContext.TenantId;
+
+        if (_tenantContext.TenantId == Guid.Empty || tenantId != _tenantContext.TenantId)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.Owner))
+            return !_tenantContext.SchoolId.HasValue || schoolId == _tenantContext.SchoolId.Value;
+
+        if (!_tenantContext.SchoolId.HasValue || schoolId != _tenantContext.SchoolId.Value)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead))
+            return true;
+
+        if (_tenantContext.ActiveBranchId.HasValue && branchId == _tenantContext.ActiveBranchId.Value)
+            return true;
+
+        return await HasExplicitBranchGrantAsync(userId, tenantId, schoolId, branchId, ct);
+    }
+
+    private async Task<bool> HasExplicitBranchGrantAsync(Guid userId, Guid tenantId, Guid schoolId, Guid branchId, CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        return await _context.UserScopeGrants.IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(g =>
+                !g.IsDeleted &&
+                g.IsActive &&
+                g.UserId == userId &&
+                g.TenantId == tenantId &&
+                g.SchoolId == schoolId &&
+                g.BranchId == branchId &&
+                (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc), ct);
     }
 
     private async Task<string?> ResolveUserTimeZoneAsync(CancellationToken ct)

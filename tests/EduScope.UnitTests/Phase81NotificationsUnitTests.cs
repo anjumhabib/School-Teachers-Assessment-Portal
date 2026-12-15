@@ -1,3 +1,6 @@
+using System.Net.Mail;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using EduScope.Application.Common.Helpers;
 using EduScope.Application.Interfaces;
 using EduScope.Domain.Enums;
@@ -97,5 +100,43 @@ public class Phase81NotificationsUnitTests
         Assert.True(result.IsDisabled);
         Assert.False(result.IsRetryable);
         Assert.Equal(NotificationFailureCategory.None, result.FailureCategory);
+    }
+
+    [Theory]
+    [InlineData(SmtpStatusCode.ServiceNotAvailable, true, NotificationFailureCategory.TransientNetwork)]
+    [InlineData(SmtpStatusCode.MailboxBusy, true, NotificationFailureCategory.TransientNetwork)]
+    [InlineData(SmtpStatusCode.LocalErrorInProcessing, true, NotificationFailureCategory.TransientNetwork)]
+    [InlineData(SmtpStatusCode.InsufficientStorage, true, NotificationFailureCategory.TransientNetwork)]
+    [InlineData(SmtpStatusCode.MailboxUnavailable, false, NotificationFailureCategory.InvalidRecipient)]
+    [InlineData(SmtpStatusCode.MailboxNameNotAllowed, false, NotificationFailureCategory.InvalidRecipient)]
+    [InlineData(SmtpStatusCode.TransactionFailed, false, NotificationFailureCategory.UnexpectedError)]
+    [InlineData(SmtpStatusCode.MustIssueStartTlsFirst, false, NotificationFailureCategory.ConfigurationError)]
+    public void SmtpClassifyFailure_Handles4xx5xxAndRedactsRawMessage(
+        SmtpStatusCode statusCode,
+        bool expectedRetryable,
+        NotificationFailureCategory expectedCategory)
+    {
+        const string secretMarker = "SYNTHETIC_SMTP_SECRET_UNIT_MARKER";
+        var ex = new SmtpException(statusCode, $"Remote server said: {secretMarker}");
+
+        var (retryable, category, safeMsg) = SmtpNotificationEmailSender.ClassifySmtpFailure(ex);
+
+        Assert.Equal(expectedRetryable, retryable);
+        Assert.Equal(expectedCategory, category);
+        Assert.DoesNotContain(secretMarker, safeMsg, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SmtpClassifyFailure_HandlesNetworkAndAuthInnerExceptions()
+    {
+        var netEx = new SmtpException("raw host detail", new SocketException((int)SocketError.TimedOut));
+        var (netRetry, netCat, _) = SmtpNotificationEmailSender.ClassifySmtpFailure(netEx);
+        Assert.True(netRetry);
+        Assert.Equal(NotificationFailureCategory.TransientNetwork, netCat);
+
+        var authEx = new SmtpException("raw auth detail", new AuthenticationException("bad secret"));
+        var (authRetry, authCat, _) = SmtpNotificationEmailSender.ClassifySmtpFailure(authEx);
+        Assert.False(authRetry);
+        Assert.Equal(NotificationFailureCategory.ConfigurationError, authCat);
     }
 }

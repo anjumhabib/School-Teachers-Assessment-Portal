@@ -432,7 +432,13 @@ public class Phase81NotificationsIntegrationTests : IClassFixture<EduScopeApiTes
                 .Where(m => m.UserId == bilal.Id && !m.IsDeleted)
                 .Select(m => m.TenantId)
                 .FirstAsync();
-            var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.TenantId == bilalTenantId);
+            var bilalIdentity = await db.Users.FirstAsync(u => u.Id == bilal.Id);
+            var branch = await db.Branches.IgnoreQueryFilters()
+                .Where(b => b.TenantId == bilalTenantId &&
+                            (!bilalIdentity.CurrentBranchId.HasValue || b.Id == bilalIdentity.CurrentBranchId.Value) &&
+                            !b.IsDeleted && b.IsActive)
+                .OrderBy(b => b.CreatedAtUtc)
+                .FirstAsync();
             tenantId = bilalTenantId;
             schoolId = branch.SchoolId;
             branchId = branch.Id;
