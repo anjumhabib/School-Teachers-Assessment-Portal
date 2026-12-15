@@ -500,9 +500,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
 
         var attachmentMap = await ResolveAndLinkAttachmentsAsync(
-            inst.TenantId,
-            "AssessmentResponse",
-            inst.Id,
+            inst,
             request.Responses.Select(r => r.AttachmentFileId),
             ct);
 
@@ -649,9 +647,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var existingResponseMap = inst.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.Last());
 
         var attachmentMap = await ResolveAndLinkAttachmentsAsync(
-            inst.TenantId,
-            "AssessmentResponse",
-            inst.Id,
+            inst,
             request.Responses.Select(r => r.AttachmentFileId),
             ct);
 
@@ -1798,43 +1794,27 @@ public class AssessmentExecutionService : IAssessmentExecutionService
     };
 
     private async Task<Dictionary<Guid, string>> ResolveAndLinkAttachmentsAsync(
-        Guid tenantId,
-        string parentEntityType,
-        Guid parentEntityId,
+        AssessmentInstance inst,
         IEnumerable<Guid?> fileIds,
         CancellationToken ct)
     {
-        var requested = fileIds
-            .Where(id => id.HasValue && id.Value != Guid.Empty)
-            .Select(id => id!.Value)
-            .Distinct()
-            .ToList();
+        var existingIds = inst.Responses
+            .Where(r => r.AttachmentFileId.HasValue && r.AttachmentFileId.Value != Guid.Empty)
+            .Select(r => r.AttachmentFileId!.Value)
+            .ToHashSet();
 
-        var result = new Dictionary<Guid, string>();
-        if (requested.Count == 0)
-            return result;
+        var linked = await EvidenceLinkingHelper.ValidateAndLinkAsync(
+            _context,
+            inst.TenantId,
+            inst.SchoolId,
+            inst.BranchId,
+            _tenantContext.UserId ?? Guid.Empty,
+            "AssessmentResponse",
+            inst.Id,
+            fileIds,
+            existingIds,
+            ct);
 
-        var files = await _context.FileAttachments
-            .IgnoreQueryFilters()
-            .Where(f => requested.Contains(f.Id) && f.TenantId == tenantId && !f.IsDeleted)
-            .ToListAsync(ct);
-
-        foreach (var file in files)
-        {
-            if (file.ParentEntityId.HasValue && file.ParentEntityId.Value != parentEntityId)
-                throw new InvalidOperationException("One or more referenced evidence files belong to another record.");
-
-            if (string.IsNullOrWhiteSpace(file.ParentEntityType))
-            {
-                file.ParentEntityType = parentEntityType;
-                file.ParentEntityId = parentEntityId;
-            }
-            result[file.Id] = file.OriginalFileName;
-        }
-
-        if (result.Count != requested.Count)
-            throw new InvalidOperationException("One or more referenced evidence files were not found or belong to another organization.");
-
-        return result;
+        return linked.ToDictionary(kv => kv.Key, kv => kv.Value.OriginalFileName);
     }
 }

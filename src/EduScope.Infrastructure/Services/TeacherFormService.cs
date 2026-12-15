@@ -238,7 +238,7 @@ public class TeacherFormService : ITeacherFormService
         form.CoveragePercentage = request.CoveragePercentage;
         form.Remarks = request.GeneralRemarks ?? string.Empty;
 
-        await SyncResponsesAsync(form, request.Responses, ct);
+        await SyncResponsesAsync(form, request.Responses, currentUserId, ct);
 
         await _context.SaveChangesAsync(ct);
 
@@ -280,7 +280,7 @@ public class TeacherFormService : ITeacherFormService
             throw new InvalidOperationException("This teacher form is already submitted.");
         }
 
-        await SyncResponsesAsync(form, request.Responses, ct);
+        await SyncResponsesAsync(form, request.Responses, currentUserId, ct);
 
         // Validation against criteria
         if (form.TemplateVersion?.Criteria != null)
@@ -385,38 +385,24 @@ public class TeacherFormService : ITeacherFormService
             form.TemplateVersion?.Template?.Code ?? string.Empty);
     }
 
-    private async Task SyncResponsesAsync(TeacherForm form, List<TeacherFormResponseItem> incomingResponses, CancellationToken ct)
+    private async Task SyncResponsesAsync(TeacherForm form, List<TeacherFormResponseItem> incomingResponses, Guid currentUserId, CancellationToken ct)
     {
-        var requestedFileIds = incomingResponses
+        var existingParentFileIds = form.Responses
             .Where(r => r.AttachmentFileId.HasValue && r.AttachmentFileId.Value != Guid.Empty)
             .Select(r => r.AttachmentFileId!.Value)
-            .Distinct()
-            .ToList();
+            .ToHashSet();
 
-        var fileMap = new Dictionary<Guid, Domain.Entities.Storage.FileAttachment>();
-        if (requestedFileIds.Count > 0)
-        {
-            var files = await _context.FileAttachments
-                .IgnoreQueryFilters()
-                .Where(f => requestedFileIds.Contains(f.Id) && f.TenantId == form.TenantId && !f.IsDeleted)
-                .ToListAsync(ct);
-
-            foreach (var f in files)
-            {
-                if (f.ParentEntityId.HasValue && f.ParentEntityId.Value != form.Id)
-                    throw new InvalidOperationException("One or more referenced attachment files belong to another record.");
-
-                if (string.IsNullOrWhiteSpace(f.ParentEntityType))
-                {
-                    f.ParentEntityType = "TeacherFormResponse";
-                    f.ParentEntityId = form.Id;
-                }
-                fileMap[f.Id] = f;
-            }
-
-            if (fileMap.Count != requestedFileIds.Count)
-                throw new InvalidOperationException("One or more referenced attachment files were not found or belong to another organization.");
-        }
+        var fileMap = await EvidenceLinkingHelper.ValidateAndLinkAsync(
+            _context,
+            form.TenantId,
+            form.SchoolId,
+            form.BranchId,
+            currentUserId,
+            "TeacherFormResponse",
+            form.Id,
+            incomingResponses.Select(r => r.AttachmentFileId),
+            existingParentFileIds,
+            ct);
 
         var existingMap = form.Responses.GroupBy(r => r.CriterionId).ToDictionary(g => g.Key, g => g.First());
 
@@ -453,7 +439,11 @@ public class TeacherFormService : ITeacherFormService
                     AttachmentFileId = item.AttachmentFileId,
                     AttachmentFileName = resolvedFileName
                 };
-                form.Responses.Add(newResp);
+                _context.TeacherFormResponses.Add(newResp);
+                if (!form.Responses.Contains(newResp))
+                {
+                    form.Responses.Add(newResp);
+                }
             }
         }
     }

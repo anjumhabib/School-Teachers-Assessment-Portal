@@ -196,7 +196,8 @@ public class Phase82EvidenceStorageIntegrationTests : IClassFixture<EduScopeApiT
                 ScheduledDate = DateTime.UtcNow.Date,
                 DueDate = DateTime.UtcNow.Date.AddDays(2),
                 Status = TaskOccurrenceStatus.Scheduled,
-                Title = "TSK-802 Obs Evidence Test"
+                Title = "TSK-802 Obs Evidence Test",
+                IdempotencyKey = Guid.NewGuid().ToString("N")
             };
             db.TaskOccurrences.Add(occ);
 
@@ -258,10 +259,14 @@ public class Phase82EvidenceStorageIntegrationTests : IClassFixture<EduScopeApiT
         {
             using var scope = _factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var responses = await db.AssessmentResponses.IgnoreQueryFilters()
+                .Where(r => r.AssessmentInstanceId == instanceId)
+                .ToListAsync();
+            if (responses.Count > 0) db.AssessmentResponses.RemoveRange(responses);
             var inst = await db.AssessmentInstances.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == instanceId);
-            if (inst != null) inst.IsDeleted = true;
+            if (inst != null) db.AssessmentInstances.Remove(inst);
             var occ = await db.TaskOccurrences.IgnoreQueryFilters().FirstOrDefaultAsync(o => o.Id == occurrenceId);
-            if (occ != null) occ.IsDeleted = true;
+            if (occ != null) db.TaskOccurrences.Remove(occ);
             await db.SaveChangesAsync();
         }
     }
@@ -345,6 +350,219 @@ public class Phase82EvidenceStorageIntegrationTests : IClassFixture<EduScopeApiT
 
             var reloaded = await db.FileAttachments.IgnoreQueryFilters().AsNoTracking().FirstAsync(f => f.Id == orphanId);
             Assert.True(reloaded.IsDeleted);
+        }
+    }
+
+    [Fact]
+    public async Task AttachmentOwnershipAndParentLinking_EnforcesInvariantsAcrossModules()
+    {
+        var sanaToken = await GetTokenAsync("sana@greenfield.edu.pk");
+        var farahToken = await GetTokenAsync("farah@greenfield.edu.pk");
+        var otherTenantToken = await GetTokenAsync("coordinator@beacon.edu.pk");
+        var ayeshaToken = await GetTokenAsync("ayesha@greenfield.edu.pk");
+        var principalToken = await GetTokenAsync("nadia@greenfield.edu.pk");
+
+        // Sana (User A) uploads an unlinked file
+        var upResp = await UploadFileAsync(sanaToken, "ownership_test.pdf", "application/pdf", ValidPdf);
+        upResp.EnsureSuccessStatusCode();
+        var fileId = (await upResp.Content.ReadFromJsonAsync<ApiResponse<FileUploadResponseDto>>())!.Data!.FileId;
+
+        Guid occAId = Guid.Empty, instAId = Guid.Empty;
+        Guid occBId = Guid.Empty, instBId = Guid.Empty;
+        Guid formAId = Guid.Empty;
+        Guid critId = Guid.Empty;
+        Guid tenantId = Guid.Empty;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var sana = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Email == "sana@greenfield.edu.pk");
+            var farah = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Email == "farah@greenfield.edu.pk");
+            var ayesha = await db.DomainUsers.IgnoreQueryFilters().FirstAsync(u => u.Email == "ayesha@greenfield.edu.pk");
+            tenantId = sana.CurrentTenantId!.Value;
+            var schoolId = sana.CurrentSchoolId!.Value;
+            var branchId = sana.CurrentBranchId!.Value;
+
+            var tv = await db.TemplateVersions.IgnoreQueryFilters()
+                .Include(v => v.Criteria)
+                .FirstAsync(v => v.TenantId == tenantId && v.Status == TemplateStatus.Published &&
+                                 v.Criteria.Any(c => c.ScoringMode != CriterionScoringMode.NoneGroup));
+            critId = tv.Criteria.First(c => c.ScoringMode != CriterionScoringMode.NoneGroup).Id;
+
+            var occA = new TaskOccurrence
+            {
+                TenantId = tenantId, SchoolId = schoolId, BranchId = branchId, TemplateVersionId = tv.Id,
+                AssigneeUserId = sana.Id, TargetType = AssessmentTargetType.Teacher, TargetId = ayesha.Id,
+                TargetName = ayesha.FullName, ScheduledDate = DateTime.UtcNow.Date, DueDate = DateTime.UtcNow.Date.AddDays(2),
+                Status = TaskOccurrenceStatus.Scheduled, Title = "B1 Test Occ A", IdempotencyKey = Guid.NewGuid().ToString("N")
+            };
+            var occB = new TaskOccurrence
+            {
+                TenantId = tenantId, SchoolId = schoolId, BranchId = branchId, TemplateVersionId = tv.Id,
+                AssigneeUserId = farah.Id, TargetType = AssessmentTargetType.Teacher, TargetId = ayesha.Id,
+                TargetName = ayesha.FullName, ScheduledDate = DateTime.UtcNow.Date, DueDate = DateTime.UtcNow.Date.AddDays(2),
+                Status = TaskOccurrenceStatus.Scheduled, Title = "B1 Test Occ B", IdempotencyKey = Guid.NewGuid().ToString("N")
+            };
+            db.TaskOccurrences.AddRange(occA, occB);
+
+            var instA = new AssessmentInstance
+            {
+                TenantId = tenantId, SchoolId = schoolId, BranchId = branchId, TaskOccurrenceId = occA.Id,
+                TemplateVersionId = tv.Id, EvaluatorUserId = sana.Id, TargetType = AssessmentTargetType.Teacher,
+                TargetId = ayesha.Id, Status = AssessmentStatus.Draft
+            };
+            var instB = new AssessmentInstance
+            {
+                TenantId = tenantId, SchoolId = schoolId, BranchId = branchId, TaskOccurrenceId = occB.Id,
+                TemplateVersionId = tv.Id, EvaluatorUserId = farah.Id, TargetType = AssessmentTargetType.Teacher,
+                TargetId = ayesha.Id, Status = AssessmentStatus.Draft
+            };
+            db.AssessmentInstances.AddRange(instA, instB);
+
+            var formA = new Domain.Entities.Quality.TeacherForm
+            {
+                TenantId = tenantId, SchoolId = schoolId, BranchId = branchId, TemplateVersionId = tv.Id,
+                TeacherUserId = ayesha.Id, TeacherName = ayesha.FullName, Title = "B1 Teacher Form A", Status = "Draft"
+            };
+            db.TeacherForms.Add(formA);
+
+            await db.SaveChangesAsync();
+            occAId = occA.Id; instAId = instA.Id;
+            occBId = occB.Id; instBId = instB.Id;
+            formAId = formA.Id;
+        }
+
+        try
+        {
+            // 1. User B (Farah, same tenant) attempts to link User A's (Sana) unlinked upload -> DENIED
+            using (var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/assessments/{instBId}/draft"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", farahToken);
+                req.Content = JsonContent.Create(new SaveAssessmentDraftRequest
+                {
+                    InstanceId = instBId,
+                    Responses = [new SaveResponseInput { CriterionId = critId, NumericScore = 3, AttachmentFileId = fileId }]
+                });
+                var resp = await _client.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"Expected 400, got {(int)resp.StatusCode} ({resp.StatusCode}) for {resp.RequestMessage?.Method} {resp.RequestMessage?.RequestUri}: {body}");
+            }
+
+            // Verify SQL state unchanged: ParentEntityId is still null
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var f = await db.FileAttachments.IgnoreQueryFilters().AsNoTracking().FirstAsync(x => x.Id == fileId);
+                Assert.Null(f.ParentEntityId);
+                Assert.Null(f.ParentEntityType);
+            }
+
+            // 2. User A (Sana) links her own upload to Assessment A -> SUCCEEDS
+            using (var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/assessments/{instAId}/draft"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sanaToken);
+                req.Content = JsonContent.Create(new SaveAssessmentDraftRequest
+                {
+                    InstanceId = instAId,
+                    Responses = [new SaveResponseInput { CriterionId = critId, NumericScore = 4, AttachmentFileId = fileId }]
+                });
+                var resp = await _client.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                Assert.True(resp.StatusCode == HttpStatusCode.OK, $"Expected 200, got {(int)resp.StatusCode} ({resp.StatusCode}): {body}");
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var f = await db.FileAttachments.IgnoreQueryFilters().AsNoTracking().FirstAsync(x => x.Id == fileId);
+                Assert.Equal("AssessmentResponse", f.ParentEntityType);
+                Assert.Equal(instAId, f.ParentEntityId);
+            }
+
+            // 3. Assessment B cannot claim attachment already linked to Assessment A
+            using (var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/assessments/{instBId}/draft"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", farahToken);
+                req.Content = JsonContent.Create(new SaveAssessmentDraftRequest
+                {
+                    InstanceId = instBId,
+                    Responses = [new SaveResponseInput { CriterionId = critId, NumericScore = 2, AttachmentFileId = fileId }]
+                });
+                var resp = await _client.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"Expected 400, got {(int)resp.StatusCode} ({resp.StatusCode}) for {resp.RequestMessage?.Method} {resp.RequestMessage?.RequestUri}: {body}");
+            }
+
+            // 4. Teacher Form: Ayesha cannot link Sana's file; Ayesha can link her own uploaded file
+            using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/teacher-forms/{formAId}/draft"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ayeshaToken);
+                req.Content = JsonContent.Create(new SaveTeacherFormDraftRequest
+                {
+                    Responses = [new TeacherFormResponseItem { CriterionId = critId, NumericScore = 3, AttachmentFileId = fileId }]
+                });
+                var resp = await _client.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"Expected 400, got {(int)resp.StatusCode} ({resp.StatusCode}) for {resp.RequestMessage?.Method} {resp.RequestMessage?.RequestUri}: {body}");
+            }
+
+            var ayeshaUp = await UploadFileAsync(ayeshaToken, "teacher_form_ev.pdf", "application/pdf", ValidPdf);
+            ayeshaUp.EnsureSuccessStatusCode();
+            var ayeshaFileId = (await ayeshaUp.Content.ReadFromJsonAsync<ApiResponse<FileUploadResponseDto>>())!.Data!.FileId;
+
+            using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/teacher-forms/{formAId}/draft"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ayeshaToken);
+                req.Content = JsonContent.Create(new SaveTeacherFormDraftRequest
+                {
+                    Responses = [new TeacherFormResponseItem { CriterionId = critId, NumericScore = 4, AttachmentFileId = ayeshaFileId }]
+                });
+                var resp = await _client.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                Assert.True(resp.StatusCode == HttpStatusCode.OK, $"Expected 200, got {(int)resp.StatusCode} ({resp.StatusCode}): {body}");
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+                var f = await db.FileAttachments.IgnoreQueryFilters().AsNoTracking().FirstAsync(x => x.Id == ayeshaFileId);
+                Assert.Equal("TeacherFormResponse", f.ParentEntityType);
+                Assert.Equal(formAId, f.ParentEntityId);
+            }
+
+            // 5. Cross-tenant user cannot download either file
+            Assert.Equal(HttpStatusCode.NotFound, (await GetWithTokenAsync($"/api/v1/attachments/{fileId}", otherTenantToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await GetWithTokenAsync($"/api/v1/attachments/{ayeshaFileId}", otherTenantToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await GetWithTokenAsync($"/api/v1/attachments/{ayeshaFileId}", principalToken)).StatusCode);
+        }
+        finally
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var resps = await db.AssessmentResponses.IgnoreQueryFilters()
+                .Where(r => r.AssessmentInstanceId == instAId || r.AssessmentInstanceId == instBId)
+                .ToListAsync();
+            if (resps.Count > 0) db.AssessmentResponses.RemoveRange(resps);
+
+            var insts = await db.AssessmentInstances.IgnoreQueryFilters()
+                .Where(i => i.Id == instAId || i.Id == instBId)
+                .ToListAsync();
+            if (insts.Count > 0) db.AssessmentInstances.RemoveRange(insts);
+
+            var occs = await db.TaskOccurrences.IgnoreQueryFilters()
+                .Where(o => o.Id == occAId || o.Id == occBId)
+                .ToListAsync();
+            if (occs.Count > 0) db.TaskOccurrences.RemoveRange(occs);
+
+            var formResps = await db.TeacherFormResponses.IgnoreQueryFilters()
+                .Where(r => r.TeacherFormId == formAId)
+                .ToListAsync();
+            if (formResps.Count > 0) db.TeacherFormResponses.RemoveRange(formResps);
+
+            var form = await db.TeacherForms.IgnoreQueryFilters().FirstOrDefaultAsync(f => f.Id == formAId);
+            if (form != null) db.TeacherForms.Remove(form);
+
+            await db.SaveChangesAsync();
         }
     }
 }
