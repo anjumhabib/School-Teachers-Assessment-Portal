@@ -30,7 +30,13 @@ public sealed class NotificationReminderService : INotificationReminderService
     {
         int enqueuedCount = 0;
 
-        // Load branch timezones (with tenant fallback)
+        // Load school policies & branch timezones (with school/tenant fallback)
+        var schoolPolicies = await _context.Schools
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => !s.IsDeleted && s.IsActive)
+            .ToDictionaryAsync(s => s.Id, ct);
+
         var branchTimeZones = await _context.Branches
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -38,6 +44,7 @@ public sealed class NotificationReminderService : INotificationReminderService
             .Select(b => new
             {
                 b.Id,
+                b.SchoolId,
                 b.TimeZoneId,
                 TenantTimeZoneId = b.Tenant != null ? b.Tenant.TimeZoneId : null
             })
@@ -45,7 +52,9 @@ public sealed class NotificationReminderService : INotificationReminderService
                 b => b.Id,
                 b => !string.IsNullOrWhiteSpace(b.TimeZoneId) && !string.Equals(b.TimeZoneId, "UTC", StringComparison.OrdinalIgnoreCase)
                     ? b.TimeZoneId
-                    : (!string.IsNullOrWhiteSpace(b.TenantTimeZoneId) ? b.TenantTimeZoneId! : SchoolDateTimeHelper.DefaultTimeZoneId),
+                    : (schoolPolicies.TryGetValue(b.SchoolId, out var sch) && !string.IsNullOrWhiteSpace(sch.TimeZoneId)
+                        ? sch.TimeZoneId
+                        : (!string.IsNullOrWhiteSpace(b.TenantTimeZoneId) ? b.TenantTimeZoneId! : SchoolDateTimeHelper.DefaultTimeZoneId)),
                 ct);
 
         // 1. TaskOccurrences: Upcoming due (due tomorrow) & Overdue (dueDate < localToday)
@@ -61,15 +70,19 @@ public sealed class NotificationReminderService : INotificationReminderService
 
         foreach (var occ in activeTasks)
         {
+            schoolPolicies.TryGetValue(occ.SchoolId, out var policy);
+            bool enableDueSoon = policy?.EnableDueTomorrowReminders ?? true;
+            bool enableOverdue = policy?.EnableOverdueReminders ?? true;
+            int leadDays = policy?.ReminderLeadDays > 0 ? policy.ReminderLeadDays : 1;
+            int escalationDays = policy?.OverdueEscalationDays > 0 ? policy.OverdueEscalationDays : 3;
+            string escalationRole = policy?.EscalationRecipientRole ?? "Principal";
+
             var tzId = branchTimeZones.GetValueOrDefault(occ.BranchId, SchoolDateTimeHelper.DefaultTimeZoneId);
             var localToday = SchoolDateTimeHelper.GetLocalToday(tzId, _timeProvider);
             var dueDate = occ.DueDate.Date;
 
-            if (dueDate == localToday.AddDays(1))
+            if (enableDueSoon && dueDate == localToday.AddDays(leadDays))
             {
-                var eventKeyPrefix = NotificationFormattingHelper.BuildReminderEventKey(
-                    "due-soon", "task", occ.Id, dueDate, occ.AssigneeUserId);
-
                 await _dispatcher.EnqueueAsync(new NotificationDispatchRequest
                 {
                     TenantId = occ.TenantId,
@@ -77,7 +90,7 @@ public sealed class NotificationReminderService : INotificationReminderService
                     BranchId = occ.BranchId,
                     RecipientUserIds = new[] { occ.AssigneeUserId },
                     Type = NotificationType.AssignmentDueSoon,
-                    Title = "Assessment due tomorrow",
+                    Title = leadDays == 1 ? "Assessment due tomorrow" : $"Assessment due in {leadDays} days",
                     Message = $"{occ.Title} for {occ.TargetName} is due on {dueDate:MMM d, yyyy}.",
                     RelatedEntityType = "TaskOccurrence",
                     RelatedEntityId = occ.Id,
@@ -86,7 +99,7 @@ public sealed class NotificationReminderService : INotificationReminderService
                 }, ct);
                 enqueuedCount++;
             }
-            else if (dueDate < localToday)
+            else if (enableOverdue && dueDate < localToday)
             {
                 await _dispatcher.EnqueueAsync(new NotificationDispatchRequest
                 {
@@ -103,6 +116,30 @@ public sealed class NotificationReminderService : INotificationReminderService
                     EventKeyPrefix = $"task-overdue:{occ.Id:N}:{dueDate:yyyyMMdd}"
                 }, ct);
                 enqueuedCount++;
+
+                if (dueDate <= localToday.AddDays(-escalationDays))
+                {
+                    var escalationRecipients = await ResolveEscalationRecipientsAsync(
+                        occ.TenantId, occ.SchoolId, occ.BranchId, occ.AssigneeUserId, escalationRole, ct);
+                    if (escalationRecipients.Count > 0)
+                    {
+                        await _dispatcher.EnqueueAsync(new NotificationDispatchRequest
+                        {
+                            TenantId = occ.TenantId,
+                            SchoolId = occ.SchoolId,
+                            BranchId = occ.BranchId,
+                            RecipientUserIds = escalationRecipients,
+                            Type = NotificationType.AssignmentOverdue,
+                            Title = "Overdue assessment escalation",
+                            Message = $"{occ.Title} for {occ.TargetName} has been overdue since {dueDate:MMM d, yyyy}.",
+                            RelatedEntityType = "TaskOccurrence",
+                            RelatedEntityId = occ.Id,
+                            DestinationUrl = $"/tasks/{occ.Id}",
+                            EventKeyPrefix = $"task-escalation:{occ.Id:N}:{dueDate:yyyyMMdd}:d{escalationDays}"
+                        }, ct);
+                        enqueuedCount++;
+                    }
+                }
             }
         }
 
@@ -119,11 +156,16 @@ public sealed class NotificationReminderService : INotificationReminderService
 
         foreach (var action in activeActions)
         {
+            schoolPolicies.TryGetValue(action.SchoolId, out var policy);
+            if (policy is { EnableCorrectiveActionReminders: false })
+                continue;
+
+            int leadDays = policy?.ReminderLeadDays > 0 ? policy.ReminderLeadDays : 1;
             var tzId = branchTimeZones.GetValueOrDefault(action.BranchId, SchoolDateTimeHelper.DefaultTimeZoneId);
             var localToday = SchoolDateTimeHelper.GetLocalToday(tzId, _timeProvider);
             var dueDate = action.DueDate.Date;
 
-            if (dueDate == localToday.AddDays(1))
+            if (dueDate == localToday.AddDays(leadDays))
             {
                 await _dispatcher.EnqueueAsync(new NotificationDispatchRequest
                 {
@@ -177,6 +219,9 @@ public sealed class NotificationReminderService : INotificationReminderService
 
         foreach (var obs in unacknowledgedObservations)
         {
+            schoolPolicies.TryGetValue(obs.SchoolId, out var policy);
+            if (policy is { EnableAcknowledgementReminders: false })
+                continue;
             var tzId = branchTimeZones.GetValueOrDefault(obs.BranchId, SchoolDateTimeHelper.DefaultTimeZoneId);
             var tz = SchoolDateTimeHelper.ResolveTimeZone(tzId);
             var localToday = SchoolDateTimeHelper.GetLocalToday(tzId, _timeProvider);
@@ -219,5 +264,58 @@ public sealed class NotificationReminderService : INotificationReminderService
         }
 
         return enqueuedCount;
+    }
+
+    private async Task<List<Guid>> ResolveEscalationRecipientsAsync(
+        Guid tenantId,
+        Guid schoolId,
+        Guid branchId,
+        Guid excludeUserId,
+        string escalationRole,
+        CancellationToken ct)
+    {
+        bool includePrincipal = escalationRole is "Principal" or "Both";
+        bool includeSeniorCoord = escalationRole is "SeniorCoordinator" or "Both";
+
+        var recipients = new HashSet<Guid>();
+
+        if (includePrincipal)
+        {
+            var principals = await _context.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => u.IsActive &&
+                            u.CurrentTenantId == tenantId &&
+                            u.CurrentSchoolId == schoolId &&
+                            u.Id != excludeUserId &&
+                            _context.UserTenantMemberships.Any(m =>
+                                !m.IsDeleted && m.IsActive && m.UserId == u.Id && m.TenantId == tenantId &&
+                                (m.PrimaryRole == SystemRole.Principal || m.PrimaryRole == SystemRole.AcademicHead)))
+                .Select(u => u.Id)
+                .ToListAsync(ct);
+
+            foreach (var p in principals) recipients.Add(p);
+        }
+
+        if (includeSeniorCoord)
+        {
+            var seniorCoords = await _context.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => u.IsActive &&
+                            u.CurrentTenantId == tenantId &&
+                            u.CurrentSchoolId == schoolId &&
+                            u.CurrentBranchId == branchId &&
+                            u.Id != excludeUserId &&
+                            _context.UserTenantMemberships.Any(m =>
+                                !m.IsDeleted && m.IsActive && m.UserId == u.Id && m.TenantId == tenantId &&
+                                (m.PrimaryRole == SystemRole.SeniorCoordinator || m.PrimaryRole == SystemRole.HOD)))
+                .Select(u => u.Id)
+                .ToListAsync(ct);
+
+            foreach (var sc in seniorCoords) recipients.Add(sc);
+        }
+
+        return recipients.ToList();
     }
 }

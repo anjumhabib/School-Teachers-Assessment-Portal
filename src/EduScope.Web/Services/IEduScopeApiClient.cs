@@ -47,6 +47,20 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<SchoolDto>?>(null);
     Task<ApiResponse<SchoolDto>?> UpdateSchoolReleasePolicyAsync(Guid schoolId, string observationReleaseMode, CancellationToken cancellationToken = default)
         => Task.FromResult<ApiResponse<SchoolDto>?>(null);
+    Task<SchoolSettingsDto?> GetSchoolSettingsAsync(Guid schoolId, CancellationToken cancellationToken = default)
+        => Task.FromResult<SchoolSettingsDto?>(null);
+    Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolProfileAsync(Guid schoolId, UpdateSchoolProfileRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolSettingsDto>?>(null);
+    Task<ApiResponse<SchoolSettingsDto>?> UploadSchoolLogoAsync(Guid schoolId, Stream fileStream, string fileName, string contentType, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolSettingsDto>?>(null);
+    Task<ApiResponse<SchoolSettingsDto>?> RemoveSchoolLogoAsync(Guid schoolId, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolSettingsDto>?>(null);
+    Task<(byte[] bytes, string contentType, string fileName)?> DownloadSchoolLogoAsync(Guid schoolId, CancellationToken cancellationToken = default)
+        => Task.FromResult<(byte[] bytes, string contentType, string fileName)?>(null);
+    Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolDeadlinesPolicyAsync(Guid schoolId, UpdateSchoolDeadlinesPolicyRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolSettingsDto>?>(null);
+    Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolNotificationPolicyAsync(Guid schoolId, UpdateSchoolNotificationPolicyRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SchoolSettingsDto>?>(null);
     Task<IReadOnlyList<BranchDto>> GetBranchesAsync(Guid? schoolId = null, Guid? tenantId = null, CancellationToken cancellationToken = default);
     Task<ApiResponse<BranchDto>?> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default);
 

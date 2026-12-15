@@ -167,6 +167,16 @@ public class AssignmentPlanService : IAssignmentPlanService
             ? $"{gradeName}{(string.IsNullOrEmpty(sectionName) ? "" : $"-{sectionName}")}{(string.IsNullOrEmpty(subjectName) ? "" : $" · {subjectName}")}".Trim()
             : template.Category;
 
+        var schoolPolicy = await _context.Schools.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Id == schoolId && !s.IsDeleted)
+            .Select(s => new { s.DefaultDueDaysOffset, s.WorkingDays, s.HolidaysJson })
+            .FirstOrDefaultAsync(ct);
+
+        int resolvedDueDaysOffset = request.DueDaysOffset > 0
+            ? request.DueDaysOffset
+            : (schoolPolicy?.DefaultDueDaysOffset > 0 ? schoolPolicy.DefaultDueDaysOffset : 2);
+
         var plan = new AssignmentPlan
         {
             TenantId = tenantId,
@@ -189,7 +199,7 @@ public class AssignmentPlanService : IAssignmentPlanService
             Frequency = frequency,
             StartDate = request.StartDate.Date,
             EndDate = request.EndDate?.Date,
-            DueDaysOffset = request.DueDaysOffset > 0 ? request.DueDaysOffset : 2,
+            DueDaysOffset = resolvedDueDaysOffset,
             IsActive = true,
             Status = "Active",
             RecurrenceRuleJson = request.RecurrenceRuleJson
@@ -782,7 +792,15 @@ public class AssignmentPlanService : IAssignmentPlanService
             return null;
         }
 
-        DateTime dueDate = _recurrenceService.CalculateDueDate(scheduledDate, plan.DueDaysOffset);
+        var schoolCalendar = await _context.Schools.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Id == plan.SchoolId && !s.IsDeleted)
+            .Select(s => new { s.WorkingDays, s.HolidaysJson })
+            .FirstOrDefaultAsync(ct);
+
+        var workingDays = SchoolSettingsPolicyHelper.ParseWorkingDays(schoolCalendar?.WorkingDays);
+        var holidays = SchoolSettingsPolicyHelper.ParseHolidays(schoolCalendar?.HolidaysJson);
+        DateTime dueDate = _recurrenceService.CalculateDueDate(scheduledDate, plan.DueDaysOffset, holidays, workingDays);
 
         string targetName = plan.TargetType switch
         {

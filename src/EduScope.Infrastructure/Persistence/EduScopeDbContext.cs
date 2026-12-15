@@ -417,6 +417,17 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.HasIndex(f => new { f.TenantId, f.IsDeleted, f.CreatedAtUtc });
         });
 
+        modelBuilder.Entity<School>(b =>
+        {
+            b.Property(s => s.ContactEmail).HasMaxLength(200);
+            b.Property(s => s.ContactPhone).HasMaxLength(50);
+            b.Property(s => s.Address).HasMaxLength(500);
+            b.Property(s => s.TimeZoneId).HasMaxLength(100);
+            b.Property(s => s.WorkingDays).HasMaxLength(64);
+            b.Property(s => s.HolidaysJson).HasMaxLength(4000);
+            b.Property(s => s.EscalationRecipientRole).HasMaxLength(32);
+        });
+
         // Global Query Filters for Tenancy and Soft Delete
         Guid currentTenantId = _tenantContext?.TenantId ?? Guid.Empty;
         bool isPlatformAdmin = _tenantContext?.IsPlatformAdmin ?? false;

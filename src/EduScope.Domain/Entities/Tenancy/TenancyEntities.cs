@@ -23,9 +23,27 @@ public class School : AuditableEntity, ITenantScopedEntity
     public string Name { get; set; } = string.Empty;
     public string Code { get; set; } = string.Empty;
     public string? LogoUrl { get; set; }
+    public Guid? LogoFileId { get; set; }
+    public string? ContactEmail { get; set; }
+    public string? ContactPhone { get; set; }
+    public string? Address { get; set; }
+    public string TimeZoneId { get; set; } = "Pakistan Standard Time";
     public bool IsActive { get; set; } = true;
     public ApprovalMode ApprovalMode { get; set; } = ApprovalMode.SingleTier;
     public ObservationReleaseMode ObservationReleaseMode { get; set; } = ObservationReleaseMode.AutoOnApproval;
+
+    // Phase 8.3: Deadlines, Working Days & Notification Escalation Policies
+    public int DefaultDueDaysOffset { get; set; } = 2;
+    public string WorkingDays { get; set; } = "Mon,Tue,Wed,Thu,Fri";
+    public string? HolidaysJson { get; set; }
+
+    public bool EnableDueTomorrowReminders { get; set; } = true;
+    public bool EnableOverdueReminders { get; set; } = true;
+    public bool EnableAcknowledgementReminders { get; set; } = true;
+    public bool EnableCorrectiveActionReminders { get; set; } = true;
+    public int ReminderLeadDays { get; set; } = 1;
+    public int OverdueEscalationDays { get; set; } = 3;
+    public string EscalationRecipientRole { get; set; } = "Principal";
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
 }

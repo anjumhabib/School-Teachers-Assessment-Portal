@@ -21,6 +21,56 @@ public record UpdateSchoolReleasePolicyRequest(
     string ObservationReleaseMode
 );
 
+public record SchoolSettingsDto(
+    Guid SchoolId,
+    Guid TenantId,
+    string Name,
+    string Code,
+    string? ContactEmail,
+    string? ContactPhone,
+    string? Address,
+    string TimeZoneId,
+    string? LogoUrl,
+    Guid? LogoFileId,
+    string ApprovalMode,
+    string ObservationReleaseMode,
+    int DefaultDueDaysOffset,
+    IReadOnlyList<string> WorkingDays,
+    IReadOnlyList<string> Holidays,
+    bool EnableDueTomorrowReminders,
+    bool EnableOverdueReminders,
+    bool EnableAcknowledgementReminders,
+    bool EnableCorrectiveActionReminders,
+    int ReminderLeadDays,
+    int OverdueEscalationDays,
+    string EscalationRecipientRole,
+    bool CanEdit
+);
+
+public record UpdateSchoolProfileRequest(
+    string Name,
+    string? ContactEmail,
+    string? ContactPhone,
+    string? Address,
+    string TimeZoneId
+);
+
+public record UpdateSchoolDeadlinesPolicyRequest(
+    int DefaultDueDaysOffset,
+    IReadOnlyList<string> WorkingDays,
+    IReadOnlyList<string>? Holidays
+);
+
+public record UpdateSchoolNotificationPolicyRequest(
+    bool EnableDueTomorrowReminders,
+    bool EnableOverdueReminders,
+    bool EnableAcknowledgementReminders,
+    bool EnableCorrectiveActionReminders,
+    int ReminderLeadDays,
+    int OverdueEscalationDays,
+    string EscalationRecipientRole
+);
+
 public record CreateSchoolRequest(
     Guid TenantId,
     string Name,

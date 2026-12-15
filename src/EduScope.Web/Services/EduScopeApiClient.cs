@@ -261,6 +261,109 @@ public class EduScopeApiClient : IEduScopeApiClient
         }
     }
 
+    public async Task<SchoolSettingsDto?> GetSchoolSettingsAsync(Guid schoolId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/schools/{schoolId}/settings", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<SchoolSettingsDto>>(cancellationToken: cancellationToken);
+            return result?.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to get school settings for '{SchoolId}'", schoolId);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolProfileAsync(Guid schoolId, UpdateSchoolProfileRequest request, CancellationToken cancellationToken = default)
+        => await PutSchoolSettingsAsync($"/api/v1/schools/{schoolId}/profile", request, cancellationToken);
+
+    public async Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolDeadlinesPolicyAsync(Guid schoolId, UpdateSchoolDeadlinesPolicyRequest request, CancellationToken cancellationToken = default)
+        => await PutSchoolSettingsAsync($"/api/v1/schools/{schoolId}/deadlines-policy", request, cancellationToken);
+
+    public async Task<ApiResponse<SchoolSettingsDto>?> UpdateSchoolNotificationPolicyAsync(Guid schoolId, UpdateSchoolNotificationPolicyRequest request, CancellationToken cancellationToken = default)
+        => await PutSchoolSettingsAsync($"/api/v1/schools/{schoolId}/notification-policy", request, cancellationToken);
+
+    public async Task<ApiResponse<SchoolSettingsDto>?> UploadSchoolLogoAsync(Guid schoolId, Stream fileStream, string fileName, string contentType, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            using var streamContent = new StreamContent(fileStream);
+            streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+            content.Add(streamContent, "file", fileName);
+
+            var response = await _httpClient.PostAsync($"/api/v1/schools/{schoolId}/logo", content, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SchoolSettingsDto>.Fail($"Logo upload failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolSettingsDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upload logo for school '{SchoolId}'", schoolId);
+            return ApiResponse<SchoolSettingsDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse<SchoolSettingsDto>?> RemoveSchoolLogoAsync(Guid schoolId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.DeleteAsync($"/api/v1/schools/{schoolId}/logo", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SchoolSettingsDto>.Fail($"Logo removal failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolSettingsDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove logo for school '{SchoolId}'", schoolId);
+            return ApiResponse<SchoolSettingsDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<(byte[] bytes, string contentType, string fileName)?> DownloadSchoolLogoAsync(Guid schoolId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/schools/{schoolId}/logo", cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/png";
+            var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                           ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                           ?? "school-logo.png";
+            return (bytes, contentType, fileName);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to download logo for school '{SchoolId}'", schoolId);
+            return null;
+        }
+    }
+
+    private async Task<ApiResponse<SchoolSettingsDto>?> PutSchoolSettingsAsync<TReq>(string url, TReq request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync(url, request, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SchoolSettingsDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SchoolSettingsDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to PUT school settings to '{Url}'", url);
+            return ApiResponse<SchoolSettingsDto>.Fail(ex.Message);
+        }
+    }
+
     public async Task<ApiResponse<SchoolDto>?> UpdateSchoolApprovalPolicyAsync(Guid schoolId, string approvalMode, CancellationToken cancellationToken = default)
     {
         try

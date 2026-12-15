@@ -1,3 +1,4 @@
+using EduScope.Application.Interfaces;
 using EduScope.Contracts.Reports;
 using EduScope.Domain.Entities.Tenancy;
 using EduScope.Infrastructure.Persistence;
@@ -21,10 +22,12 @@ internal sealed class SchoolBrandingResolver
     };
 
     private readonly EduScopeDbContext _context;
+    private readonly IStorageProvider? _storageProvider;
 
-    public SchoolBrandingResolver(EduScopeDbContext context)
+    public SchoolBrandingResolver(EduScopeDbContext context, IStorageProvider? storageProvider = null)
     {
         _context = context;
+        _storageProvider = storageProvider;
     }
 
     public async Task<SchoolBrandingInfo> ResolveAsync(
@@ -74,7 +77,40 @@ internal sealed class SchoolBrandingResolver
             branchName = scope.AuthorizedBranches[0].Name;
         }
 
-        var (logoBytes, logoExt) = TryLoadTrustedLocalLogo(targetSchool?.LogoUrl);
+        byte[]? logoBytes = null;
+        string? logoExt = null;
+        if (targetSchool?.LogoFileId is Guid logoFileId && _storageProvider != null)
+        {
+            var fileMeta = await _context.FileAttachments.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(f => f.Id == logoFileId && f.TenantId == scope.TenantId && !f.IsDeleted)
+                .Select(f => new { f.StorageKey, f.OriginalFileName })
+                .FirstOrDefaultAsync(ct);
+
+            if (fileMeta != null && !string.IsNullOrWhiteSpace(fileMeta.StorageKey))
+            {
+                var ext = Path.GetExtension(fileMeta.OriginalFileName);
+                if (AllowedExtensions.Contains(ext))
+                {
+                    await using var stream = await _storageProvider.OpenReadAsync(fileMeta.StorageKey, ct);
+                    if (stream != null)
+                    {
+                        using var ms = new MemoryStream();
+                        await stream.CopyToAsync(ms, ct);
+                        if (ms.Length > 0 && ms.Length <= MaxLogoBytes)
+                        {
+                            logoBytes = ms.ToArray();
+                            logoExt = ext;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (logoBytes == null)
+        {
+            (logoBytes, logoExt) = TryLoadTrustedLocalLogo(targetSchool?.LogoUrl);
+        }
 
         return new SchoolBrandingInfo(orgName, schoolName, branchName, logoBytes, logoExt);
     }
