@@ -16,6 +16,7 @@ public class TemplateService : ITemplateService
     private readonly ICurrentTenantContext _tenantContext;
     private readonly TemplateHierarchyValidator _hierarchyValidator;
     private readonly AssessmentScoreCalculator _scoreCalculator;
+    private readonly IAuditService _auditService;
     private readonly ILogger<TemplateService> _logger;
 
     public TemplateService(
@@ -23,12 +24,14 @@ public class TemplateService : ITemplateService
         ICurrentTenantContext tenantContext,
         TemplateHierarchyValidator hierarchyValidator,
         AssessmentScoreCalculator scoreCalculator,
+        IAuditService auditService,
         ILogger<TemplateService> logger)
     {
         _context = context;
         _tenantContext = tenantContext;
         _hierarchyValidator = hierarchyValidator;
         _scoreCalculator = scoreCalculator;
+        _auditService = auditService;
         _logger = logger;
     }
 
@@ -162,6 +165,18 @@ public class TemplateService : ITemplateService
 
         template.Versions.Add(initialVersion);
         _context.AssessmentTemplates.Add(template);
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = template.TenantId,
+            SchoolId = template.SchoolId,
+            BranchId = template.BranchId,
+            Action = "Template.Created",
+            Category = "Template",
+            EntityType = nameof(AssessmentTemplate),
+            EntityId = template.Id.ToString(),
+            Summary = $"Created assessment template '{template.Name}' ({template.Code}).",
+            NewValues = new { template.Code, template.Name, TemplateType = template.TemplateType.ToString(), TargetType = template.TargetType.ToString() }
+        });
         await _context.SaveChangesAsync(ct);
 
         _logger.LogInformation("Template '{Code}' ({Name}) created with initial Draft Version 1 by {User}", template.Code, template.Name, userEmail);
@@ -249,6 +264,20 @@ public class TemplateService : ITemplateService
         {
             ver.Status = TemplateStatus.Archived;
         }
+
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = template.TenantId,
+            SchoolId = template.SchoolId,
+            BranchId = template.BranchId,
+            Action = "Template.Archived",
+            Category = "Template",
+            EntityType = nameof(AssessmentTemplate),
+            EntityId = template.Id.ToString(),
+            Summary = $"Archived assessment template '{template.Name}' ({template.Code}).",
+            OldValues = new { IsActive = true },
+            NewValues = new { IsActive = false }
+        });
 
         await _context.SaveChangesAsync(ct);
         _logger.LogInformation("Template '{Code}' ({Name}) has been archived. Published versions preserved.", template.Code, template.Name);
@@ -370,6 +399,20 @@ public class TemplateService : ITemplateService
         {
             version.Template.CurrentPublishedVersionId = version.Id;
         }
+
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = version.TenantId,
+            SchoolId = version.Template?.SchoolId,
+            BranchId = version.Template?.BranchId,
+            Action = "Template.Published",
+            Category = "Template",
+            EntityType = nameof(TemplateVersion),
+            EntityId = version.Id.ToString(),
+            Summary = $"Published version {version.VersionNumber} of assessment template '{version.Template?.Name ?? version.TemplateId.ToString()}'.",
+            OldValues = new { Status = nameof(TemplateStatus.Draft) },
+            NewValues = new { Status = nameof(TemplateStatus.Published), version.VersionNumber, version.ChangeSummary }
+        });
 
         await _context.SaveChangesAsync(ct);
 

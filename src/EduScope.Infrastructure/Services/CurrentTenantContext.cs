@@ -1,4 +1,5 @@
 using EduScope.Application.Common.Interfaces;
+using EduScope.Domain.Entities.Audit;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,8 @@ public class CurrentTenantContext : ICurrentTenantContext
 
     private Guid? _cachedResolvedBranchId;
     private bool _branchResolved;
+    private bool _supportSessionResolved;
+    private SupportSession? _cachedSupportSession;
 
     public CurrentTenantContext(IHttpContextAccessor httpContextAccessor)
     {
@@ -27,6 +30,8 @@ public class CurrentTenantContext : ICurrentTenantContext
         get
         {
             if (_explicitTenantId.HasValue) return _explicitTenantId.Value;
+            var support = ResolveActiveSupportSession();
+            if (support != null) return support.TargetTenantId;
             var claim = User?.FindFirst("tenant_id")?.Value;
             if (Guid.TryParse(claim, out var tid)) return tid;
             return Guid.Empty;
@@ -38,11 +43,15 @@ public class CurrentTenantContext : ICurrentTenantContext
         get
         {
             if (_explicitSchoolId.HasValue) return _explicitSchoolId;
+            var support = ResolveActiveSupportSession();
+            if (support != null) return support.TargetSchoolId;
             var claim = User?.FindFirst("school_id")?.Value;
             if (Guid.TryParse(claim, out var sid)) return sid;
             return null;
         }
     }
+
+    public Guid? SupportSessionId => ResolveActiveSupportSession()?.Id;
 
     public Guid? ActiveBranchId
     {
@@ -57,8 +66,76 @@ public class CurrentTenantContext : ICurrentTenantContext
         }
     }
 
+    private SupportSession? ResolveActiveSupportSession()
+    {
+        if (_supportSessionResolved) return _cachedSupportSession;
+        _supportSessionResolved = true;
+
+        if (!IsPlatformAdmin || !UserId.HasValue)
+            return null;
+
+        var db = _httpContextAccessor.HttpContext?.RequestServices.GetService(typeof(EduScopeDbContext)) as EduScopeDbContext;
+        if (db == null)
+            return null;
+
+        var uid = UserId.Value;
+        var now = DateTime.UtcNow;
+
+        var isStillPlatformAdmin = db.Users.AsNoTracking()
+            .Any(u => u.Id == uid && u.IsPlatformAdmin && u.IsActive);
+        if (!isStillPlatformAdmin)
+            return null;
+
+        var header = _httpContextAccessor.HttpContext?.Request.Headers["X-Support-Session"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(header))
+        {
+            if (!Guid.TryParse(header, out var sessionId) || sessionId == Guid.Empty)
+                return null;
+
+            _cachedSupportSession = db.SupportSessions.AsNoTracking()
+                .FirstOrDefault(s =>
+                    s.Id == sessionId &&
+                    s.PlatformAdminUserId == uid &&
+                    s.Status == SupportSessionStatus.Active &&
+                    s.ExpiresAtUtc > now);
+
+            return _cachedSupportSession;
+        }
+
+        // If X-Support-Session is omitted, still bind to any active unexpired SupportSession
+        // owned by this PlatformAdmin so ReadOnly mode cannot be bypassed by omitting the header.
+        _cachedSupportSession = db.SupportSessions.AsNoTracking()
+            .Where(s =>
+                s.PlatformAdminUserId == uid &&
+                s.Status == SupportSessionStatus.Active &&
+                s.ExpiresAtUtc > now)
+            .OrderByDescending(s => s.StartedAtUtc)
+            .FirstOrDefault();
+
+        return _cachedSupportSession;
+    }
+
     private Guid? ResolveActiveBranchId()
     {
+        var support = ResolveActiveSupportSession();
+        if (support != null)
+        {
+            var headerBranch = _httpContextAccessor.HttpContext?.Request.Headers["X-Branch-Context"].FirstOrDefault();
+            if (Guid.TryParse(headerBranch, out var requestedBranchId))
+            {
+                var db = _httpContextAccessor.HttpContext?.RequestServices.GetService(typeof(EduScopeDbContext)) as EduScopeDbContext;
+                if (db != null && db.Branches.IgnoreQueryFilters().AsNoTracking().Any(b =>
+                        b.Id == requestedBranchId &&
+                        b.TenantId == support.TargetTenantId &&
+                        (!support.TargetSchoolId.HasValue || b.SchoolId == support.TargetSchoolId.Value) &&
+                        !b.IsDeleted))
+                {
+                    return requestedBranchId;
+                }
+            }
+            return support.TargetBranchId;
+        }
+
         var claim = User?.FindFirst("branch_id")?.Value;
         Guid? claimBranchId = Guid.TryParse(claim, out var cbid) ? cbid : null;
 

@@ -87,8 +87,9 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
     // Storage
     public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
 
-    // Audit
+    // Audit & Support Access
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SupportSession> SupportSessions => Set<SupportSession>();
 
     // Notifications & Outbox
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -417,6 +418,40 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.HasIndex(f => new { f.TenantId, f.IsDeleted, f.CreatedAtUtc });
         });
 
+        modelBuilder.Entity<AuditLog>(b =>
+        {
+            b.Property(a => a.UserEmail).HasMaxLength(256);
+            b.Property(a => a.Action).HasMaxLength(128).IsRequired();
+            b.Property(a => a.EntityType).HasMaxLength(128).IsRequired();
+            b.Property(a => a.EntityId).HasMaxLength(128);
+            b.Property(a => a.IpAddress).HasMaxLength(64);
+            b.Property(a => a.UserAgent).HasMaxLength(500);
+            b.Property(a => a.ActorRole).HasMaxLength(100);
+            b.Property(a => a.Category).HasMaxLength(64);
+            b.Property(a => a.Outcome).HasMaxLength(32);
+            b.Property(a => a.Summary).HasMaxLength(500);
+            b.Property(a => a.CorrelationId).HasMaxLength(128);
+
+            b.HasIndex(a => new { a.TenantId, a.TimestampUtc });
+            b.HasIndex(a => new { a.TenantId, a.SchoolId, a.TimestampUtc });
+            b.HasIndex(a => new { a.TenantId, a.Category, a.TimestampUtc });
+            b.HasIndex(a => new { a.EntityType, a.EntityId, a.TimestampUtc });
+            b.HasIndex(a => new { a.UserId, a.TimestampUtc });
+            b.HasIndex(a => a.SupportSessionId);
+        });
+
+        modelBuilder.Entity<SupportSession>(b =>
+        {
+            b.Property(s => s.PlatformAdminEmail).HasMaxLength(256).IsRequired();
+            b.Property(s => s.Reason).HasMaxLength(500).IsRequired();
+            b.Property(s => s.EndedByEmail).HasMaxLength(256);
+            b.Property(s => s.IpAddress).HasMaxLength(64);
+            b.Property(s => s.UserAgent).HasMaxLength(500);
+
+            b.HasIndex(s => new { s.PlatformAdminUserId, s.Status, s.ExpiresAtUtc });
+            b.HasIndex(s => new { s.TargetTenantId, s.StartedAtUtc });
+        });
+
         modelBuilder.Entity<School>(b =>
         {
             b.Property(s => s.ContactEmail).HasMaxLength(200);
@@ -469,7 +504,53 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
         modelBuilder.Entity<TEntity>().HasQueryFilter(e => !e.IsDeleted);
     }
 
+    public override int SaveChanges()
+    {
+        EnforceAppendOnlyAuditLogs();
+        EnforceReadOnlySupportSession();
+        ApplyAuditTrailMetadata();
+        return base.SaveChanges();
+    }
+
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        EnforceAppendOnlyAuditLogs();
+        EnforceReadOnlySupportSession();
+        ApplyAuditTrailMetadata();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void EnforceReadOnlySupportSession()
+    {
+        if (_tenantContext == null || !_tenantContext.IsPlatformAdmin || !_tenantContext.SupportSessionId.HasValue)
+            return;
+
+        var hasTenantMutations = ChangeTracker.Entries<ITenantScopedEntity>()
+            .Any(e => e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted);
+
+        if (!hasTenantMutations)
+            return;
+
+        var sessionId = _tenantContext.SupportSessionId.Value;
+        var session = SupportSessions.AsNoTracking().FirstOrDefault(s => s.Id == sessionId);
+        if (session == null || session.AccessMode == SupportAccessMode.ReadOnly)
+        {
+            throw new UnauthorizedAccessException("Read-only support mode is active. Tenant data mutations are prohibited.");
+        }
+    }
+
+    private void EnforceAppendOnlyAuditLogs()
+    {
+        foreach (var entry in ChangeTracker.Entries<AuditLog>())
+        {
+            if (entry.State == EntityState.Modified || entry.State == EntityState.Deleted)
+            {
+                throw new InvalidOperationException("AuditLog records are append-only and cannot be modified or deleted.");
+            }
+        }
+    }
+
+    private void ApplyAuditTrailMetadata()
     {
         var now = DateTime.UtcNow;
         var user = _tenantContext?.UserEmail ?? "System";
@@ -494,7 +575,5 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
                 entry.Entity.DeletedBy = user;
             }
         }
-
-        return base.SaveChangesAsync(cancellationToken);
     }
 }

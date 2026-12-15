@@ -77,6 +77,10 @@ public static class DependencyInjection
         services.AddScoped<IReportingService>(sp => sp.GetRequiredService<ReportingService>());
         services.AddScoped<IReportExportService, ReportExportService>();
 
+        // Phase 8.4 Comprehensive Audit Trail & Support Access
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddScoped<ISupportAccessService, SupportAccessService>();
+
         // Phase 8.1 Notifications & Alert Dispatcher
         services.Configure<NotificationEmailOptions>(configuration.GetSection(NotificationEmailOptions.SectionName));
         services.Configure<NotificationBackgroundOptions>(configuration.GetSection(NotificationBackgroundOptions.SectionName));

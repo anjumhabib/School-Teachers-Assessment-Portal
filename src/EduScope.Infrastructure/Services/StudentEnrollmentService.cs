@@ -13,15 +13,18 @@ public class StudentEnrollmentService : IStudentEnrollmentService
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
     private readonly IFeatureEntitlementService _entitlementService;
+    private readonly IAuditService _auditService;
 
     public StudentEnrollmentService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
-        IFeatureEntitlementService entitlementService)
+        IFeatureEntitlementService entitlementService,
+        IAuditService auditService)
     {
         _context = context;
         _tenantContext = tenantContext;
         _entitlementService = entitlementService;
+        _auditService = auditService;
     }
 
     private Guid ResolveTenantId()
@@ -277,6 +280,18 @@ public class StudentEnrollmentService : IStudentEnrollmentService
         student.IsActive = true;
 
         _context.StudentEnrollments.Add(newEnrollment);
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = targetSection.SchoolId,
+            BranchId = targetSection.BranchId,
+            Action = "Student.Enrolled",
+            Category = "Academic",
+            EntityType = nameof(StudentEnrollment),
+            EntityId = newEnrollment.Id.ToString(),
+            Summary = $"Enrolled student {student.FullName} into {targetSection.GradeClass?.Name} - {targetSection.SectionName}.",
+            NewValues = new { StudentId = student.Id, StudentName = student.FullName, Section = targetSection.SectionName, SessionId = session.Id }
+        });
         await _context.SaveChangesAsync(cancellationToken);
 
         var saved = await _context.StudentEnrollments.IgnoreQueryFilters()
@@ -338,6 +353,19 @@ public class StudentEnrollmentService : IStudentEnrollmentService
         };
 
         _context.StudentEnrollments.Add(newEnrollment);
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = targetSection.SchoolId,
+            BranchId = targetSection.BranchId,
+            Action = "Student.Transferred",
+            Category = "Academic",
+            EntityType = nameof(StudentEnrollment),
+            EntityId = newEnrollment.Id.ToString(),
+            Summary = $"Transferred student {currentEnrollment.Student?.FullName ?? studentId.ToString()} to {targetSection.GradeClass?.Name} - {targetSection.SectionName}.",
+            OldValues = new { ClassSectionId = currentEnrollment.ClassSectionId, Status = nameof(EnrollmentStatus.Active) },
+            NewValues = new { ClassSectionId = targetSection.Id, Section = targetSection.SectionName, Reason = currentEnrollment.TransferReason }
+        });
         await _context.SaveChangesAsync(cancellationToken);
 
         var saved = await _context.StudentEnrollments.IgnoreQueryFilters()
@@ -369,6 +397,20 @@ public class StudentEnrollmentService : IStudentEnrollmentService
         currentEnrollment.IsActive = false;
         currentEnrollment.Status = EnrollmentStatus.Withdrawn;
         currentEnrollment.TransferReason = request.Reason?.Trim() ?? "Student withdrawn";
+
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = currentEnrollment.SchoolId,
+            BranchId = currentEnrollment.BranchId,
+            Action = "Student.Withdrawn",
+            Category = "Academic",
+            EntityType = nameof(StudentEnrollment),
+            EntityId = currentEnrollment.Id.ToString(),
+            Summary = $"Withdrew student {currentEnrollment.Student?.FullName ?? studentId.ToString()} from enrollment.",
+            OldValues = new { Status = nameof(EnrollmentStatus.Active), IsActive = true },
+            NewValues = new { Status = nameof(EnrollmentStatus.Withdrawn), IsActive = false, Reason = currentEnrollment.TransferReason }
+        });
 
         await _context.SaveChangesAsync(cancellationToken);
 

@@ -17,17 +17,20 @@ public class AssessmentReviewService : IAssessmentReviewService
     private readonly ICurrentTenantContext _tenantContext;
     private readonly ILogger<AssessmentReviewService> _logger;
     private readonly INotificationDispatcher? _notificationDispatcher;
+    private readonly IAuditService? _auditService;
 
     public AssessmentReviewService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
         ILogger<AssessmentReviewService> logger,
-        INotificationDispatcher? notificationDispatcher = null)
+        INotificationDispatcher? notificationDispatcher = null,
+        IAuditService? auditService = null)
     {
         _context = context;
         _tenantContext = tenantContext;
         _logger = logger;
         _notificationDispatcher = notificationDispatcher;
+        _auditService = auditService;
     }
 
     public async Task<List<PendingReviewDto>> GetPendingReviewsAsync(ReviewFilter filter, CancellationToken ct = default)
@@ -505,6 +508,26 @@ public class AssessmentReviewService : IAssessmentReviewService
             }
         }
 
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = inst.TenantId,
+            SchoolId = inst.SchoolId,
+            BranchId = inst.BranchId,
+            Action = isTwoTierStep1 ? "Assessment.Tier1Approved" : "Assessment.Approved",
+            Category = "Assessment",
+            EntityType = nameof(AssessmentInstance),
+            EntityId = inst.Id.ToString(),
+            Summary = isTwoTierStep1
+                ? $"Completed Tier 1 review for {inst.TargetDisplayName} ({inst.TaskOccurrence?.Title ?? "Assessment"}) and forwarded for final approval."
+                : $"Approved assessment for {inst.TargetDisplayName} ({inst.TaskOccurrence?.Title ?? "Assessment"}).",
+            NewValues = new
+            {
+                Status = inst.Status.ToString(),
+                ApprovalTier = isTwoTierStep1 ? 1 : inst.RequiredApprovalTiers,
+                NormalizedPercentage = inst.NormalizedPercentage
+            }
+        });
+
         try
         {
             await _context.SaveChangesAsync(ct);
@@ -609,6 +632,23 @@ public class AssessmentReviewService : IAssessmentReviewService
                 EventKeyPrefix = $"assessment-returned:{inst.Id:N}:{now:yyyyMMddHHmmss}"
             }, ct);
         }
+
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = inst.TenantId,
+            SchoolId = inst.SchoolId,
+            BranchId = inst.BranchId,
+            Action = "Assessment.Returned",
+            Category = "Assessment",
+            EntityType = nameof(AssessmentInstance),
+            EntityId = inst.Id.ToString(),
+            Summary = $"Returned assessment for {inst.TargetDisplayName} ({inst.TaskOccurrence?.Title ?? "Assessment"}) for correction.",
+            NewValues = new
+            {
+                Status = nameof(AssessmentStatus.Returned),
+                ReturnReason = trimmedReason
+            }
+        });
 
         try
         {

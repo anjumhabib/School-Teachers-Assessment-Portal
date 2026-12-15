@@ -15,6 +15,7 @@ public class TestTenantContext : ICurrentTenantContext
     public Guid? ActiveBranchId { get; set; }
     public Guid? UserId { get; set; }
     public string? UserEmail { get; set; }
+    public Guid? SupportSessionId => null;
     public bool IsPlatformAdmin { get; set; }
     public bool IsAuthenticated => true;
 

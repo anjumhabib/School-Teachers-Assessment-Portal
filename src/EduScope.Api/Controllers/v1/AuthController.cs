@@ -1,4 +1,5 @@
 using EduScope.Application.Common.Interfaces;
+using EduScope.Application.Interfaces;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Domain.Entities.Audit;
@@ -24,19 +25,22 @@ public class AuthController : ControllerBase
     private readonly EduScopeDbContext _context;
     private readonly IConfiguration _configuration;
     private readonly ICurrentTenantContext _tenantContext;
+    private readonly IAuditService _auditService;
 
     public AuthController(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         EduScopeDbContext context,
         IConfiguration configuration,
-        ICurrentTenantContext tenantContext)
+        ICurrentTenantContext tenantContext,
+        IAuditService auditService)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
         _configuration = configuration;
         _tenantContext = tenantContext;
+        _auditService = auditService;
     }
 
     [HttpPost("login")]
@@ -45,12 +49,45 @@ public class AuthController : ControllerBase
         var user = await _userManager.FindByEmailAsync(request.Email);
         if (user == null || !user.IsActive)
         {
+            await _auditService.RecordStandaloneAsync(new AuditEntryRequest
+            {
+                TenantId = user?.CurrentTenantId,
+                SchoolId = user?.CurrentSchoolId,
+                BranchId = user?.CurrentBranchId,
+                UserId = user?.Id,
+                UserEmail = request.Email,
+                ActorRole = "Anonymous",
+                Action = "Auth.LoginFailed",
+                Category = "Security",
+                EntityType = "UserAccount",
+                EntityId = user?.Id.ToString(),
+                Outcome = "Failed",
+                Summary = user == null
+                    ? $"Failed sign-in attempt for unrecognized account {request.Email}."
+                    : $"Failed sign-in attempt for inactive account {request.Email}.",
+                NewValues = new { Email = request.Email, Reason = user == null ? "UnknownAccount" : "InactiveAccount" }
+            });
             return Unauthorized(ApiResponse<object>.Fail("Invalid credentials or account is inactive."));
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: false);
         if (!result.Succeeded)
         {
+            await _auditService.RecordStandaloneAsync(new AuditEntryRequest
+            {
+                TenantId = user.CurrentTenantId,
+                SchoolId = user.CurrentSchoolId,
+                BranchId = user.CurrentBranchId,
+                UserId = user.Id,
+                UserEmail = user.Email,
+                Action = "Auth.LoginFailed",
+                Category = "Security",
+                EntityType = "UserAccount",
+                EntityId = user.Id.ToString(),
+                Outcome = "Failed",
+                Summary = $"Failed sign-in attempt for {user.Email} due to invalid credentials.",
+                NewValues = new { Email = user.Email, Reason = "InvalidCredentials" }
+            });
             return Unauthorized(ApiResponse<object>.Fail("Invalid credentials."));
         }
 
@@ -140,6 +177,23 @@ public class AuthController : ControllerBase
             Permissions: roles.ToArray()
         );
 
+        await _auditService.RecordStandaloneAsync(new AuditEntryRequest
+        {
+            TenantId = user.CurrentTenantId,
+            SchoolId = user.CurrentSchoolId,
+            BranchId = user.CurrentBranchId,
+            UserId = user.Id,
+            UserEmail = user.Email,
+            ActorRole = primaryRole,
+            Action = "Auth.LoginSucceeded",
+            Category = "Security",
+            EntityType = "UserAccount",
+            EntityId = user.Id.ToString(),
+            Outcome = "Succeeded",
+            Summary = $"{user.FullName} ({primaryRole}) signed in.",
+            NewValues = new { Role = primaryRole }
+        });
+
         return Ok(ApiResponse<LoginResponse>.Ok(new LoginResponse(
             Token: tokenString,
             RefreshToken: Guid.NewGuid().ToString("N"),
@@ -201,7 +255,7 @@ public class AuthController : ControllerBase
         if (!result.Succeeded)
         {
             var errText = string.Join(" ", result.Errors.Select(e => e.Description));
-            _context.AuditLogs.Add(new AuditLog
+            await _auditService.RecordStandaloneAsync(new AuditEntryRequest
             {
                 TenantId = user.CurrentTenantId,
                 SchoolId = user.CurrentSchoolId,
@@ -209,19 +263,20 @@ public class AuthController : ControllerBase
                 UserId = user.Id,
                 UserEmail = user.Email,
                 Action = "Staff.PasswordResetFailed",
+                Category = "Staff",
                 EntityType = "StaffAccount",
                 EntityId = user.Id.ToString(),
-                NewValuesJson = "{\"Method\":\"SelfServiceResetLink\"}",
-                TimestampUtc = DateTime.UtcNow
+                Outcome = "Failed",
+                Summary = $"Self-service password reset failed for {user.Email}.",
+                NewValues = new { Method = "SelfServiceResetLink" }
             });
-            await _context.SaveChangesAsync();
 
             return BadRequest(ApiResponse<object>.Fail(errText));
         }
 
         await _userManager.UpdateSecurityStampAsync(user);
 
-        _context.AuditLogs.Add(new AuditLog
+        await _auditService.RecordStandaloneAsync(new AuditEntryRequest
         {
             TenantId = user.CurrentTenantId,
             SchoolId = user.CurrentSchoolId,
@@ -229,12 +284,13 @@ public class AuthController : ControllerBase
             UserId = user.Id,
             UserEmail = user.Email,
             Action = "Staff.PasswordResetCompleted",
+            Category = "Staff",
             EntityType = "StaffAccount",
             EntityId = user.Id.ToString(),
-            NewValuesJson = "{\"Method\":\"SelfServiceResetLink\",\"SessionsRevoked\":true}",
-            TimestampUtc = DateTime.UtcNow
+            Outcome = "Succeeded",
+            Summary = $"Self-service password reset completed for {user.Email}.",
+            NewValues = new { Method = "SelfServiceResetLink", SessionsRevoked = true }
         });
-        await _context.SaveChangesAsync();
 
         return Ok(ApiResponse<object>.Ok(new { completed = true }, "Your password has been reset successfully. Please sign in with your new password."));
     }

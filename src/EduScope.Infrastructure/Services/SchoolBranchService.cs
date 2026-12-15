@@ -17,15 +17,18 @@ public class SchoolBranchService : ISchoolBranchService
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
     private readonly IFeatureEntitlementService _entitlementService;
+    private readonly IAuditService _auditService;
 
     public SchoolBranchService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
-        IFeatureEntitlementService entitlementService)
+        IFeatureEntitlementService entitlementService,
+        IAuditService auditService)
     {
         _context = context;
         _tenantContext = tenantContext;
         _entitlementService = entitlementService;
+        _auditService = auditService;
     }
 
     public async Task<IReadOnlyList<SchoolDto>> GetSchoolsAsync(Guid? tenantId = null, CancellationToken cancellationToken = default)
@@ -432,18 +435,30 @@ public class SchoolBranchService : ISchoolBranchService
 
     private void RecordSchoolSettingsAudit(School school, string action, object oldValues, object newValues)
     {
-        _context.AuditLogs.Add(new AuditLog
+        var summary = action switch
+        {
+            "SchoolSettings.ApprovalPolicyUpdated" => $"Updated assessment approval rules for {school.Name} from {(school.ApprovalMode == ApprovalMode.TwoTier ? "One Approval" : "Two Approvals")} to {(school.ApprovalMode == ApprovalMode.TwoTier ? "Two Approvals" : "One Approval")}.",
+            "SchoolSettings.ReleasePolicyUpdated" => $"Updated observation release policy for {school.Name} to {(school.ObservationReleaseMode == ObservationReleaseMode.ManualRelease ? "Manual Release" : "Automatic on Approval")}.",
+            "SchoolSettings.ProfileUpdated" => $"Updated school profile and branding settings for {school.Name}.",
+            "SchoolSettings.LogoUpdated" => $"Updated school logo for {school.Name}.",
+            "SchoolSettings.LogoRemoved" => $"Removed school logo for {school.Name}.",
+            "SchoolSettings.DeadlinesUpdated" => $"Updated working days, holidays, and default due-day deadlines for {school.Name}.",
+            "SchoolSettings.NotificationsPolicyUpdated" => $"Updated notification and escalation policy for {school.Name}.",
+            _ => $"Updated school settings ({action}) for {school.Name}."
+        };
+
+        _auditService.Stage(new AuditEntryRequest
         {
             TenantId = school.TenantId,
             SchoolId = school.Id,
-            UserId = _tenantContext.UserId == Guid.Empty ? null : _tenantContext.UserId,
-            UserEmail = _tenantContext.UserEmail,
             Action = action,
+            Category = "Settings",
             EntityType = nameof(School),
             EntityId = school.Id.ToString(),
-            OldValuesJson = JsonSerializer.Serialize(oldValues),
-            NewValuesJson = JsonSerializer.Serialize(newValues),
-            TimestampUtc = DateTime.UtcNow
+            Outcome = "Succeeded",
+            Summary = summary,
+            OldValues = oldValues,
+            NewValues = newValues
         });
     }
 

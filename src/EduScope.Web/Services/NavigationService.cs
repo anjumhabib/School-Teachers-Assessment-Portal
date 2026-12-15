@@ -51,7 +51,7 @@ public class NavigationService : INavigationService
 
             sections.Add(new NavigationSection("Administration", new List<NavigationItem>
             {
-                Item("Audit Trail", "/audit", "↻", "audit", activePageKey),
+                Item("Audit History", "/audit", "↻", "audit", activePageKey),
                 Item("Settings", "/settings", "⚙", "settings", activePageKey)
             }, IsCollapsible: true, IsCollapsed: false));
 
@@ -76,7 +76,7 @@ public class NavigationService : INavigationService
             sections.Add(new NavigationSection("Administration & Setup", new List<NavigationItem>
             {
                 Item("Settings", "/settings", "⚙", "settings", activePageKey),
-                Item("Audit Trail", "/audit", "↻", "audit", activePageKey)
+                Item("Audit History", "/audit", "↻", "audit", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
             return DeduplicateSections(sections);
@@ -108,7 +108,7 @@ public class NavigationService : INavigationService
                 Item("Assessment Builder", "/templates", "◫", "templates", activePageKey),
                 Item("Teacher Forms", "/teacher-forms", "▣", "teacherForms", activePageKey),
                 Item("Settings", "/settings", "⚙", "settings", activePageKey),
-                Item("Audit Trail", "/audit", "↻", "audit", activePageKey)
+                Item("Audit History", "/audit", "↻", "audit", activePageKey)
             }, IsCollapsible: true, IsCollapsed: true));
 
             return DeduplicateSections(sections);
@@ -225,7 +225,7 @@ public class NavigationService : INavigationService
                 Item("Students & Enrollments", "/students", "🎓", "students", activePageKey),
                 Item("People & Access", "/staff", "♙", "directory", activePageKey),
                 Item("Settings", "/settings", "⚙", "settings", activePageKey),
-                Item("Audit Trail", "/audit", "↻", "audit", activePageKey)
+                Item("Audit History", "/audit", "↻", "audit", activePageKey)
             }, IsCollapsible: true, IsCollapsed: false));
 
             return sections;

@@ -9,6 +9,7 @@
     var activeSubs = (int)(ViewBag.ActiveSubscriptions ?? 0);
 
     var recentSubs = ViewBag.RecentSubscriptions as IReadOnlyList<EduScope.Contracts.Subscriptions.SubscriptionDto> ?? new List<EduScope.Contracts.Subscriptions.SubscriptionDto>();
+    var activeSupport = ViewBag.ActiveSupportSession as EduScope.Contracts.Audit.SupportSessionDto;
 }
 
 <div class="module-view">
@@ -52,6 +53,72 @@
             <div style="font-size: 32px; font-weight: 700; color: #1e293b; margin-top: 6px;">@totalPackages</div>
             <div style="font-size: 12px; color: #64748b; margin-top: 4px;"><a href="/platform/packages" style="color: #2563eb; text-decoration: none;">View tier catalog →</a></div>
         </div>
+    </div>
+
+    <!-- Support Access Control Card -->
+    <div class="card" style="padding: 18px; margin-bottom: 24px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+            <div>
+                <div style="font-size: 13px; font-weight: 700; color: #92400e; text-transform: uppercase;">Audited Support Access (Least-Privilege)</div>
+                @if (activeSupport != null && activeSupport.IsActiveNow)
+                {
+                    <p style="margin: 4px 0 0; color: #78350f; font-size: 14px;">
+                        Active <strong>@activeSupport.AccessMode</strong> session for <strong>@activeSupport.TargetTenantName</strong>
+                        @if (!string.IsNullOrWhiteSpace(activeSupport.TargetSchoolName))
+                        {
+                            <span>(@activeSupport.TargetSchoolName)</span>
+                        }
+                        · Expires <strong>@activeSupport.ExpiresAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</strong>
+                    </p>
+                }
+                else
+                {
+                    <p style="margin: 4px 0 0; color: #78350f; font-size: 14px;">
+                        Activate a time-limited, audited support session to view tenant diagnostics without silent cross-tenant switching.
+                    </p>
+                }
+            </div>
+            @if (activeSupport != null && activeSupport.IsActiveNow)
+            {
+                <form method="post" action="/platform/support-sessions/end">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="sessionId" value="@activeSupport.Id" />
+                    <button type="submit" class="btn btn-ghost" style="border-color:#d97706; color:#92400e;">End Support Session</button>
+                </form>
+            }
+        </div>
+
+        @if (activeSupport == null || !activeSupport.IsActiveNow)
+        {
+            <form method="post" action="/platform/support-sessions/start" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:12px; align-items:end;">
+                @Html.AntiForgeryToken()
+                <div>
+                    <label style="display:block; font-size:12px; font-weight:600; color:#78350f; margin-bottom:4px;">Target Organization</label>
+                    <select name="targetTenantId" class="form-input" required>
+                        <option value="">Select Organization...</option>
+                        @foreach (var org in Model)
+                        {
+                            <option value="@org.Id">@org.Name (@org.Code)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label style="display:block; font-size:12px; font-weight:600; color:#78350f; margin-bottom:4px;">Support Reason (min 10 chars)</label>
+                    <input type="text" name="reason" class="form-input" minlength="10" maxlength="500" required placeholder="e.g. Ticket #1042: Investigate audit trail" />
+                </div>
+                <div>
+                    <label style="display:block; font-size:12px; font-weight:600; color:#78350f; margin-bottom:4px;">Duration</label>
+                    <select name="durationMinutes" class="form-input">
+                        <option value="30">30 minutes</option>
+                        <option value="60" selected>60 minutes</option>
+                        <option value="120">2 hours</option>
+                    </select>
+                </div>
+                <div>
+                    <button type="submit" class="btn primary">Start Support Session</button>
+                </div>
+            </form>
+        }
     </div>
 
     <!-- Quick Operations Grid -->

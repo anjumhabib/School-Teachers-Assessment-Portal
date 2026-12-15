@@ -11,13 +11,16 @@ public class AcademicStructureService : IAcademicStructureService
 {
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
+    private readonly IAuditService _auditService;
 
     public AcademicStructureService(
         EduScopeDbContext context,
-        ICurrentTenantContext tenantContext)
+        ICurrentTenantContext tenantContext,
+        IAuditService auditService)
     {
         _context = context;
         _tenantContext = tenantContext;
+        _auditService = auditService;
     }
 
     private Guid ResolveTenantId()
@@ -156,6 +159,18 @@ public class AcademicStructureService : IAcademicStructureService
         };
 
         _context.AcademicSessions.Add(session);
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = schoolId,
+            BranchId = branchId,
+            Action = "AcademicSession.Created",
+            Category = "Academic",
+            EntityType = nameof(AcademicSession),
+            EntityId = session.Id.ToString(),
+            Summary = $"Created academic session '{session.Name}' ({session.StartDate:yyyy-MM-dd} to {session.EndDate:yyyy-MM-dd}).",
+            NewValues = new { session.Name, session.Code, session.StartDate, session.EndDate, session.IsCurrent }
+        });
         await _context.SaveChangesAsync(cancellationToken);
 
         return (await GetSessionByIdAsync(session.Id, cancellationToken))!;
@@ -185,12 +200,27 @@ public class AcademicStructureService : IAcademicStructureService
             }
         }
 
+        var oldSessionValues = new { session.Name, session.Code, session.StartDate, session.EndDate, session.IsCurrent, session.IsClosed };
         session.Name = request.Name.Trim();
         session.Code = request.Code?.Trim().ToUpperInvariant();
         session.StartDate = request.StartDate;
         session.EndDate = request.EndDate;
         session.IsCurrent = request.IsCurrent;
         session.IsClosed = request.IsClosed;
+
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = session.SchoolId,
+            BranchId = session.BranchId,
+            Action = "AcademicSession.Updated",
+            Category = "Academic",
+            EntityType = nameof(AcademicSession),
+            EntityId = session.Id.ToString(),
+            Summary = $"Updated academic session '{session.Name}'.",
+            OldValues = oldSessionValues,
+            NewValues = new { session.Name, session.Code, session.StartDate, session.EndDate, session.IsCurrent, session.IsClosed }
+        });
 
         await _context.SaveChangesAsync(cancellationToken);
         return (await GetSessionByIdAsync(session.Id, cancellationToken))!;
@@ -213,7 +243,21 @@ public class AcademicStructureService : IAcademicStructureService
             o.IsCurrent = false;
         }
 
+        var wasCurrent = session.IsCurrent;
         session.IsCurrent = true;
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = session.SchoolId,
+            BranchId = session.BranchId,
+            Action = "AcademicSession.Activated",
+            Category = "Academic",
+            EntityType = nameof(AcademicSession),
+            EntityId = session.Id.ToString(),
+            Summary = $"Set academic session '{session.Name}' as the current active session.",
+            OldValues = new { IsCurrent = wasCurrent },
+            NewValues = new { IsCurrent = true, session.Name }
+        });
         await _context.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -631,8 +675,22 @@ public class AcademicStructureService : IAcademicStructureService
 
         if (existing != null)
         {
+            var prevTeacherId = existing.TeacherUserId;
             // Update assigned teacher
             existing.TeacherUserId = request.TeacherUserId;
+            _auditService.Stage(new AuditEntryRequest
+            {
+                TenantId = tenantId,
+                SchoolId = existing.SchoolId,
+                BranchId = existing.BranchId,
+                Action = "TeacherScope.Assigned",
+                Category = "Academic",
+                EntityType = nameof(TeacherSubjectMapping),
+                EntityId = existing.Id.ToString(),
+                Summary = $"Updated teacher assignment for {subject.Name} in section {section.SectionName}.",
+                OldValues = new { TeacherUserId = prevTeacherId },
+                NewValues = new { TeacherUserId = request.TeacherUserId, Subject = subject.Name, Section = section.SectionName }
+            });
             await _context.SaveChangesAsync(cancellationToken);
             var updated = (await GetTeacherSubjectMappingsAsync(session.Id, section.Id, null, cancellationToken))
                 .First(m => m.Id == existing.Id);
@@ -651,6 +709,18 @@ public class AcademicStructureService : IAcademicStructureService
         };
 
         _context.TeacherSubjectMappings.Add(mapping);
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = section.SchoolId,
+            BranchId = section.BranchId,
+            Action = "TeacherScope.Assigned",
+            Category = "Academic",
+            EntityType = nameof(TeacherSubjectMapping),
+            EntityId = mapping.Id.ToString(),
+            Summary = $"Assigned teacher to {subject.Name} in section {section.SectionName}.",
+            NewValues = new { TeacherUserId = request.TeacherUserId, Subject = subject.Name, Section = section.SectionName }
+        });
         await _context.SaveChangesAsync(cancellationToken);
 
         var result = (await GetTeacherSubjectMappingsAsync(session.Id, section.Id, null, cancellationToken))
@@ -667,6 +737,18 @@ public class AcademicStructureService : IAcademicStructureService
         if (mapping == null) return false;
 
         mapping.IsDeleted = true;
+        _auditService.Stage(new AuditEntryRequest
+        {
+            TenantId = tenantId,
+            SchoolId = mapping.SchoolId,
+            BranchId = mapping.BranchId,
+            Action = "TeacherScope.Removed",
+            Category = "Academic",
+            EntityType = nameof(TeacherSubjectMapping),
+            EntityId = mapping.Id.ToString(),
+            Summary = "Removed teacher subject assignment.",
+            OldValues = new { mapping.TeacherUserId, mapping.SubjectId, mapping.ClassSectionId }
+        });
         await _context.SaveChangesAsync(cancellationToken);
         return true;
     }

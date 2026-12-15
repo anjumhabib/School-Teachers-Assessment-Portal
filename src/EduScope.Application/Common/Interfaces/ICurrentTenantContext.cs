@@ -9,6 +9,7 @@ public interface ICurrentTenantContext
     Guid? ActiveBranchId { get; }
     Guid? UserId { get; }
     string? UserEmail { get; }
+    Guid? SupportSessionId { get; }
     bool IsPlatformAdmin { get; }
     bool IsAuthenticated { get; }
 

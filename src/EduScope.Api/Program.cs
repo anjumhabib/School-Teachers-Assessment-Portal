@@ -1,3 +1,4 @@
+using EduScope.Api.Middleware;
 using EduScope.Application;
 using EduScope.Infrastructure;
 using EduScope.Infrastructure.Persistence;
@@ -100,6 +101,7 @@ app.UseCors("AllowAll");
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<ReadOnlySupportModeMiddleware>();
 
 app.MapControllers();
 

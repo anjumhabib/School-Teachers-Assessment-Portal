@@ -24,6 +24,7 @@ public class AssignmentPlanService : IAssignmentPlanService
     private readonly IStudentEnrollmentService _studentEnrollmentService;
     private readonly ILogger<AssignmentPlanService> _logger;
     private readonly INotificationDispatcher? _notificationDispatcher;
+    private readonly IAuditService? _auditService;
 
     public AssignmentPlanService(
         EduScopeDbContext context,
@@ -33,7 +34,8 @@ public class AssignmentPlanService : IAssignmentPlanService
         IFeatureEntitlementService entitlementService,
         IStudentEnrollmentService studentEnrollmentService,
         ILogger<AssignmentPlanService> logger,
-        INotificationDispatcher? notificationDispatcher = null)
+        INotificationDispatcher? notificationDispatcher = null,
+        IAuditService? auditService = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -43,6 +45,7 @@ public class AssignmentPlanService : IAssignmentPlanService
         _studentEnrollmentService = studentEnrollmentService;
         _logger = logger;
         _notificationDispatcher = notificationDispatcher;
+        _auditService = auditService;
     }
 
     public async Task<AssignmentPlanDto> CreateAssignmentPlanAsync(
@@ -209,6 +212,18 @@ public class AssignmentPlanService : IAssignmentPlanService
         plan.NextOccurrenceDate = plan.StartDate;
 
         _context.AssignmentPlans.Add(plan);
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = plan.TenantId,
+            SchoolId = plan.SchoolId,
+            BranchId = plan.BranchId,
+            Action = "AssignmentPlan.Created",
+            Category = "Assignment",
+            EntityType = nameof(AssignmentPlan),
+            EntityId = plan.Id.ToString(),
+            Summary = $"Created assignment plan '{plan.Title}' assigned to {assignee.FullName}.",
+            NewValues = new { plan.Title, Assignee = assignee.FullName, Frequency = frequency.ToString(), plan.StartDate }
+        });
         await _context.SaveChangesAsync(ct);
 
         // 6. Optionally Generate Immediate Occurrence
@@ -407,8 +422,22 @@ public class AssignmentPlanService : IAssignmentPlanService
         var plan = await _context.AssignmentPlans.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (plan == null) throw new KeyNotFoundException($"Assignment plan '{id}' was not found.");
 
+        var prevStatus = plan.Status;
         plan.IsActive = false;
         plan.Status = "Paused";
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = plan.TenantId,
+            SchoolId = plan.SchoolId,
+            BranchId = plan.BranchId,
+            Action = "AssignmentPlan.Paused",
+            Category = "Assignment",
+            EntityType = nameof(AssignmentPlan),
+            EntityId = plan.Id.ToString(),
+            Summary = $"Paused assignment plan '{plan.Title}'.",
+            OldValues = new { Status = prevStatus, IsActive = true },
+            NewValues = new { Status = "Paused", IsActive = false }
+        });
         await _context.SaveChangesAsync(ct);
 
         return await MapToDtoAsync(plan, ct);
@@ -423,6 +452,7 @@ public class AssignmentPlanService : IAssignmentPlanService
         var plan = await _context.AssignmentPlans.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (plan == null) throw new KeyNotFoundException($"Assignment plan '{id}' was not found.");
 
+        var prevStatus = plan.Status;
         plan.IsActive = true;
         plan.Status = "Active";
 
@@ -431,6 +461,20 @@ public class AssignmentPlanService : IAssignmentPlanService
         plan.NextOccurrenceDate = plan.Frequency == RecurrenceFrequency.OneTime
             ? null
             : _recurrenceService.CalculateNextOccurrenceDate(baseDate, plan.Frequency, plan.RecurrenceRuleJson, cal.Holidays, cal.WorkingDays);
+
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = plan.TenantId,
+            SchoolId = plan.SchoolId,
+            BranchId = plan.BranchId,
+            Action = "AssignmentPlan.Resumed",
+            Category = "Assignment",
+            EntityType = nameof(AssignmentPlan),
+            EntityId = plan.Id.ToString(),
+            Summary = $"Resumed assignment plan '{plan.Title}'.",
+            OldValues = new { Status = prevStatus, IsActive = false },
+            NewValues = new { Status = "Active", IsActive = true }
+        });
 
         await _context.SaveChangesAsync(ct);
 
@@ -534,6 +578,20 @@ public class AssignmentPlanService : IAssignmentPlanService
             }, ct);
         }
 
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = plan.TenantId,
+            SchoolId = plan.SchoolId,
+            BranchId = plan.BranchId,
+            Action = "AssignmentPlan.Reassigned",
+            Category = "Assignment",
+            EntityType = nameof(AssignmentPlan),
+            EntityId = plan.Id.ToString(),
+            Summary = $"Reassigned '{plan.Title}' to {newAssignee.FullName}.",
+            OldValues = new { AssigneeUserId = previousAssigneeId },
+            NewValues = new { AssigneeUserId = request.NewAssigneeUserId, AssigneeName = newAssignee.FullName, UpdatedScheduledCount = scheduledOccurrences.Count }
+        });
+
         await _context.SaveChangesAsync(ct);
         return await MapToDtoAsync(plan, ct);
     }
@@ -550,6 +608,19 @@ public class AssignmentPlanService : IAssignmentPlanService
         plan.IsActive = false;
         plan.Status = "Completed";
         plan.NextOccurrenceDate = null;
+
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = plan.TenantId,
+            SchoolId = plan.SchoolId,
+            BranchId = plan.BranchId,
+            Action = "AssignmentPlan.Closed",
+            Category = "Assignment",
+            EntityType = nameof(AssignmentPlan),
+            EntityId = plan.Id.ToString(),
+            Summary = $"Closed assignment plan '{plan.Title}'.",
+            NewValues = new { Status = "Completed", IsActive = false }
+        });
 
         await _context.SaveChangesAsync(ct);
         return await MapToDtoAsync(plan, ct);
@@ -680,6 +751,23 @@ public class AssignmentPlanService : IAssignmentPlanService
 
                 plan.NextOccurrenceDate = nextDate;
             }
+        }
+
+        if (generated > 0 && activePlans.Count > 0)
+        {
+            var firstPlan = activePlans[0];
+            _auditService?.Stage(new AuditEntryRequest
+            {
+                TenantId = firstPlan.TenantId,
+                SchoolId = firstPlan.SchoolId,
+                BranchId = firstPlan.BranchId,
+                Action = "TaskOccurrence.Generated",
+                Category = "Assignment",
+                EntityType = nameof(TaskOccurrence),
+                EntityId = request.AssignmentPlanId?.ToString() ?? firstPlan.Id.ToString(),
+                Summary = $"Generated {generated} scheduled task occurrence(s) across {activePlans.Count} assignment plan(s).",
+                NewValues = new { GeneratedCount = generated, PlansEvaluatedCount = activePlans.Count }
+            });
         }
 
         await _context.SaveChangesAsync(ct);

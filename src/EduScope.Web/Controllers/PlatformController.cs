@@ -1,3 +1,4 @@
+using EduScope.Contracts.Audit;
 using EduScope.Contracts.Dashboard;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Subscriptions;
@@ -43,7 +44,74 @@ public class PlatformController : Controller
         ViewBag.RecentSubscriptions = subs.Take(5).ToList();
         ViewBag.Packages = packages;
 
+        Guid? cookieSessionId = Guid.TryParse(Request.Cookies["eduscope_support_session"], out var parsedSid) ? parsedSid : null;
+        var activeSupport = await _apiClient.GetActiveSupportSessionAsync(cookieSessionId);
+        if (cookieSessionId.HasValue && (activeSupport == null || !activeSupport.Success || activeSupport.Data == null || !activeSupport.Data.IsActiveNow))
+        {
+            Response.Cookies.Delete("eduscope_support_session");
+        }
+        ViewBag.ActiveSupportSession = activeSupport?.Data;
+
         return View("Index", orgs);
+    }
+
+    [HttpPost("platform/support-sessions/start")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> StartSupportSession(
+        [FromForm] Guid targetTenantId,
+        [FromForm] Guid? targetSchoolId,
+        [FromForm] string reason,
+        [FromForm] int durationMinutes = 60)
+    {
+        var resp = await _apiClient.StartSupportSessionAsync(new StartSupportSessionRequest(
+            targetTenantId,
+            targetSchoolId,
+            null,
+            reason,
+            durationMinutes));
+
+        if (resp == null || !resp.Success || resp.Data == null)
+        {
+            TempData["ErrorMessage"] = resp?.Message ?? "Failed to start support session.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        Response.Cookies.Append("eduscope_support_session", resp.Data.Id.ToString(), new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = Request.IsHttps,
+            Expires = resp.Data.ExpiresAtUtc
+        });
+
+        TempData["SuccessMessage"] = $"Read-only support session activated for '{resp.Data.TargetTenantName}' until {resp.Data.ExpiresAtUtc:HH:mm} UTC.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost("platform/support-sessions/end")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EndSupportSession([FromForm] Guid? sessionId, [FromForm] string? returnUrl)
+    {
+        var effectiveId = sessionId;
+        if (!effectiveId.HasValue && Guid.TryParse(Request.Cookies["eduscope_support_session"], out var cookieId))
+        {
+            effectiveId = cookieId;
+        }
+
+        if (effectiveId.HasValue)
+        {
+            await _apiClient.EndSupportSessionAsync(effectiveId.Value);
+        }
+
+        Response.Cookies.Delete("eduscope_support_session");
+        TempData["SuccessMessage"] = "Support session ended.";
+
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return Redirect(returnUrl);
+
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpGet("organization/dashboard")]
