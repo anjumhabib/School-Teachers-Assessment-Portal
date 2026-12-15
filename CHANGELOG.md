@@ -3,7 +3,14 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [TSK-802] - 2026-12-15 (Implemented on feature/phase-8-2-evidence-secure-storage — Pending Product Owner Acceptance)
+## [TSK-802] - 2026-12-15 (Done — Formally Accepted by Product Owner)
+### Remediated & Accepted
+- **Pre-Acceptance Audit & Blocker Remediation (`docs/EDUSCOPE_PHASE_8_2_PRE_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_PHASE_8_2_BLOCKER_REMEDIATION_REPORT.md`)**:
+  - Initial pre-acceptance audit concluded **NOT READY** due to **B1** (unlinked attachment ownership & missing `CorrectiveAction` parent link) and **B2** (shared integration-test fixture contamination).
+  - **B1**: Added shared `EvidenceLinkingHelper` enforcing `UploadedByUserId == currentUserId`, `SchoolId`/`BranchId`, immutable `(ParentEntityType, ParentEntityId)`, and pre-mutation validation across `AssessmentExecutionService`, `TeacherFormService`, and `CorrectiveActionService`, plus `TeacherFormResponse` EF Core `Add` tracking fix.
+  - **B2**: Hard-deleted temporary `Phase82` test fixtures in `finally` and made `Phase63CorrectiveActionsIntegrationTests.GetSeededContextAsync` deterministic via `sana@greenfield.edu.pk`'s `CurrentSchoolId` and `!IsDeleted`.
+  - Verified with clean Debug & Release builds (`0 errors, 0 warnings`), `197/197` Unit tests, two consecutive `321/321` SQL Server Integration passes, `0` NuGet vulnerabilities, and browser QA (`320px–1280px`).
+  - Deferred limitations recorded in `TASKS.md`: `EVIDENCE-DEBT-01..04`, `EVIDENCE-QA-01`.
 ### Added & Enhanced
 - **Secure Storage & Provider Abstraction (`StorageOptions`, `IStorageProvider`, `LocalFileStorageProvider`, `IFileMalwareScanner`, `NoOpFileMalwareScanner`)**:
   - Configurable `Storage:LocalRootPath` outside public `wwwroot`, server-generated hierarchical storage keys (`{tenantId:N}/{yyyy}/{MM}/{fileId:N}{ext}`), atomic `.tmp` write-and-move, path-traversal protection, per-tenant quota enforcement (`Storage:TenantQuotaBytes`), and `NoOpFileMalwareScanner` hook (explicitly `WasScanned = false` when no AV engine is configured).
