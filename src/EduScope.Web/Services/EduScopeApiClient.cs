@@ -3,6 +3,7 @@ using EduScope.Contracts.Academic;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Dashboard;
+using EduScope.Contracts.Notifications;
 using EduScope.Contracts.Observations;
 using EduScope.Contracts.Packages;
 using EduScope.Contracts.Quality;
@@ -2264,6 +2265,80 @@ public class EduScopeApiClient : IEduScopeApiClient
         q.Add($"pageNumber={Math.Max(1, filter.PageNumber)}");
         q.Add($"pageSize={Math.Clamp(filter.PageSize <= 0 ? 25 : filter.PageSize, 1, 100)}");
         return $"{basePath}?{string.Join("&", q)}";
+    }
+
+    #endregion
+
+    #region Phase 8.1 Notifications & Alert Dispatcher
+
+    public async Task<ApiResponse<NotificationSummaryDto>?> GetNotificationSummaryAsync(int take = 8, CancellationToken cancellationToken = default)
+    {
+        return await GetReportApiAsync<NotificationSummaryDto>($"/api/v1/notifications/summary?take={Math.Clamp(take, 1, 20)}", cancellationToken);
+    }
+
+    public async Task<ApiResponse<int>?> GetNotificationUnreadCountAsync(CancellationToken cancellationToken = default)
+    {
+        return await GetReportApiAsync<int>("/api/v1/notifications/unread-count", cancellationToken);
+    }
+
+    public async Task<ApiResponse<NotificationListResponse>?> GetNotificationsAsync(string filter = "all", int page = 1, int pageSize = 20, CancellationToken cancellationToken = default)
+    {
+        var safeFilter = Uri.EscapeDataString(string.IsNullOrWhiteSpace(filter) ? "all" : filter);
+        return await GetReportApiAsync<NotificationListResponse>($"/api/v1/notifications?filter={safeFilter}&page={Math.Max(1, page)}&pageSize={Math.Clamp(pageSize, 1, 50)}", cancellationToken);
+    }
+
+    public async Task<ApiResponse<MarkNotificationReadResponse>?> MarkNotificationAsReadAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync($"/api/v1/notifications/{id}/read", null, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<MarkNotificationReadResponse>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            return await response.Content.ReadFromJsonAsync<ApiResponse<MarkNotificationReadResponse>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to mark notification {NotificationId} as read", id);
+            return ApiResponse<MarkNotificationReadResponse>.Fail("Unable to update notification.");
+        }
+    }
+
+    public async Task<ApiResponse<MarkAllNotificationsReadResponse>?> MarkAllNotificationsAsReadAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsync("/api/v1/notifications/read-all", null, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<MarkAllNotificationsReadResponse>.Fail($"Request failed with status {(int)response.StatusCode}.");
+            return await response.Content.ReadFromJsonAsync<ApiResponse<MarkAllNotificationsReadResponse>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to mark all notifications as read");
+            return ApiResponse<MarkAllNotificationsReadResponse>.Fail("Unable to update notifications.");
+        }
+    }
+
+    public async Task<NotificationOpenApiResult> ResolveNotificationOpenAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/notifications/{id}/open", cancellationToken);
+            var payload = response.Content.Headers.ContentLength == 0
+                ? null
+                : await response.Content.ReadFromJsonAsync<ApiResponse<NotificationOpenResolutionDto>>(cancellationToken: cancellationToken);
+
+            return new NotificationOpenApiResult
+            {
+                StatusCode = (int)response.StatusCode,
+                Data = payload?.Data
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to resolve notification open destination {NotificationId}", id);
+            return new NotificationOpenApiResult { StatusCode = 500 };
+        }
     }
 
     #endregion

@@ -45,7 +45,9 @@ public class EduScopeApiTestFactory : WebApplicationFactory<EduScope.Api.Program
             {
                 ["ConnectionStrings:DefaultConnection"] = testConnStr,
                 ["ConnectionStrings:DefaultConnection0"] = testConnStr,
-                ["Seeding:SeedDemoTransactions"] = "false"
+                ["Seeding:SeedDemoTransactions"] = "false",
+                ["Notifications:BackgroundWorker:Enabled"] = "false",
+                ["Notifications:Email:Enabled"] = "false"
             };
             if (enableDemoQuickLogin)
             {

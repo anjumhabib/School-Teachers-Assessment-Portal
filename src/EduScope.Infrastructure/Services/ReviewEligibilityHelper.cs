@@ -86,7 +86,16 @@ internal static class ReviewEligibilityHelper
         bool isAssignedEvaluator = inst.EvaluatorUserId == uid ||
                                    (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == uid);
         if (isAssignedEvaluator)
-            return true;
+        {
+            // Enforce current school and branch scope: being the original evaluator/assignee
+            // must not grant access after transfer to another school or branch.
+            bool sameSchool = tenantContext.SchoolId.HasValue && inst.SchoolId == tenantContext.SchoolId.Value;
+            bool isSchoolWideRole = tenantContext.HasRole(SystemRole.Principal) || tenantContext.HasRole(SystemRole.AcademicHead);
+            bool sameBranch = tenantContext.ActiveBranchId.HasValue && inst.BranchId == tenantContext.ActiveBranchId.Value;
+
+            if (sameSchool && (isSchoolWideRole || sameBranch))
+                return true;
+        }
 
         // Plain Coordinator (non-supervisory) may read branch-scoped student assessments, never other teachers' observations
         if (tenantContext.HasRole(SystemRole.Coordinator) &&

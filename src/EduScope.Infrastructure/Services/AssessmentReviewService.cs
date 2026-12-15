@@ -5,6 +5,7 @@ using EduScope.Domain.Entities.Assessments;
 using EduScope.Domain.Entities.Templates;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
+using EduScope.Infrastructure.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -15,15 +16,18 @@ public class AssessmentReviewService : IAssessmentReviewService
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
     private readonly ILogger<AssessmentReviewService> _logger;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
     public AssessmentReviewService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
-        ILogger<AssessmentReviewService> logger)
+        ILogger<AssessmentReviewService> logger,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
         _logger = logger;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<List<PendingReviewDto>> GetPendingReviewsAsync(ReviewFilter filter, CancellationToken ct = default)
@@ -434,6 +438,73 @@ public class AssessmentReviewService : IAssessmentReviewService
             }
         }
 
+        if (_notificationDispatcher != null)
+        {
+            var taskTitle = inst.TaskOccurrence?.Title ?? "assessment";
+            if (isTwoTierStep1)
+            {
+                var tier2Reviewers = (await NotificationRecipientResolver.ResolveEligibleReviewersAsync(_context, inst, ct))
+                    .Where(id => id != reviewerId)
+                    .ToList();
+
+                if (tier2Reviewers.Count > 0)
+                {
+                    await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                    {
+                        TenantId = inst.TenantId,
+                        SchoolId = inst.SchoolId,
+                        BranchId = inst.BranchId,
+                        RecipientUserIds = tier2Reviewers,
+                        Type = NotificationType.ReviewAwaitingAction,
+                        Title = "Assessment waiting for final approval",
+                        Message = $"{inst.TargetDisplayName}'s {taskTitle} has passed initial review and is waiting for your final approval.",
+                        RelatedEntityType = "AssessmentInstance",
+                        RelatedEntityId = inst.Id,
+                        DestinationUrl = $"/reviews?instanceId={inst.Id}",
+                        EventKeyPrefix = $"review-tier2:{inst.Id:N}:{now:yyyyMMddHHmmss}"
+                    }, ct);
+                }
+            }
+            else
+            {
+                if (inst.EvaluatorUserId != Guid.Empty && inst.EvaluatorUserId != reviewerId)
+                {
+                    await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                    {
+                        TenantId = inst.TenantId,
+                        SchoolId = inst.SchoolId,
+                        BranchId = inst.BranchId,
+                        RecipientUserIds = new[] { inst.EvaluatorUserId },
+                        Type = NotificationType.AssessmentApproved,
+                        Title = "Assessment approved",
+                        Message = $"{inst.TargetDisplayName}'s {taskTitle} has been approved.",
+                        RelatedEntityType = "AssessmentInstance",
+                        RelatedEntityId = inst.Id,
+                        DestinationUrl = $"/tasks/{inst.TaskOccurrenceId}?instanceId={inst.Id}",
+                        EventKeyPrefix = $"assessment-approved:{inst.Id:N}:{now:yyyyMMddHHmmss}"
+                    }, ct);
+                }
+
+                if (inst.TargetType == AssessmentTargetType.Teacher && inst.IsReleased && inst.TargetId != Guid.Empty)
+                {
+                    await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                    {
+                        TenantId = inst.TenantId,
+                        SchoolId = inst.SchoolId,
+                        BranchId = inst.BranchId,
+                        RecipientUserIds = new[] { inst.TargetId },
+                        Type = NotificationType.ObservationReleased,
+                        Title = "Your observation feedback is ready",
+                        Message = $"Your {taskTitle} feedback has been released for your review.",
+                        RelatedEntityType = "AssessmentInstance",
+                        RelatedEntityId = inst.Id,
+                        DestinationUrl = $"/observations/{inst.Id}",
+                        EventKeyPrefix = $"obs-released:{inst.Id:N}"
+                    }, ct);
+                }
+            }
+        }
+
         try
         {
             await _context.SaveChangesAsync(ct);
@@ -518,6 +589,25 @@ public class AssessmentReviewService : IAssessmentReviewService
         {
             inst.TaskOccurrence.Status = TaskOccurrenceStatus.Returned;
             inst.TaskOccurrence.ReturnReason = trimmedReason;
+        }
+
+        if (_notificationDispatcher != null && inst.EvaluatorUserId != Guid.Empty)
+        {
+            var taskTitle = inst.TaskOccurrence?.Title ?? "assessment";
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = inst.TenantId,
+                SchoolId = inst.SchoolId,
+                BranchId = inst.BranchId,
+                RecipientUserIds = new[] { inst.EvaluatorUserId },
+                Type = NotificationType.AssessmentReturned,
+                Title = "Assessment returned for correction",
+                Message = $"{inst.TargetDisplayName}'s {taskTitle} has been returned for correction.",
+                RelatedEntityType = "AssessmentInstance",
+                RelatedEntityId = inst.Id,
+                DestinationUrl = $"/tasks/{inst.TaskOccurrenceId}?instanceId={inst.Id}",
+                EventKeyPrefix = $"assessment-returned:{inst.Id:N}:{now:yyyyMMddHHmmss}"
+            }, ct);
         }
 
         try

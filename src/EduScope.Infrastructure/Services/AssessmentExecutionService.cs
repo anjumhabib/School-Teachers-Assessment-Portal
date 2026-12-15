@@ -9,6 +9,7 @@ using EduScope.Domain.Entities.Tasks;
 using EduScope.Domain.Entities.Templates;
 using EduScope.Domain.Enums;
 using EduScope.Infrastructure.Persistence;
+using EduScope.Infrastructure.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +23,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
     private readonly IFeatureEntitlementService _entitlementService;
     private readonly IStudentEnrollmentService _studentEnrollmentService;
     private readonly ILogger<AssessmentExecutionService> _logger;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
     public AssessmentExecutionService(
         EduScopeDbContext context,
@@ -29,7 +31,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         AssessmentScoreCalculator scoreCalculator,
         IFeatureEntitlementService entitlementService,
         IStudentEnrollmentService studentEnrollmentService,
-        ILogger<AssessmentExecutionService> logger)
+        ILogger<AssessmentExecutionService> logger,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -37,6 +40,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         _entitlementService = entitlementService;
         _studentEnrollmentService = studentEnrollmentService;
         _logger = logger;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<List<TaskDto>> GetTasksAsync(
@@ -68,20 +72,37 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
             var sid = _tenantContext.SchoolId;
             var bid = _tenantContext.ActiveBranchId;
+            var nowUtc = DateTime.UtcNow;
 
             if (isOwner)
             {
                 if (sid.HasValue)
                     query = query.Where(t => t.SchoolId == sid.Value);
             }
+            else if (!sid.HasValue)
+            {
+                query = query.Where(_ => false);
+            }
             else
             {
+                var schoolId = sid.Value;
                 query = query.Where(t =>
-                    t.AssigneeUserId == uid ||
-                    (t.TargetType == AssessmentTargetType.Teacher && t.TargetId == uid) ||
-                    (isPrincipalOrHead && t.SchoolId == sid!.Value) ||
-                    (isBranchSup && t.BranchId == bid!.Value && (!sid.HasValue || t.SchoolId == sid.Value)) ||
-                    (isCoord && t.TargetType != AssessmentTargetType.Teacher && t.BranchId == bid!.Value && (!sid.HasValue || t.SchoolId == sid.Value)));
+                    t.SchoolId == schoolId &&
+                    (isPrincipalOrHead ||
+                     (isBranchSup && (t.BranchId == bid!.Value ||
+                         _context.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                             !g.IsDeleted && g.IsActive && g.UserId == uid && g.TenantId == t.TenantId &&
+                             g.SchoolId == schoolId && g.BranchId == t.BranchId &&
+                             (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                             (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc)))) ||
+                     (isCoord && (t.BranchId == bid!.Value ||
+                         _context.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                             !g.IsDeleted && g.IsActive && g.UserId == uid && g.TenantId == t.TenantId &&
+                             g.SchoolId == schoolId && g.BranchId == t.BranchId &&
+                             (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                             (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc))) &&
+                      (t.AssigneeUserId == uid || t.TargetType != AssessmentTargetType.Teacher)) ||
+                     (t.TargetType == AssessmentTargetType.Teacher && t.TargetId == uid)));
             }
         }
 
@@ -459,11 +480,12 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
             throw new InvalidOperationException($"Assessment is in '{inst.Status}' status and cannot be edited as draft.");
 
-        // Evaluator Authorization Check: Only designated evaluator can modify assessment draft
+        // Evaluator Authorization Check: Only designated evaluator within current school/branch scope can modify assessment draft
         bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
             (_tenantContext.UserId.HasValue &&
              (inst.EvaluatorUserId == _tenantContext.UserId.Value ||
-              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)));
+              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)) &&
+             await HasCurrentEvaluatorScopeAsync(inst.TenantId, inst.SchoolId, inst.BranchId, _tenantContext.UserId.Value, ct));
 
         if (!isAssignedEvaluator)
         {
@@ -593,11 +615,12 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
             throw new InvalidOperationException($"Assessment has already been {inst.Status}.");
 
-        // Evaluator Authorization Check: Only designated evaluator can submit assessment
+        // Evaluator Authorization Check: Only designated evaluator within current school/branch scope can submit assessment
         bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
             (_tenantContext.UserId.HasValue &&
              (inst.EvaluatorUserId == _tenantContext.UserId.Value ||
-              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)));
+              (inst.TaskOccurrence != null && inst.TaskOccurrence.AssigneeUserId == _tenantContext.UserId.Value)) &&
+             await HasCurrentEvaluatorScopeAsync(inst.TenantId, inst.SchoolId, inst.BranchId, _tenantContext.UserId.Value, ct));
 
         if (!isAssignedEvaluator)
         {
@@ -799,6 +822,32 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             }
         }
 
+        if (_notificationDispatcher != null)
+        {
+            var eligibleReviewers = await NotificationRecipientResolver.ResolveEligibleReviewersAsync(_context, inst, ct);
+            if (eligibleReviewers.Count > 0)
+            {
+                var taskTitle = inst.TaskOccurrence?.Title ?? "assessment";
+                var reviewTitle = inst.RequiredApprovalTiers == 2
+                    ? "Assessment waiting for Tier 1 review"
+                    : "Assessment waiting for your review";
+                await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+                {
+                    TenantId = inst.TenantId,
+                    SchoolId = inst.SchoolId,
+                    BranchId = inst.BranchId,
+                    RecipientUserIds = eligibleReviewers,
+                    Type = NotificationType.ReviewAwaitingAction,
+                    Title = reviewTitle,
+                    Message = $"{inst.TargetDisplayName}'s {taskTitle} is waiting for your review.",
+                    RelatedEntityType = "AssessmentInstance",
+                    RelatedEntityId = inst.Id,
+                    DestinationUrl = $"/reviews?instanceId={inst.Id}",
+                    EventKeyPrefix = $"review-awaiting:{inst.Id:N}:t{inst.CurrentApprovalTier}:{inst.SubmittedAtUtc:yyyyMMddHHmmss}"
+                }, ct);
+            }
+        }
+
         await _context.SaveChangesAsync(ct);
         return await MapToInstanceDtoAsync(inst, ct);
     }
@@ -812,44 +861,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (occ == null) return null;
 
         // Enforce role-based and branch-based supervisory/evaluator scoping
-        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        if (!await CanAccessTaskOccurrenceAsync(occ, ct))
         {
-            if (_tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Principal) && _tenantContext.SchoolId.HasValue && occ.SchoolId != _tenantContext.SchoolId.Value)
-                return null;
-
-            if (_tenantContext.HasRole(SystemRole.Teacher) &&
-                !_tenantContext.HasRole(SystemRole.Principal) &&
-                !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-                !_tenantContext.HasRole(SystemRole.SeniorCoordinator) &&
-                !_tenantContext.HasRole(SystemRole.Coordinator) &&
-                !_tenantContext.HasRole(SystemRole.HOD))
-            {
-                bool isTargetOfApproved = occ.TargetId == _tenantContext.UserId &&
-                                          occ.Status == TaskOccurrenceStatus.Approved &&
-                                          await _context.AssessmentInstances.AnyAsync(a =>
-                                              a.TaskOccurrenceId == occ.Id &&
-                                              a.TargetId == _tenantContext.UserId &&
-                                              a.TargetType == AssessmentTargetType.Teacher &&
-                                              a.Status == AssessmentStatus.Approved &&
-                                              a.IsReleased, ct);
-                if (occ.AssigneeUserId != _tenantContext.UserId && !isTargetOfApproved)
-                {
-                    return null;
-                }
-            }
-            else if (_tenantContext.HasRole(SystemRole.Coordinator) &&
-                     !_tenantContext.HasRole(SystemRole.Principal) &&
-                     !_tenantContext.HasRole(SystemRole.SeniorCoordinator))
-            {
-                if (occ.AssigneeUserId != _tenantContext.UserId &&
-                    (!_tenantContext.ActiveBranchId.HasValue || occ.BranchId != _tenantContext.ActiveBranchId.Value))
-                {
-                    return null;
-                }
-            }
+            return null;
         }
 
         var instances = await _context.AssessmentInstances
@@ -991,7 +1005,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 throw new System.Security.SecurityException("Cross-tenant batch assessment modification rejected.");
 
             bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
-                (_tenantContext.UserId.HasValue && occ.AssigneeUserId == _tenantContext.UserId.Value);
+                (_tenantContext.UserId.HasValue &&
+                 occ.AssigneeUserId == _tenantContext.UserId.Value &&
+                 await HasCurrentEvaluatorScopeAsync(occ.TenantId, occ.SchoolId, occ.BranchId, _tenantContext.UserId.Value, ct));
 
             if (!isAssignedEvaluator)
                 throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can save batch drafts.");
@@ -1034,7 +1050,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 throw new System.Security.SecurityException("Cross-tenant batch assessment submission rejected.");
 
             bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
-                (_tenantContext.UserId.HasValue && occ.AssigneeUserId == _tenantContext.UserId.Value);
+                (_tenantContext.UserId.HasValue &&
+                 occ.AssigneeUserId == _tenantContext.UserId.Value &&
+                 await HasCurrentEvaluatorScopeAsync(occ.TenantId, occ.SchoolId, occ.BranchId, _tenantContext.UserId.Value, ct));
 
             if (!isAssignedEvaluator)
                 throw new UnauthorizedAccessException("Unauthorized: Only the designated evaluator assigned to this assessment can submit batch assessments.");
@@ -1123,21 +1141,37 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
             var sid = _tenantContext.SchoolId;
             var bid = _tenantContext.ActiveBranchId;
+            var nowUtc = DateTime.UtcNow;
 
             if (isOwner)
             {
                 if (sid.HasValue)
                     query = query.Where(a => a.SchoolId == sid.Value);
             }
+            else if (!sid.HasValue)
+            {
+                query = query.Where(_ => false);
+            }
             else
             {
+                var schoolId = sid.Value;
                 query = query.Where(a =>
-                    a.EvaluatorUserId == uid ||
-                    (a.TaskOccurrence != null && a.TaskOccurrence.AssigneeUserId == uid) ||
-                    (a.TargetType == AssessmentTargetType.Teacher && a.TargetId == uid && a.Status == AssessmentStatus.Approved && a.IsReleased) ||
-                    (isPrincipalOrHead && a.SchoolId == sid!.Value) ||
-                    (isBranchSup && a.BranchId == bid!.Value && (!sid.HasValue || a.SchoolId == sid.Value)) ||
-                    (isCoord && a.TargetType != AssessmentTargetType.Teacher && a.BranchId == bid!.Value && (!sid.HasValue || a.SchoolId == sid.Value)));
+                    a.SchoolId == schoolId &&
+                    (isPrincipalOrHead ||
+                     (isBranchSup && (a.BranchId == bid!.Value ||
+                         _context.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                             !g.IsDeleted && g.IsActive && g.UserId == uid && g.TenantId == a.TenantId &&
+                             g.SchoolId == schoolId && g.BranchId == a.BranchId &&
+                             (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                             (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc)))) ||
+                     (isCoord && (a.BranchId == bid!.Value ||
+                         _context.UserScopeGrants.IgnoreQueryFilters().Any(g =>
+                             !g.IsDeleted && g.IsActive && g.UserId == uid && g.TenantId == a.TenantId &&
+                             g.SchoolId == schoolId && g.BranchId == a.BranchId &&
+                             (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                             (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc))) &&
+                      (a.EvaluatorUserId == uid || (a.TaskOccurrence != null && a.TaskOccurrence.AssigneeUserId == uid) || a.TargetType != AssessmentTargetType.Teacher)) ||
+                     (a.TargetType == AssessmentTargetType.Teacher && a.TargetId == uid && a.Status == AssessmentStatus.Approved && a.IsReleased)));
             }
         }
 
@@ -1659,30 +1693,75 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (_tenantContext.HasRole(SystemRole.Owner))
             return !_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value;
 
-        if (occ.AssigneeUserId == uid)
+        if (!_tenantContext.SchoolId.HasValue || occ.SchoolId != _tenantContext.SchoolId.Value)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead))
             return true;
 
-        if ((_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
-            _tenantContext.SchoolId.HasValue &&
-            occ.SchoolId == _tenantContext.SchoolId.Value)
-            return true;
+        bool hasBranchAccess = (_tenantContext.ActiveBranchId.HasValue && occ.BranchId == _tenantContext.ActiveBranchId.Value) ||
+                               await HasExplicitBranchGrantAsync(uid, occ.TenantId, occ.SchoolId, occ.BranchId, ct);
 
-        if ((_tenantContext.HasRole(SystemRole.SeniorCoordinator) ||
-             _tenantContext.HasRole(SystemRole.HOD) ||
-             _tenantContext.HasRole(SystemRole.SchoolAdmin)) &&
-            _tenantContext.ActiveBranchId.HasValue &&
-            occ.BranchId == _tenantContext.ActiveBranchId.Value &&
-            (!_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value))
+        if (!hasBranchAccess)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.SeniorCoordinator) ||
+            _tenantContext.HasRole(SystemRole.HOD) ||
+            _tenantContext.HasRole(SystemRole.SchoolAdmin))
             return true;
 
         if (_tenantContext.HasRole(SystemRole.Coordinator) &&
-            occ.TargetType != AssessmentTargetType.Teacher &&
-            _tenantContext.ActiveBranchId.HasValue &&
-            occ.BranchId == _tenantContext.ActiveBranchId.Value &&
-            (!_tenantContext.SchoolId.HasValue || occ.SchoolId == _tenantContext.SchoolId.Value))
+            (occ.AssigneeUserId == uid || occ.TargetType != AssessmentTargetType.Teacher))
             return true;
 
         return false;
+    }
+
+    private async Task<bool> HasCurrentEvaluatorScopeAsync(Guid tenantId, Guid schoolId, Guid branchId, Guid userId, CancellationToken ct)
+    {
+        if (_tenantContext.IsPlatformAdmin)
+            return true;
+
+        if (_tenantContext.TenantId == Guid.Empty || tenantId != _tenantContext.TenantId)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.Owner))
+            return !_tenantContext.SchoolId.HasValue || schoolId == _tenantContext.SchoolId.Value;
+
+        if (!_tenantContext.SchoolId.HasValue || schoolId != _tenantContext.SchoolId.Value)
+            return false;
+
+        bool hasQualifyingRole = _tenantContext.HasRole(SystemRole.Principal) ||
+                                 _tenantContext.HasRole(SystemRole.AcademicHead) ||
+                                 _tenantContext.HasRole(SystemRole.SeniorCoordinator) ||
+                                 _tenantContext.HasRole(SystemRole.HOD) ||
+                                 _tenantContext.HasRole(SystemRole.Coordinator);
+        if (!hasQualifyingRole)
+            return false;
+
+        if (_tenantContext.HasRole(SystemRole.Principal) || _tenantContext.HasRole(SystemRole.AcademicHead))
+            return true;
+
+        if (_tenantContext.ActiveBranchId.HasValue && branchId == _tenantContext.ActiveBranchId.Value)
+            return true;
+
+        return await HasExplicitBranchGrantAsync(userId, tenantId, schoolId, branchId, ct);
+    }
+
+    private async Task<bool> HasExplicitBranchGrantAsync(Guid userId, Guid tenantId, Guid schoolId, Guid branchId, CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        return await _context.UserScopeGrants.IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(g =>
+                !g.IsDeleted &&
+                g.IsActive &&
+                g.UserId == userId &&
+                g.TenantId == tenantId &&
+                g.SchoolId == schoolId &&
+                g.BranchId == branchId &&
+                (!g.EffectiveFromUtc.HasValue || g.EffectiveFromUtc.Value <= nowUtc) &&
+                (!g.EffectiveToUtc.HasValue || g.EffectiveToUtc.Value >= nowUtc), ct);
     }
 
     private static string GetApprovalStatusLabel(AssessmentInstance inst) => inst.Status switch

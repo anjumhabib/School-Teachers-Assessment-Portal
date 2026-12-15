@@ -1,6 +1,7 @@
 import { ApiClient } from './api/apiClient';
 import { showToast, openModal, closeModal } from './components/ui';
 import { initDashboardAnalytics } from './charts/dashboardAnalytics';
+import { initNotifications } from './notifications';
 
 export const PAGE_ROUTES: Record<string, string> = {
   'overview': '/dashboard',
@@ -67,6 +68,7 @@ export class EduScopeApp {
     this.updateActiveNavState();
     this.checkSession();
     initDashboardAnalytics();
+    initNotifications();
   }
 
   private bindEvents(): void {

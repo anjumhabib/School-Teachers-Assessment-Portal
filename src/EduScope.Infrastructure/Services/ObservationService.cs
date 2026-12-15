@@ -16,11 +16,16 @@ public class ObservationService : IObservationService
     private const int MaxReflectionLength = 2000;
     private readonly EduScopeDbContext _context;
     private readonly ICurrentTenantContext _tenantContext;
+    private readonly INotificationDispatcher? _notificationDispatcher;
 
-    public ObservationService(EduScopeDbContext context, ICurrentTenantContext tenantContext)
+    public ObservationService(
+        EduScopeDbContext context,
+        ICurrentTenantContext tenantContext,
+        INotificationDispatcher? notificationDispatcher = null)
     {
         _context = context;
         _tenantContext = tenantContext;
+        _notificationDispatcher = notificationDispatcher;
     }
 
     public async Task<List<ObservationSummaryDto>> GetTeacherObservationsAsync(
@@ -224,6 +229,25 @@ public class ObservationService : IObservationService
             NewValuesJson = $"{{\"IsReleased\":true,\"ReleasedByUserId\":\"{releaserId}\",\"ReleasedAtUtc\":\"{now:O}\"}}",
             TimestampUtc = now
         });
+
+        if (_notificationDispatcher != null && inst.TargetId != Guid.Empty)
+        {
+            var titleText = inst.TaskOccurrence?.Title ?? "classroom observation";
+            await _notificationDispatcher.EnqueueAsync(new NotificationDispatchRequest
+            {
+                TenantId = inst.TenantId,
+                SchoolId = inst.SchoolId,
+                BranchId = inst.BranchId,
+                RecipientUserIds = new[] { inst.TargetId },
+                Type = NotificationType.ObservationReleased,
+                Title = "Your observation feedback is ready",
+                Message = $"Your {titleText} feedback has been released for your review.",
+                RelatedEntityType = "AssessmentInstance",
+                RelatedEntityId = inst.Id,
+                DestinationUrl = $"/observations/{inst.Id}",
+                EventKeyPrefix = $"obs-released:{inst.Id:N}"
+            }, ct);
+        }
 
         try
         {

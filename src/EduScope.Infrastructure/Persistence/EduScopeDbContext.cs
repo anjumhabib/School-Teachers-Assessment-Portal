@@ -4,6 +4,7 @@ using EduScope.Domain.Entities.Academic;
 using EduScope.Domain.Entities.Assessments;
 using EduScope.Domain.Entities.Audit;
 using EduScope.Domain.Entities.Identity;
+using EduScope.Domain.Entities.Notifications;
 using EduScope.Domain.Entities.Packages;
 using EduScope.Domain.Entities.Quality;
 using EduScope.Domain.Entities.Storage;
@@ -88,6 +89,10 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
 
     // Audit
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    // Notifications & Outbox
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationOutboxMessage> NotificationOutboxMessages => Set<NotificationOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -261,6 +266,44 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
         modelBuilder.Entity<AssessmentResponse>(b =>
         {
             b.Property(p => p.NumericScore).HasPrecision(9, 2);
+        });
+
+        modelBuilder.Entity<Notification>(b =>
+        {
+            b.Property(n => n.Title).HasMaxLength(200).IsRequired();
+            b.Property(n => n.Message).HasMaxLength(1000).IsRequired();
+            b.Property(n => n.RelatedEntityType).HasMaxLength(64);
+            b.Property(n => n.DestinationUrl).HasMaxLength(500);
+            b.Property(n => n.EventKey).HasMaxLength(256).IsRequired();
+
+            b.HasIndex(n => new { n.RecipientUserId, n.EventKey })
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            b.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.IsRead, n.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<NotificationOutboxMessage>(b =>
+        {
+            b.Property(m => m.Subject).HasMaxLength(200).IsRequired();
+            b.Property(m => m.BodyText).HasMaxLength(4000).IsRequired();
+            b.Property(m => m.DestinationPath).HasMaxLength(500);
+            b.Property(m => m.EventKey).HasMaxLength(256).IsRequired();
+            b.Property(m => m.LockedByInstance).HasMaxLength(128);
+            b.Property(m => m.ProviderMessageId).HasMaxLength(200);
+            b.Property(m => m.LastErrorSafe).HasMaxLength(500);
+            b.Property(m => m.RowVersion).IsRowVersion();
+
+            b.HasIndex(m => new { m.Channel, m.RecipientUserId, m.EventKey })
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            b.HasIndex(m => new { m.Status, m.NextAttemptAtUtc, m.LockedUntilUtc });
+
+            b.HasOne(m => m.Notification)
+                .WithMany()
+                .HasForeignKey(m => m.NotificationId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<TeacherFormResponse>(b =>
