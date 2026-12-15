@@ -4,7 +4,12 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
-## [1.8.4] - Phase 8.4 Comprehensive Audit Trail & Support Access — In Review (2026-12-15)
+## [1.8.4] - Phase 8.4 Comprehensive Audit Trail & Support Access — Formally Accepted (2026-12-15)
+
+### Formal Acceptance & Security Closure
+- **Status**: **TSK-804 — Done, Formally Accepted by Product Owner (December 15, 2026)**.
+- **Pre-Acceptance Audit & Remediation**: Initial pre-acceptance audit (`NOT READY`) identified A1 (unrestricted cross-tenant audit visibility for `PlatformAdmin` without support context) and A2 (`SupportAccessMode.ReadOnly` not enforced server-side). Both were remediated (`AuditService` fail-closed `PlatformOnly` scope, `ReadOnlySupportModeMiddleware`, and `EduScopeDbContext.EnforceReadOnlySupportSession`), and the final security gate closed header-omission / `X-Branch-Context` bypass in `CurrentTenantContext.ResolveActiveSupportSession()`.
+- **Final Verification**: Debug & Release builds (`0 Errors, 0 Warnings`), **206/206 Unit Tests**, **two consecutive 335/335 SQL Server Integration Tests**, and **13/13 Browser QA checks** passed.
 
 ### Added
 - **Unified Append-Only Audit Architecture**:
