@@ -18,17 +18,20 @@ public class StaffManagementService : IStaffManagementService
     private readonly ICurrentTenantContext _tenantContext;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IFeatureEntitlementService _entitlementService;
+    private readonly IAuditService? _auditService;
 
     public StaffManagementService(
         EduScopeDbContext context,
         ICurrentTenantContext tenantContext,
         UserManager<ApplicationUser> userManager,
-        IFeatureEntitlementService entitlementService)
+        IFeatureEntitlementService entitlementService,
+        IAuditService? auditService = null)
     {
         _context = context;
         _tenantContext = tenantContext;
         _userManager = userManager;
         _entitlementService = entitlementService;
+        _auditService = auditService;
     }
 
     private bool IsVerifiedPlatformAdmin()
@@ -175,6 +178,38 @@ public class StaffManagementService : IStaffManagementService
         Guid? schoolId = null,
         Guid? branchId = null)
     {
+        if (_auditService != null)
+        {
+            _auditService.Stage(new AuditEntryRequest
+            {
+                TenantId = tenantId,
+                SchoolId = schoolId ?? _tenantContext.SchoolId,
+                BranchId = branchId ?? _tenantContext.ActiveBranchId,
+                Action = action,
+                Category = "Staff",
+                EntityType = "StaffAccount",
+                EntityId = targetUserId.ToString(),
+                Outcome = action.EndsWith("Failed", StringComparison.OrdinalIgnoreCase) ? "Failed" : "Succeeded",
+                Summary = action switch
+                {
+                    "Staff.Created" => "Created a new staff account.",
+                    "Staff.ProfileUpdated" => "Updated staff account profile details.",
+                    "Staff.RoleChanged" => "Updated staff account role and revoked prior sessions.",
+                    "Staff.Reactivated" => "Reactivated staff account.",
+                    "Staff.Deactivated" => "Deactivated staff account and revoked active sessions.",
+                    "Staff.PasswordResetRequested" => "Initiated staff password reset.",
+                    "Staff.PasswordResetCompleted" => "Completed staff password reset and revoked prior sessions.",
+                    "Staff.PasswordResetFailed" => "Staff password reset attempt failed.",
+                    "Staff.ScopeGranted" => "Granted campus/academic scope to staff member.",
+                    "Staff.ScopeRevoked" => "Revoked campus/academic scope from staff member.",
+                    _ => $"Performed {action} on staff account."
+                },
+                OldValues = oldValues,
+                NewValues = newValues
+            });
+            return;
+        }
+
         var oldJson = oldValues is IDictionary<string, object?> oldDict
             ? StaffManagementRules.SerializeRedactedAuditValues(oldDict)
             : null;
@@ -191,6 +226,7 @@ public class StaffManagementService : IStaffManagementService
             UserId = _tenantContext.UserId,
             UserEmail = _tenantContext.UserEmail,
             Action = action,
+            Category = "Staff",
             EntityType = "StaffAccount",
             EntityId = targetUserId.ToString(),
             OldValuesJson = oldJson,

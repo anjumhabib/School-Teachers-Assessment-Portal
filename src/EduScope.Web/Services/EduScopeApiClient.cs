@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using EduScope.Contracts.Academic;
+using EduScope.Contracts.Audit;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Dashboard;
@@ -2497,6 +2498,130 @@ public class EduScopeApiClient : IEduScopeApiClient
         {
             _logger.LogWarning(ex, "Failed to resolve notification open destination {NotificationId}", id);
             return new NotificationOpenApiResult { StatusCode = 500 };
+        }
+    }
+
+    #endregion
+
+    #region Phase 8.4 Audit Trail & Support Access
+
+    public async Task<ApiResponse<AuditLogPageResponse>?> GetAuditLogsAsync(AuditFilterRequest filter, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var query = new List<string>
+            {
+                $"page={Math.Max(1, filter.Page)}",
+                $"pageSize={Math.Clamp(filter.PageSize, 10, 100)}"
+            };
+            if (filter.DateFrom.HasValue) query.Add($"dateFrom={filter.DateFrom.Value:yyyy-MM-dd}");
+            if (filter.DateTo.HasValue) query.Add($"dateTo={filter.DateTo.Value:yyyy-MM-dd}");
+            if (filter.SchoolId.HasValue) query.Add($"schoolId={filter.SchoolId.Value}");
+            if (filter.BranchId.HasValue) query.Add($"branchId={filter.BranchId.Value}");
+            if (filter.UserId.HasValue) query.Add($"userId={filter.UserId.Value}");
+            if (!string.IsNullOrWhiteSpace(filter.Category)) query.Add($"category={Uri.EscapeDataString(filter.Category)}");
+            if (!string.IsNullOrWhiteSpace(filter.EntityType)) query.Add($"entityType={Uri.EscapeDataString(filter.EntityType)}");
+            if (!string.IsNullOrWhiteSpace(filter.EntityId)) query.Add($"entityId={Uri.EscapeDataString(filter.EntityId)}");
+            if (!string.IsNullOrWhiteSpace(filter.Search)) query.Add($"search={Uri.EscapeDataString(filter.Search)}");
+
+            var response = await _httpClient.GetAsync($"/api/v1/audit?{string.Join("&", query)}", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<AuditLogPageResponse>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AuditLogPageResponse>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to query audit logs");
+            return ApiResponse<AuditLogPageResponse>.Fail("Unable to load audit history right now.");
+        }
+    }
+
+    public async Task<ApiResponse<AuditFilterOptionsDto>?> GetAuditFilterOptionsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync("/api/v1/audit/filters", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<AuditFilterOptionsDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<AuditFilterOptionsDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load audit filter options");
+            return ApiResponse<AuditFilterOptionsDto>.Fail("Unable to load audit filter options.");
+        }
+    }
+
+    public async Task<ApiResponse<SupportSessionDto>?> StartSupportSessionAsync(StartSupportSessionRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/v1/support-access/sessions", request, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SupportSessionDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to start support session");
+            return ApiResponse<SupportSessionDto>.Fail("Unable to start support session.");
+        }
+    }
+
+    public async Task<ApiResponse<SupportSessionDto>?> EndSupportSessionAsync(Guid sessionId, EndSupportSessionRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync($"/api/v1/support-access/sessions/{sessionId}/end", request ?? new EndSupportSessionRequest(), cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SupportSessionDto>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to end support session {SessionId}", sessionId);
+            return ApiResponse<SupportSessionDto>.Fail("Unable to end support session.");
+        }
+    }
+
+    public async Task<ApiResponse<SupportSessionDto?>?> GetActiveSupportSessionAsync(Guid? sessionId = null, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var url = sessionId.HasValue
+                ? $"/api/v1/support-access/sessions/active?sessionId={sessionId.Value}"
+                : "/api/v1/support-access/sessions/active";
+            var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<SupportSessionDto?>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<SupportSessionDto?>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to check active support session");
+            return ApiResponse<SupportSessionDto?>.Fail("Unable to verify support session.");
+        }
+    }
+
+    public async Task<ApiResponse<IReadOnlyList<SupportSessionDto>>?> GetRecentSupportSessionsAsync(int take = 20, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"/api/v1/support-access/sessions?take={take}", cancellationToken);
+            if (response.Content.Headers.ContentLength == 0)
+                return ApiResponse<IReadOnlyList<SupportSessionDto>>.Fail($"Request failed with status {(int)response.StatusCode}.");
+
+            return await response.Content.ReadFromJsonAsync<ApiResponse<IReadOnlyList<SupportSessionDto>>>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load recent support sessions");
+            return ApiResponse<IReadOnlyList<SupportSessionDto>>.Fail("Unable to load support sessions.");
         }
     }
 

@@ -24,6 +24,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
     private readonly IStudentEnrollmentService _studentEnrollmentService;
     private readonly ILogger<AssessmentExecutionService> _logger;
     private readonly INotificationDispatcher? _notificationDispatcher;
+    private readonly IAuditService? _auditService;
 
     public AssessmentExecutionService(
         EduScopeDbContext context,
@@ -32,7 +33,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         IFeatureEntitlementService entitlementService,
         IStudentEnrollmentService studentEnrollmentService,
         ILogger<AssessmentExecutionService> logger,
-        INotificationDispatcher? notificationDispatcher = null)
+        INotificationDispatcher? notificationDispatcher = null,
+        IAuditService? auditService = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -41,6 +43,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         _studentEnrollmentService = studentEnrollmentService;
         _logger = logger;
         _notificationDispatcher = notificationDispatcher;
+        _auditService = auditService;
     }
 
     public async Task<List<TaskDto>> GetTasksAsync(
@@ -591,10 +594,23 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             inst.NormalizedPercentage = calc.NormalizedPercentage;
         }
 
-        // Update task occurrence status to InProgress
+        // Update task occurrence status to InProgress (stage DraftStarted only on first transition from Scheduled)
         if (inst.TaskOccurrence != null && inst.TaskOccurrence.Status == TaskOccurrenceStatus.Scheduled)
         {
             inst.TaskOccurrence.Status = TaskOccurrenceStatus.InProgress;
+            _auditService?.Stage(new AuditEntryRequest
+            {
+                TenantId = inst.TenantId,
+                SchoolId = inst.SchoolId,
+                BranchId = inst.BranchId,
+                Action = "Assessment.DraftStarted",
+                Category = "Assessment",
+                EntityType = nameof(AssessmentInstance),
+                EntityId = inst.Id.ToString(),
+                Summary = $"Started draft assessment for {inst.TargetDisplayName} ({inst.TaskOccurrence.Title}).",
+                OldValues = new { Status = nameof(TaskOccurrenceStatus.Scheduled) },
+                NewValues = new { Status = nameof(AssessmentStatus.Draft) }
+            });
         }
 
         await _context.SaveChangesAsync(ct);
@@ -778,6 +794,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
             }
         }
 
+        var wasReturned = inst.Status == AssessmentStatus.Returned;
         // Capture approval policy snapshot on first entry into review workflow; preserve on resubmission
         if (!inst.SubmittedAtUtc.HasValue)
         {
@@ -799,6 +816,22 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         inst.EvaluatorRemarks = !string.IsNullOrWhiteSpace(request.EvaluatorRemarks) ? request.EvaluatorRemarks : request.Remarks;
         inst.Status = AssessmentStatus.Submitted;
         inst.SubmittedAtUtc = DateTime.UtcNow;
+
+        _auditService?.Stage(new AuditEntryRequest
+        {
+            TenantId = inst.TenantId,
+            SchoolId = inst.SchoolId,
+            BranchId = inst.BranchId,
+            Action = wasReturned ? "Assessment.Resubmitted" : "Assessment.Submitted",
+            Category = "Assessment",
+            EntityType = nameof(AssessmentInstance),
+            EntityId = inst.Id.ToString(),
+            Summary = wasReturned
+                ? $"Resubmitted assessment for {inst.TargetDisplayName} ({inst.TaskOccurrence?.Title ?? "Assessment"}) for review."
+                : $"Submitted assessment for {inst.TargetDisplayName} ({inst.TaskOccurrence?.Title ?? "Assessment"}) for review.",
+            OldValues = new { Status = wasReturned ? nameof(AssessmentStatus.Returned) : nameof(AssessmentStatus.Draft) },
+            NewValues = new { Status = nameof(AssessmentStatus.Submitted), NormalizedPercentage = inst.NormalizedPercentage }
+        });
 
         // Quota check & consumption: ensure monthly assessment quota
         await _entitlementService.EnsureWithinQuotaAsync(inst.TenantId, LimitKey.MaxAssessmentsPerMonth, 1, ct);

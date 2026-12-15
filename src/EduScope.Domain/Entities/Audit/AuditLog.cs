@@ -18,4 +18,12 @@ public class AuditLog : BaseEntity
     public string? IpAddress { get; set; }
     public string? UserAgent { get; set; }
     public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+
+    // Phase 8.4 additive audit metadata (nullable for full historical compatibility)
+    public string? ActorRole { get; set; }
+    public string? Category { get; set; }
+    public string? Outcome { get; set; }
+    public string? Summary { get; set; }
+    public string? CorrelationId { get; set; }
+    public Guid? SupportSessionId { get; set; }
 }

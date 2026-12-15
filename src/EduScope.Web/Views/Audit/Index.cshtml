@@ -1,59 +1,386 @@
+@model EduScope.Web.Models.AuditHistoryViewModel
+@using EduScope.Contracts.Audit
 @{
-    ViewData["Title"] = "Audit Trail & Compliance Log — EduScope";
+    ViewData["Title"] = "Audit History — EduScope";
+    var filter = Model.Filter ?? new AuditFilterRequest();
+    var pageData = Model.PageData;
+    var options = Model.Options;
+    var showSchoolFilter = options?.Schools != null && options.Schools.Count > 1;
+    var showBranchFilter = options?.Branches != null && options.Branches.Count > 1;
 }
 
-<!-- Module 18: Audit Trail -->
 <div id="view-audit" class="module-view">
     <div class="page-head">
         <div>
-            <div class="eyebrow">Compliance &amp; Traceability</div>
-            <h1>Audit Trail</h1>
-            <p class="lead">Immutable history of academic observations, rubric edits, approval decisions and configuration changes.</p>
+            <div class="eyebrow">Administration &amp; Setup</div>
+            <h1>Audit History</h1>
+            <p class="lead">Read-only history of important security, staff, academic, assessment, and policy changes across your authorized scope.</p>
         </div>
     </div>
-    <div class="card">
-        <div class="table-wrap">
-            <table class="tbl">
-                <thead>
-                    <tr>
-                        <th>Timestamp</th>
-                        <th>Performed By</th>
-                        <th>Action Performed</th>
-                        <th>Entity Reference</th>
-                        <th>IP / Channel</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td>Today, 10:25 AM</td>
-                        <td><strong>Sana Fatima</strong></td>
-                        <td>Saved classroom observation draft</td>
-                        <td><a href="/tasks/T-1001" style="font-weight:600;">T-1001 (Ayesha Malik)</a></td>
-                        <td>Web Portal · 192.168.1.45</td>
-                    </tr>
-                    <tr>
-                        <td>Yesterday, 04:12 PM</td>
-                        <td><strong>Farah Iqbal</strong></td>
-                        <td>Approved lesson plan review (Score: 82%)</td>
-                        <td><a href="/reviews" style="font-weight:600;">T-1007 (Bilal Ahmed)</a></td>
-                        <td>Web Portal · 192.168.1.18</td>
-                    </tr>
-                    <tr>
-                        <td>Nov 15, 09:30 AM</td>
-                        <td><strong>Nadia Siddiqui</strong></td>
-                        <td>Published template version 1</td>
-                        <td><a href="/templates" style="font-weight:600;">TMP-102 (Notebook Inspection)</a></td>
-                        <td>Web Portal · 192.168.1.10</td>
-                    </tr>
-                    <tr>
-                        <td>Nov 14, 02:15 PM</td>
-                        <td><strong>Zoya Aslam</strong></td>
-                        <td>Created student enrollment record</td>
-                        <td><a href="/students" style="font-weight:600;">ST-001 (Ali Raza · Grade 7-A)</a></td>
-                        <td>Web Portal · 192.168.1.22</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+
+    <div class="card" style="margin-bottom: 16px;">
+        <form method="get" action="/audit" class="audit-filter-grid">
+            <div class="audit-filter-field">
+                <label for="audit-date-from">From Date</label>
+                <input id="audit-date-from" type="date" name="DateFrom" class="form-input"
+                       value="@(filter.DateFrom?.ToString("yyyy-MM-dd"))" />
+            </div>
+            <div class="audit-filter-field">
+                <label for="audit-date-to">To Date</label>
+                <input id="audit-date-to" type="date" name="DateTo" class="form-input"
+                       value="@(filter.DateTo?.ToString("yyyy-MM-dd"))" />
+            </div>
+
+            @if (showSchoolFilter)
+            {
+                <div class="audit-filter-field">
+                    <label for="audit-school">School</label>
+                    <select id="audit-school" name="SchoolId" class="form-input">
+                        <option value="">All Authorized Schools</option>
+                        @foreach (var s in options!.Schools)
+                        {
+                            <option value="@s.Value" selected="@(filter.SchoolId?.ToString() == s.Value ? "selected" : null)">@s.Label</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            @if (showBranchFilter)
+            {
+                <div class="audit-filter-field">
+                    <label for="audit-branch">Campus / Branch</label>
+                    <select id="audit-branch" name="BranchId" class="form-input">
+                        <option value="">All Authorized Campuses</option>
+                        @foreach (var b in options!.Branches)
+                        {
+                            <option value="@b.Value" selected="@(filter.BranchId?.ToString() == b.Value ? "selected" : null)">@b.Label</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <div class="audit-filter-field">
+                <label for="audit-user">Staff / User</label>
+                <select id="audit-user" name="UserId" class="form-input">
+                    <option value="">All Users</option>
+                    @if (options?.Users != null)
+                    {
+                        @foreach (var u in options.Users)
+                        {
+                            <option value="@u.Value" selected="@(filter.UserId?.ToString() == u.Value ? "selected" : null)">@u.Label</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="audit-filter-field">
+                <label for="audit-category">Action Category</label>
+                <select id="audit-category" name="Category" class="form-input">
+                    <option value="">All Categories</option>
+                    @if (options?.Categories != null)
+                    {
+                        @foreach (var c in options.Categories)
+                        {
+                            <option value="@c.Value" selected="@(string.Equals(filter.Category, c.Value, StringComparison.OrdinalIgnoreCase) ? "selected" : null)">@c.Label</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="audit-filter-field">
+                <label for="audit-entity-type">Record Type</label>
+                <select id="audit-entity-type" name="EntityType" class="form-input">
+                    <option value="">All Record Types</option>
+                    @if (options?.EntityTypes != null)
+                    {
+                        @foreach (var et in options.EntityTypes)
+                        {
+                            <option value="@et.Value" selected="@(string.Equals(filter.EntityType, et.Value, StringComparison.OrdinalIgnoreCase) ? "selected" : null)">@et.Label</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="audit-filter-field">
+                <label for="audit-entity-id">Record ID</label>
+                <input id="audit-entity-id" type="text" name="EntityId" class="form-input"
+                       placeholder="e.g. GUID or reference" value="@filter.EntityId" />
+            </div>
+
+            <div class="audit-filter-field">
+                <label for="audit-search">Search</label>
+                <input id="audit-search" type="text" name="Search" class="form-input"
+                       placeholder="Summary, email, action..." value="@filter.Search" />
+            </div>
+
+            <div class="audit-filter-actions">
+                <button type="submit" class="btn btn-primary">Apply Filters</button>
+                <a href="/audit" class="btn btn-ghost">Reset</a>
+            </div>
+        </form>
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+    {
+        <div class="card" role="alert" style="border-left: 4px solid #dc2626; background: #fef2f2; padding: 16px;">
+            <strong style="color: #991b1b;">Unable to display audit history</strong>
+            <p style="margin: 4px 0 0; color: #7f1d1d;">@Model.ErrorMessage</p>
+        </div>
+    }
+    else if (pageData == null || pageData.Items.Count == 0)
+    {
+        <div class="card" style="text-align: center; padding: 36px 20px;">
+            <div style="font-size: 1.5rem; margin-bottom: 8px;">↻</div>
+            <h2 style="margin: 0 0 6px; font-size: 1.05rem;">No audit events match your filters</h2>
+            <p class="muted" style="margin: 0 0 12px;">Try expanding the date range or clearing one or more filters.</p>
+            <a href="/audit" class="btn btn-ghost">Clear Filters</a>
+        </div>
+    }
+    else
+    {
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                <span class="muted" style="font-size:0.875rem;">
+                    Showing <strong>@pageData.Items.Count</strong> of <strong>@pageData.TotalCount</strong> record(s)
+                    (Page <strong>@pageData.Page</strong> of <strong>@pageData.TotalPages</strong>)
+                </span>
+                <span class="badge badge-neutral">Append-Only · Read-Only</span>
+            </div>
+
+            <div class="table-wrap">
+                <table class="tbl audit-table">
+                    <thead>
+                        <tr>
+                            <th>When (UTC)</th>
+                            <th>Performed By</th>
+                            <th>Category</th>
+                            <th>What Changed</th>
+                            <th>Scope</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in pageData.Items)
+                        {
+                            <tr>
+                                <td style="white-space:nowrap;">
+                                    <div><strong>@item.TimestampUtc.ToString("yyyy-MM-dd")</strong></div>
+                                    <div class="muted" style="font-size:0.8rem;">@item.TimestampUtc.ToString("HH:mm:ss") UTC</div>
+                                </td>
+                                <td>
+                                    <div><strong>@(item.ActorDisplayName ?? "System")</strong></div>
+                                    @if (!string.IsNullOrWhiteSpace(item.ActorRole))
+                                    {
+                                        <div class="muted" style="font-size:0.8rem;">@item.ActorRole</div>
+                                    }
+                                    @if (item.SupportSessionId.HasValue)
+                                    {
+                                        <span class="badge" style="background:#fef3c7; color:#92400e; font-size:0.72rem;">Support Session</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge badge-neutral">@item.Category</span>
+                                    @if (!string.Equals(item.Outcome, "Succeeded", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <div style="margin-top:4px;">
+                                            <span class="badge" style="background:#fee2e2; color:#991b1b; font-size:0.72rem;">@item.Outcome</span>
+                                        </div>
+                                    }
+                                </td>
+                                <td>
+                                    <div style="font-weight:600; margin-bottom:4px;">@item.Summary</div>
+                                    <div class="muted" style="font-size:0.8rem; margin-bottom:6px;">
+                                        @item.EntityType
+                                        @if (!string.IsNullOrWhiteSpace(item.EntityId))
+                                        {
+                                            <span> · <code>@item.EntityId</code></span>
+                                        }
+                                    </div>
+
+                                    @if (item.Changes.Count > 0)
+                                    {
+                                        <div class="audit-diff-list">
+                                            @foreach (var diff in item.Changes)
+                                            {
+                                                <div class="audit-diff-row">
+                                                    <span class="audit-diff-field">@diff.FieldLabel:</span>
+                                                    @if (diff.PreviousValue != null && diff.NewValue != null)
+                                                    {
+                                                        <span class="audit-diff-old">@diff.PreviousValue</span>
+                                                        <span aria-hidden="true"> → </span>
+                                                        <span class="audit-diff-new">@diff.NewValue</span>
+                                                    }
+                                                    else if (diff.NewValue != null)
+                                                    {
+                                                        <span class="audit-diff-new">@diff.NewValue</span>
+                                                    }
+                                                    else if (diff.PreviousValue != null)
+                                                    {
+                                                        <span class="audit-diff-old">@diff.PreviousValue</span>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (pageData.CanViewTechnicalDetails)
+                                    {
+                                        <details style="margin-top:6px; font-size:0.78rem;">
+                                            <summary style="cursor:pointer; color:#475569;">Technical Details</summary>
+                                            <div style="margin-top:6px; padding:8px; background:#f8fafc; border-radius:6px; overflow-x:auto;">
+                                                <div><strong>Action:</strong> <code>@item.Action</code></div>
+                                                @if (!string.IsNullOrWhiteSpace(item.CorrelationId))
+                                                {
+                                                    <div><strong>Correlation ID:</strong> <code>@item.CorrelationId</code></div>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(item.IpAddress))
+                                                {
+                                                    <div><strong>IP Address:</strong> <code>@item.IpAddress</code></div>
+                                                }
+                                                @if (item.SupportSessionId.HasValue)
+                                                {
+                                                    <div><strong>Support Session:</strong> <code>@item.SupportSessionId</code></div>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(item.RedactedOldValuesJson))
+                                                {
+                                                    <div style="margin-top:4px;"><strong>Previous (Redacted):</strong> <code>@item.RedactedOldValuesJson</code></div>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(item.RedactedNewValuesJson))
+                                                {
+                                                    <div style="margin-top:4px;"><strong>New (Redacted):</strong> <code>@item.RedactedNewValuesJson</code></div>
+                                                }
+                                            </div>
+                                        </details>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(item.SchoolName))
+                                    {
+                                        <div>@item.SchoolName</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(item.BranchName))
+                                    {
+                                        <div class="muted" style="font-size:0.8rem;">@item.BranchName</div>
+                                    }
+                                    @if (string.IsNullOrWhiteSpace(item.SchoolName) && string.IsNullOrWhiteSpace(item.BranchName))
+                                    {
+                                        <span class="muted">Organization / Platform</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (pageData.TotalPages > 1)
+            {
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:14px;">
+                    @if (pageData.Page > 1)
+                    {
+                        <a class="btn btn-ghost"
+                           href="@Url.Action("Index", "Audit", new {
+                               DateFrom = filter.DateFrom?.ToString("yyyy-MM-dd"),
+                               DateTo = filter.DateTo?.ToString("yyyy-MM-dd"),
+                               SchoolId = filter.SchoolId,
+                               BranchId = filter.BranchId,
+                               UserId = filter.UserId,
+                               Category = filter.Category,
+                               EntityType = filter.EntityType,
+                               EntityId = filter.EntityId,
+                               Search = filter.Search,
+                               Page = pageData.Page - 1,
+                               PageSize = pageData.PageSize
+                           })">← Previous</a>
+                    }
+                    else
+                    {
+                        <span class="btn btn-ghost" aria-disabled="true" style="opacity:0.45; pointer-events:none;">← Previous</span>
+                    }
+
+                    <span class="muted" style="font-size:0.85rem;">Page @pageData.Page of @pageData.TotalPages</span>
+
+                    @if (pageData.Page < pageData.TotalPages)
+                    {
+                        <a class="btn btn-ghost"
+                           href="@Url.Action("Index", "Audit", new {
+                               DateFrom = filter.DateFrom?.ToString("yyyy-MM-dd"),
+                               DateTo = filter.DateTo?.ToString("yyyy-MM-dd"),
+                               SchoolId = filter.SchoolId,
+                               BranchId = filter.BranchId,
+                               UserId = filter.UserId,
+                               Category = filter.Category,
+                               EntityType = filter.EntityType,
+                               EntityId = filter.EntityId,
+                               Search = filter.Search,
+                               Page = pageData.Page + 1,
+                               PageSize = pageData.PageSize
+                           })">Next →</a>
+                    }
+                    else
+                    {
+                        <span class="btn btn-ghost" aria-disabled="true" style="opacity:0.45; pointer-events:none;">Next →</span>
+                    }
+                </div>
+            }
+        </div>
+    }
 </div>
+
+<style>
+    .audit-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 12px;
+        align-items: end;
+    }
+    .audit-filter-field label {
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #475569;
+        margin-bottom: 4px;
+    }
+    .audit-filter-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .audit-diff-list {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 0.82rem;
+    }
+    .audit-diff-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: baseline;
+    }
+    .audit-diff-field {
+        font-weight: 600;
+        color: #334155;
+    }
+    .audit-diff-old {
+        background: #fee2e2;
+        color: #991b1b;
+        padding: 1px 6px;
+        border-radius: 4px;
+    }
+    .audit-diff-new {
+        background: #dcfce7;
+        color: #166534;
+        padding: 1px 6px;
+        border-radius: 4px;
+    }
+    @@media (max-width: 600px) {
+        .audit-filter-grid {
+            grid-template-columns: 1fr;
+        }
+        .audit-table th, .audit-table td {
+            font-size: 0.82rem;
+            padding: 8px 6px;
+        }
+    }
+</style>

@@ -1,4 +1,5 @@
 using EduScope.Contracts.Academic;
+using EduScope.Contracts.Audit;
 using EduScope.Contracts.Auth;
 using EduScope.Contracts.Common;
 using EduScope.Contracts.Observations;
@@ -269,6 +270,20 @@ public interface IEduScopeApiClient
         => Task.FromResult<ApiResponse<MarkAllNotificationsReadResponse>?>(null);
     Task<NotificationOpenApiResult> ResolveNotificationOpenAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult(new NotificationOpenApiResult { StatusCode = 501 });
+
+    // Phase 8.4 Audit Trail & Support Access
+    Task<ApiResponse<AuditLogPageResponse>?> GetAuditLogsAsync(AuditFilterRequest filter, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<AuditLogPageResponse>?>(null);
+    Task<ApiResponse<AuditFilterOptionsDto>?> GetAuditFilterOptionsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<AuditFilterOptionsDto>?>(null);
+    Task<ApiResponse<SupportSessionDto>?> StartSupportSessionAsync(StartSupportSessionRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SupportSessionDto>?>(null);
+    Task<ApiResponse<SupportSessionDto>?> EndSupportSessionAsync(Guid sessionId, EndSupportSessionRequest? request = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SupportSessionDto>?>(null);
+    Task<ApiResponse<SupportSessionDto?>?> GetActiveSupportSessionAsync(Guid? sessionId = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<SupportSessionDto?>?>(null);
+    Task<ApiResponse<IReadOnlyList<SupportSessionDto>>?> GetRecentSupportSessionsAsync(int take = 20, CancellationToken cancellationToken = default)
+        => Task.FromResult<ApiResponse<IReadOnlyList<SupportSessionDto>>?>(null);
 }
 
 public sealed class NotificationOpenApiResult

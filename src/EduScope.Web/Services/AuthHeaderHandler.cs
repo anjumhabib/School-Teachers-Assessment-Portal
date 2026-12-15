@@ -36,6 +36,15 @@ public class AuthHeaderHandler : DelegatingHandler
             {
                 request.Headers.Add("X-Branch-Context", branchId);
             }
+
+            // Forward active PlatformAdmin support session if present
+            var supportSessionId = httpContext.Request.Cookies["eduscope_support_session"]
+                ?? httpContext.Request.Headers["X-Support-Session"].FirstOrDefault();
+
+            if (!string.IsNullOrEmpty(supportSessionId) && !request.Headers.Contains("X-Support-Session"))
+            {
+                request.Headers.Add("X-Support-Session", supportSessionId);
+            }
         }
 
         return base.SendAsync(request, cancellationToken);

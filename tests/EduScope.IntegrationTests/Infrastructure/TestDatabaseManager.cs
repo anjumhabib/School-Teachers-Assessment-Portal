@@ -325,6 +325,7 @@ public static class TestDatabaseManager
         public Guid? ActiveBranchId { get; set; }
         public Guid? UserId { get; set; }
         public string? UserEmail { get; set; } = "system@eduscope.app";
+        public Guid? SupportSessionId => null;
         public bool IsPlatformAdmin => true;
         public bool IsAuthenticated => true;
         public bool HasRole(SystemRole role) => true;

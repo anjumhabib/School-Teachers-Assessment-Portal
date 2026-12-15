@@ -4,6 +4,31 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [1.8.4] - Phase 8.4 Comprehensive Audit Trail & Support Access — In Review (2026-12-15)
+
+### Added
+- **Unified Append-Only Audit Architecture**:
+  - Extended `AuditLog` additively with `ActorRole`, `Category`, `Outcome`, `Summary`, `CorrelationId`, and `SupportSessionId` (preserving 100% historical row compatibility).
+  - Implemented `IAuditService` / `AuditService` with transactional `Stage(...)` and non-transactional `RecordStandaloneAsync(...)`, plus centralized `AuditRedactionPolicy` redacting passwords, tokens, API keys, connection strings, cookies, security stamps, and confidential observation/reviewer remarks.
+  - Enforced append-only integrity at both EF Core (`EduScopeDbContext.SaveChanges` / `SaveChangesAsync` throwing `InvalidOperationException` on `AuditLog` update/delete) and SQL Server (`TR_AuditLogs_AppendOnly` `INSTEAD OF UPDATE, DELETE` trigger in `20261215152903_Phase84AuditTrailAndSupportAccess`).
+- **Expanded Business Activity Coverage**:
+  - Added audit events across `AuthController` (`Auth.LoginSucceeded`, `Auth.LoginFailed`), `AcademicStructureService` (`AcademicSession.*`, `TeacherScope.*`), `StudentEnrollmentService` (`Student.Enrolled`, `Student.Transferred`, `Student.Withdrawn`), `TemplateService` (`Template.Created`, `Template.Published`, `Template.Archived`), `AssignmentPlanService` (`AssignmentPlan.*`, `TaskOccurrence.Generated`), `AssessmentExecutionService` (`Assessment.DraftStarted`, `Assessment.Submitted`, `Assessment.Resubmitted`), and `AssessmentReviewService` (`Assessment.Tier1Approved`, `Assessment.Approved`, `Assessment.Returned`), while enriching `SchoolBranchService` and `StaffManagementService` with educator-friendly summaries.
+- **Least-Privilege Support Access Controls**:
+  - Added `SupportSession` entity and `ISupportAccessService` / `SupportAccessService` + `SupportAccessController` (`/api/v1/support-access/*`) requiring explicit tenant/school selection, mandatory 10–500 char reason, time-limited `ReadOnly` sessions (15–240 min), DB re-verification of `PlatformAdmin` status, `SupportAccess.Activated` / `SupportAccess.Ended` audit events, and a visible `Support Mode Active` banner in `_Layout.cshtml` with one-click session termination.
+- **Read-Only Audit History API & UI**:
+  - Added `GET /api/v1/audit` and `GET /api/v1/audit/filters` (no mutation endpoints) with server-side pagination, filtering, tenant/school/role isolation, and educator-friendly before/after diffs.
+  - Replaced placeholder `/audit` MVC view with live `AuditController` + `Views/Audit/Index.cshtml` responsive across `320px–1280px`.
+
+### Verified
+- Debug & Release builds: **0 Errors, 0 Warnings**.
+- Unit Tests: **206/206 Passed** (including 3 new `AuditRedactionPolicyTests`).
+- SQL Server Integration Tests: **332/332 Passed** (including 5 new `Phase84AuditTrailAndSupportAccessIntegrationTests`).
+- NuGet Vulnerability Scan: **0 vulnerable packages** across all 8 projects.
+- Browser QA: **12/12** authenticated headless Chrome checks (`320px–1280px`) passed against disposable `EduScope_IT_Phase84_Browser`.
+- Protected Databases (`EduScopeDb`, `EduScopeDb_New`, `EduScope_IT_20261130_074913_77806c05`, `EduScope_ManualQA_PrintDebt`): Strictly untouched.
+
+---
+
 ## [1.6.3] - Phase 6.3 Corrective Actions Tracker — Formally Accepted (2026-12-08)
 
 ### Formal Acceptance & Closure
