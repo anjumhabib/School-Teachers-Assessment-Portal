@@ -70,7 +70,7 @@
 
 ## 9. Feature Branch Commit SHA
 - **Branch**: `feature/phase-9-1-security-hardening`
-- **Commit SHA**: *(Recorded in final remediation commit on `feature/phase-9-1-security-hardening`)*
+- **Commit SHA**: `b262a91dad98d38905210b18e4f5ece5ad5d812f`
 
 ## 10. Final Verdict
 **READY FOR ACCEPTANCE** (`TSK-901` remains **In Review** pending formal Product Owner acceptance before merging into `main`).
