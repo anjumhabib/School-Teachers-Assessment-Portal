@@ -446,4 +446,236 @@ public class Phase91SecurityHardeningIntegrationTests :
             .FirstOrDefaultAsync(a => a.Action == "EvidenceFile.ScanUnavailableRejected" && a.TenantId == tenantId);
         Assert.NotNull(rejectedAudit);
     }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task B1_DemoLogin_UnconditionallyDeniedInProductionAndStaging_EvenWhenFlagTrue(string envName)
+    {
+        using var envFactory = _webFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(envName);
+            builder.ConfigureAppConfiguration((_, cfg) =>
+            {
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["EnableDemoQuickLogin"] = "true"
+                });
+            });
+        });
+
+        using var client = envFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+
+        var loginGet = await client.GetAsync("/auth/login");
+        Assert.Equal(HttpStatusCode.OK, loginGet.StatusCode);
+        var loginHtml = await loginGet.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("/auth/switch-demo", loginHtml, StringComparison.OrdinalIgnoreCase);
+
+        var getDemo = await client.GetAsync("/auth/switch-demo?persona=admin");
+        Assert.Equal(HttpStatusCode.NotFound, getDemo.StatusCode);
+        Assert.False(getDemo.Headers.Contains("Set-Cookie") &&
+                     getDemo.Headers.GetValues("Set-Cookie").Any(c => c.Contains("EduScope.Auth=")));
+
+        var postDemo = await client.PostAsync("/auth/switch-demo?persona=admin", new FormUrlEncodedContent(Array.Empty<KeyValuePair<string, string>>()));
+        Assert.Equal(HttpStatusCode.NotFound, postDemo.StatusCode);
+    }
+
+    [Fact]
+    public async Task B2_SqlAppLockTimeout_AbortsUploadBeforeDbInsert_AndRetrySucceedsAfterLockRelease()
+    {
+        Guid tenantId;
+        Guid schoolId;
+        Guid branchId;
+        Guid userId;
+        string connStr;
+        int beforeCount;
+        using (var scope = _apiFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            connStr = db.Database.GetConnectionString()!;
+            var beacon = await db.Tenants.IgnoreQueryFilters().FirstAsync(t => t.Code == "beacon");
+            var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => s.TenantId == beacon.Id);
+            var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == school.Id);
+            var user = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.CurrentTenantId == beacon.Id);
+            tenantId = beacon.Id;
+            schoolId = school.Id;
+            branchId = branch.Id;
+            userId = user.Id;
+            beforeCount = await db.FileAttachments.IgnoreQueryFilters().CountAsync(f => f.TenantId == tenantId && !f.IsDeleted);
+        }
+
+        // Hold sp_getapplock on an independent SQL connection to force a real lock timeout (-1)
+        await using (var lockConn = new Microsoft.Data.SqlClient.SqlConnection(connStr))
+        {
+            await lockConn.OpenAsync();
+            await using var lockTx = await lockConn.BeginTransactionAsync();
+            await using (var cmd = lockConn.CreateCommand())
+            {
+                cmd.Transaction = (Microsoft.Data.SqlClient.SqlTransaction)lockTx;
+                cmd.CommandText = "EXEC sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000";
+                cmd.Parameters.AddWithValue("@res", $"EduScope_StorageQuota_{tenantId:N}");
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            using var scope2 = _apiFactory.Services.CreateScope();
+            var db2 = scope2.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var env = scope2.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
+            var provider = scope2.ServiceProvider.GetRequiredService<IStorageProvider>();
+            var scanner = scope2.ServiceProvider.GetRequiredService<IFileMalwareScanner>();
+            var tenantCtx = scope2.ServiceProvider.GetRequiredService<ICurrentTenantContext>();
+            var logger = scope2.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FileStorageService>>();
+            var svc = new FileStorageService(
+                db2, env, provider, scanner, tenantCtx,
+                Options.Create(new StorageOptions { TenantQuotaBytes = 500L * 1024 * 1024, RequireMalwareScan = false, QuotaLockTimeoutMs = 250 }),
+                logger);
+
+            await using var ms = new MemoryStream(Encoding.UTF8.GetBytes("Lock timeout test"));
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                svc.SaveFileAsync(tenantId, schoolId, branchId, userId, "beacon@test.local", "lock_timeout.txt", "text/plain", ms));
+            Assert.Contains("status -1", ex.Message);
+
+            var duringCount = await db2.FileAttachments.IgnoreQueryFilters().CountAsync(f => f.TenantId == tenantId && !f.IsDeleted);
+            Assert.Equal(beforeCount, duringCount);
+
+            await lockTx.RollbackAsync();
+        }
+
+        // Retry after lock release must succeed
+        using (var scope3 = _apiFactory.Services.CreateScope())
+        {
+            var db3 = scope3.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var env = scope3.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
+            var provider = scope3.ServiceProvider.GetRequiredService<IStorageProvider>();
+            var scanner = scope3.ServiceProvider.GetRequiredService<IFileMalwareScanner>();
+            var tenantCtx = scope3.ServiceProvider.GetRequiredService<ICurrentTenantContext>();
+            var logger = scope3.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FileStorageService>>();
+            var svc = new FileStorageService(
+                db3, env, provider, scanner, tenantCtx,
+                Options.Create(new StorageOptions { TenantQuotaBytes = 500L * 1024 * 1024, RequireMalwareScan = false, QuotaLockTimeoutMs = 5000 }),
+                logger);
+
+            await using var ms = new MemoryStream(Encoding.UTF8.GetBytes("Lock released test"));
+            var dto = await svc.SaveFileAsync(tenantId, schoolId, branchId, userId, "beacon@test.local", "lock_ok.txt", "text/plain", ms);
+            Assert.NotEqual(Guid.Empty, dto.FileId);
+
+            var created = await db3.FileAttachments.IgnoreQueryFilters().FirstAsync(f => f.Id == dto.FileId);
+            db3.FileAttachments.Remove(created);
+            await db3.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task B3_Download_RequireMalwareScan_AllowsCleanOnly_AndDeniesPendingQuarantinedScanFailedUnscanned()
+    {
+        Guid tenantId;
+        Guid schoolId;
+        Guid branchId;
+        Guid userId;
+        using (var scope = _apiFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var gf = await db.Tenants.IgnoreQueryFilters().FirstAsync(t => t.Code == "greenfield");
+            var school = await db.Schools.IgnoreQueryFilters().FirstAsync(s => s.TenantId == gf.Id);
+            var branch = await db.Branches.IgnoreQueryFilters().FirstAsync(b => b.SchoolId == school.Id);
+            var user = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.CurrentTenantId == gf.Id);
+            tenantId = gf.Id;
+            schoolId = school.Id;
+            branchId = branch.Id;
+            userId = user.Id;
+        }
+
+        var statuses = new[]
+        {
+            MalwareScanStatus.Clean,
+            MalwareScanStatus.Pending,
+            MalwareScanStatus.Quarantined,
+            MalwareScanStatus.ScanFailed,
+            MalwareScanStatus.UnscannedDevOnly
+        };
+
+        var createdIds = new Dictionary<MalwareScanStatus, Guid>();
+        using (var scope = _apiFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var provider = scope.ServiceProvider.GetRequiredService<IStorageProvider>();
+            foreach (var st in statuses)
+            {
+                var id = Guid.NewGuid();
+                var key = $"{tenantId:N}/2026/12/{id:N}.txt";
+                await using var ms = new MemoryStream(Encoding.UTF8.GetBytes($"File for {st}"));
+                await provider.SaveAsync(key, ms);
+
+                db.FileAttachments.Add(new FileAttachment
+                {
+                    Id = id,
+                    TenantId = tenantId,
+                    SchoolId = schoolId,
+                    BranchId = branchId,
+                    OriginalFileName = $"{st}.txt",
+                    StoredFileName = $"{id:N}.txt",
+                    ContentType = "text/plain",
+                    FileSizeBytes = 16,
+                    RelativePath = key,
+                    StorageProvider = provider.ProviderName,
+                    StorageKey = key,
+                    UploadedByUserId = userId,
+                    MalwareScanStatus = st
+                });
+                createdIds[st] = id;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        using (var scope = _apiFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EduScopeDbContext>();
+            var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
+            var provider = scope.ServiceProvider.GetRequiredService<IStorageProvider>();
+            var scanner = scope.ServiceProvider.GetRequiredService<IFileMalwareScanner>();
+            var logger = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FileStorageService>>();
+            var httpAccessor = new Microsoft.AspNetCore.Http.HttpContextAccessor
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+                {
+                    User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+                    {
+                        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString()),
+                        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "Principal"),
+                        new System.Security.Claims.Claim("tenant_id", tenantId.ToString()),
+                        new System.Security.Claims.Claim("school_id", schoolId.ToString()),
+                        new System.Security.Claims.Claim("branch_id", branchId.ToString())
+                    }, "Test"))
+                }
+            };
+            var tenantCtx = new CurrentTenantContext(httpAccessor);
+
+            var svcRequired = new FileStorageService(
+                db, env, provider, scanner, tenantCtx,
+                Options.Create(new StorageOptions { RequireMalwareScan = true }),
+                logger);
+
+            // Clean -> allowed
+            var cleanRes = await svcRequired.GetAuthorizedFileAsync(createdIds[MalwareScanStatus.Clean]);
+            Assert.NotNull(cleanRes);
+            await cleanRes!.Value.stream.DisposeAsync();
+
+            // Pending, Quarantined, ScanFailed, UnscannedDevOnly -> all denied
+            foreach (var blocked in new[] { MalwareScanStatus.Pending, MalwareScanStatus.Quarantined, MalwareScanStatus.ScanFailed, MalwareScanStatus.UnscannedDevOnly })
+            {
+                var res = await svcRequired.GetAuthorizedFileAsync(createdIds[blocked]);
+                Assert.Null(res);
+            }
+
+            // Cleanup
+            var toRemove = await db.FileAttachments.IgnoreQueryFilters()
+                .Where(f => createdIds.Values.Contains(f.Id))
+                .ToListAsync();
+            db.FileAttachments.RemoveRange(toRemove);
+            await db.SaveChangesAsync();
+        }
+    }
 }

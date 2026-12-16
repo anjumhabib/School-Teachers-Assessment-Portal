@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [TSK-901] - 2026-12-16 (In Review — Blocker Remediation on `feature/phase-9-1-security-hardening`)
+### Remediated (`docs/EDUSCOPE_PHASE_9_1_SECURITY_BLOCKER_REMEDIATION_REPORT.md`)
+- **B1**: Unconditionally denied `/auth/switch-demo` in `Production` and `Staging` (even when `EnableDemoQuickLogin = true`), rejected unknown persona names, and gated demo UI in `_Layout.cshtml` and `Login.cshtml`.
+- **B2**: Captured `EXEC @rc = sp_getapplock ...` return code via `SqlParameter` in `FileStorageService` and aborted quota admission on any `rc < 0` (verified with real SQL lock-timeout test).
+- **B3**: Enforced `MalwareScanStatus == Clean` on `GetAuthorizedFileAsync` downloads when `RequireMalwareScan = true`, denying `Pending`, `Quarantined`, `ScanFailed`, `UnscannedDevOnly`, and unknown states.
+- **Verification**: Debug & Release builds (`0 errors, 0 warnings`), `206/206` Unit tests, two consecutive `347/347` SQL Server Integration passes, and authenticated browser QA.
+
 ## [TSK-901] - 2026-12-15 (In Review — Feature Branch `feature/phase-9-1-security-hardening`)
 ### Security Hardening & Fixes
 - **IDOR, Privilege Escalation & PlatformAdmin Isolation**:

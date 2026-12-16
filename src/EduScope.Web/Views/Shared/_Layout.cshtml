@@ -23,7 +23,7 @@
 
     var navSections = NavigationService.GetNavigationSections(User, activeMod);
     var bottomNavItems = NavigationService.GetBottomNavigation(User, activeMod);
-    var isDemoAllowed = Environment.IsDevelopment() || Configuration.GetValue<bool>("EnableDemoQuickLogin");
+    var isDemoAllowed = EduScope.Web.Controllers.AuthController.IsDemoQuickLoginAllowed(Environment, Configuration);
 }
 <!DOCTYPE html>
 <html lang="en">

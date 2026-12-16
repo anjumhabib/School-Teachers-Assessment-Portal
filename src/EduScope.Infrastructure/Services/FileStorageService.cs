@@ -162,10 +162,28 @@ public class FileStorageService : IFileStorageService
                             if (tx != null)
                             {
                                 var lockResource = $"EduScope_StorageQuota_{tenantId:N}";
+                                var lockTimeoutMs = _options.QuotaLockTimeoutMs > 0 ? _options.QuotaLockTimeoutMs : 10000;
+                                var rcParam = new Microsoft.Data.SqlClient.SqlParameter("@rc", System.Data.SqlDbType.Int)
+                                {
+                                    Direction = System.Data.ParameterDirection.Output
+                                };
+                                var resParam = new Microsoft.Data.SqlClient.SqlParameter("@res", System.Data.SqlDbType.NVarChar, 255)
+                                {
+                                    Value = lockResource
+                                };
+                                var timeoutParam = new Microsoft.Data.SqlClient.SqlParameter("@timeout", System.Data.SqlDbType.Int)
+                                {
+                                    Value = lockTimeoutMs
+                                };
                                 await _context.Database.ExecuteSqlRawAsync(
-                                    "EXEC sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000",
-                                    new object[] { lockResource },
+                                    "EXEC @rc = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @timeout",
+                                    new object[] { rcParam, resParam, timeoutParam },
                                     ct);
+                                var lockRc = rcParam.Value is int i ? i : -999;
+                                if (lockRc < 0)
+                                {
+                                    throw new InvalidOperationException($"Unable to acquire storage quota lock (status {lockRc}). Please try again.");
+                                }
                             }
 
                             var usedBytes = await _context.FileAttachments
@@ -332,6 +350,22 @@ public class FileStorageService : IFileStorageService
             return null;
         }
 
+        var requireScan = _options.RequireMalwareScan ?? (!_environment.IsDevelopment() && !_environment.IsEnvironment("Testing"));
+        if (requireScan && (!Enum.IsDefined(attachment.MalwareScanStatus) || attachment.MalwareScanStatus != MalwareScanStatus.Clean))
+        {
+            await RecordAuditSafeAsync(
+                attachment.TenantId,
+                attachment.SchoolId,
+                attachment.BranchId,
+                _tenantContext.UserId,
+                _tenantContext.UserEmail,
+                "EvidenceFile.UnscannedAccessBlocked",
+                attachment.Id,
+                new { MalwareScanStatus = attachment.MalwareScanStatus.ToString() },
+                ct);
+            return null;
+        }
+
         var decision = await EvidenceAuthorizationHelper.CanReadAttachmentAsync(_context, _tenantContext, attachment, ct);
         if (!decision.IsAllowed)
         {
@@ -399,6 +433,22 @@ public class FileStorageService : IFileStorageService
                 _tenantContext.UserId,
                 _tenantContext.UserEmail,
                 "EvidenceFile.QuarantinedAccessBlocked",
+                attachment.Id,
+                new { MalwareScanStatus = attachment.MalwareScanStatus.ToString() },
+                ct);
+            return null;
+        }
+
+        var requireScan = _options.RequireMalwareScan ?? (!_environment.IsDevelopment() && !_environment.IsEnvironment("Testing"));
+        if (requireScan && (!Enum.IsDefined(attachment.MalwareScanStatus) || attachment.MalwareScanStatus != MalwareScanStatus.Clean))
+        {
+            await RecordAuditSafeAsync(
+                attachment.TenantId,
+                attachment.SchoolId,
+                attachment.BranchId,
+                _tenantContext.UserId,
+                _tenantContext.UserEmail,
+                "EvidenceFile.UnscannedAccessBlocked",
                 attachment.Id,
                 new { MalwareScanStatus = attachment.MalwareScanStatus.ToString() },
                 ct);

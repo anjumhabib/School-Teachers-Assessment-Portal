@@ -33,6 +33,7 @@ public class StorageOptions
     public string ClamAvHost { get; set; } = "127.0.0.1";
     public int ClamAvPort { get; set; } = 3310;
     public int ClamAvTimeoutSeconds { get; set; } = 15;
+    public int QuotaLockTimeoutMs { get; set; } = 10000;
 
     /// <summary>
     /// Explicit opt-in for scheduled orphan cleanup. Disabled by default to preserve unverified storage objects.
