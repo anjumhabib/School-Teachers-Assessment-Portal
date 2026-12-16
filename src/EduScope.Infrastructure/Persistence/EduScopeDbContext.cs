@@ -233,6 +233,13 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
         modelBuilder.Entity<TaskOccurrence>(b =>
         {
             b.Property(p => p.ScorePercentage).HasPrecision(5, 2);
+            b.HasIndex(t => new { t.TenantId, t.SchoolId, t.BranchId, t.ScheduledDate })
+                .HasDatabaseName("IX_TaskOccurrences_Tenant_School_Branch_ScheduledDate")
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(t => new { t.Status, t.DueDate, t.AssigneeUserId, t.TargetType, t.AcademicSessionId, t.GradeClassId, t.ClassSectionId, t.SubjectId });
+            b.HasIndex(t => new { t.TenantId, t.AssigneeUserId, t.Status, t.DueDate })
+                .HasDatabaseName("IX_TaskOccurrences_Tenant_Assignee_Status_DueDate")
+                .HasFilter("[IsDeleted] = 0");
         });
 
         modelBuilder.Entity<School>(b =>
@@ -251,11 +258,22 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
             b.Property(p => p.IsReleased).HasDefaultValue(false);
             b.Property(p => p.TeacherReflectionNotes).HasMaxLength(2000);
             b.HasIndex(p => new { p.TenantId, p.TargetType, p.Status, p.IsReleased, p.TargetId });
+            b.HasIndex(p => new { p.TenantId, p.SchoolId, p.BranchId, p.Status })
+                .HasDatabaseName("IX_AssessmentInstances_Tenant_School_Branch_Status")
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(p => new { p.TaskOccurrenceId, p.TargetType, p.TargetId, p.EvaluatorUserId, p.NormalizedPercentage, p.IsReleased, p.AcknowledgedAtUtc, p.SubmittedAtUtc, p.RequiredApprovalTiers, p.CurrentApprovalTier, p.AcademicSessionId, p.ClassSectionId, p.SubjectId });
+            b.HasIndex(p => new { p.TenantId, p.EvaluatorUserId, p.Status })
+                .HasDatabaseName("IX_AssessmentInstances_Tenant_Evaluator_Status")
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(p => new { p.TaskOccurrenceId, p.SchoolId, p.BranchId, p.NormalizedPercentage, p.SubmittedAtUtc });
         });
 
         modelBuilder.Entity<AssessmentApprovalHistory>(b =>
         {
             b.HasIndex(h => new { h.AssessmentInstanceId, h.DecidedAtUtc });
+            b.HasIndex(h => new { h.TenantId, h.Decision, h.NextStatus, h.DecidedAtUtc })
+                .HasDatabaseName("IX_AssessmentApprovalHistories_Tenant_Decision_DecidedAtUtc")
+                .IncludeProperties(h => new { h.AssessmentInstanceId });
             b.Property(h => h.ReviewerName).HasMaxLength(200);
             b.Property(h => h.ReviewerRole).HasMaxLength(100);
             b.HasOne(h => h.AssessmentInstance)
@@ -327,6 +345,18 @@ public class EduScopeDbContext : IdentityDbContext<ApplicationUser, ApplicationR
                 .WithMany()
                 .HasForeignKey(f => f.TemplateVersionId)
                 .OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(f => new { f.TenantId, f.SchoolId, f.BranchId, f.Status, f.DueDate })
+                .HasDatabaseName("IX_TeacherForms_Tenant_School_Branch_Status_DueDate")
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(f => new { f.TeacherUserId, f.FormDate, f.AcademicSessionId, f.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<UserScopeGrant>(b =>
+        {
+            b.HasIndex(g => new { g.TenantId, g.UserId, g.IsActive })
+                .HasDatabaseName("IX_UserScopeGrants_Tenant_User_Active")
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(g => new { g.SchoolId, g.BranchId, g.EffectiveFromUtc, g.EffectiveToUtc, g.Role });
         });
 
         modelBuilder.Entity<AcademicTerm>(b =>

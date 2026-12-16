@@ -58,7 +58,7 @@ public partial class DashboardService
                           scope.IsOwnerOrOrgWide ||
                           isManagementViewer;
 
-        var reportMeta = await _reportingService.GetFilterMetadataAsync(ct);
+        var reportMeta = await _reportingService.GetFilterMetadataCoreAsync(scope, ct);
         var tzId = ReportingService.ResolvePrimaryTimeZone(scope);
         var tz = SchoolDateTimeHelper.ResolveTimeZone(tzId);
         var nowUtc = DateTime.UtcNow;
@@ -125,17 +125,21 @@ public partial class DashboardService
                 scope, normalized, isTeacherOnly, granularity, localToday, tz, ct);
         }
 
+        int actionablePendingReviewsCount = 0;
+
         // 4. Assessment Status Distribution, Completion Trend & Coordinator Comparison (never shown to Teacher-only)
         if (!isTeacherOnly)
         {
             var (occQuery, instQuery) = await _reportingService.BuildScopedAssessmentQueriesAsync(
                 scope, normalized, targetTypeOverride: null, ct);
 
-            dto.AssessmentStatusDistribution = await BuildStatusDistributionAsync(
-                scope, normalized, occQuery, instQuery, isCoordinatorOnly, ct);
+            var (statusDist, minScheduledDate, maxScheduledDate, precomputedPendingReviews) = await BuildStatusDistributionAsync(
+                scope, normalized, occQuery, instQuery, isCoordinatorOnly, isSupervisorOrOversight, ct);
+            dto.AssessmentStatusDistribution = statusDist;
+            actionablePendingReviewsCount = precomputedPendingReviews;
 
             dto.CompletionTrend = await BuildCompletionTrendAsync(
-                scope, normalized, occQuery, instQuery, granularity, localToday, tz, ct);
+                scope, normalized, occQuery, instQuery, granularity, localToday, tz, minScheduledDate, maxScheduledDate, ct);
 
             dto.CoordinatorComparison = await BuildCoordinatorAnalyticsAsync(
                 scope, normalized, isCoordinatorOnly, ct);
@@ -144,20 +148,13 @@ public partial class DashboardService
         // 5. Student Progress (supervisors/oversight only)
         if (scope.CanViewStudentAssessments)
         {
-            dto.StudentProgress = await BuildStudentProgressAsync(normalized, ct);
+            dto.StudentProgress = await BuildStudentProgressAsync(scope, normalized, ct);
         }
 
         // 6. School Comparison (Owner, Principal, scoped ManagementViewer, PlatformAdmin with support context)
         if (scope.CanViewSchoolComparison)
         {
-            dto.SchoolComparison = await BuildSchoolComparisonAsync(normalized, ct);
-        }
-
-        // 7. Pending Review actionable count (tier-aware for Principal vs SeniorCoordinator/HOD)
-        int actionablePendingReviewsCount = 0;
-        if (isSupervisorOrOversight && !isTeacherOnly)
-        {
-            actionablePendingReviewsCount = await ComputeActionablePendingReviewsCountAsync(scope, normalized, ct);
+            dto.SchoolComparison = await BuildSchoolComparisonAsync(scope, normalized, ct);
         }
 
         // 8. Role-tailored KPI cards, Needs Attention, and Recent Activity
@@ -342,21 +339,39 @@ public partial class DashboardService
         };
     }
 
-    private async Task<DashboardStatusDistributionDto> BuildStatusDistributionAsync(
+    private async Task<(DashboardStatusDistributionDto Distribution, DateTime? MinScheduledDate, DateTime? MaxScheduledDate, int ActionablePendingReviewsCount)> BuildStatusDistributionAsync(
         ReportingScopeContext scope,
         ReportFilterRequest normalized,
         IQueryable<Domain.Entities.Tasks.TaskOccurrence> occQuery,
         IQueryable<Domain.Entities.Assessments.AssessmentInstance> instQuery,
         bool isCoordinatorOnly,
+        bool isSupervisorOrOversight,
         CancellationToken ct)
     {
-        int scheduledTasksCount = await occQuery
-            .Where(t => t.Status != TaskOccurrenceStatus.Cancelled)
-            .CountAsync(ct);
+        var occAgg = (await occQuery
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Scheduled = g.Count(t => t.Status != TaskOccurrenceStatus.Cancelled),
+                Cancelled = g.Count(t => t.Status == TaskOccurrenceStatus.Cancelled)
+            })
+            .ToListAsync(ct))
+            .FirstOrDefault();
 
-        int cancelledTasksCount = await occQuery
-            .Where(t => t.Status == TaskOccurrenceStatus.Cancelled)
-            .CountAsync(ct);
+        int scheduledTasksCount = occAgg?.Scheduled ?? 0;
+        int cancelledTasksCount = occAgg?.Cancelled ?? 0;
+
+        var singleLocalToday = ReportingService.TryGetSingleBranchLocalToday(scope);
+        bool needBounds = !normalized.DateFrom.HasValue || !normalized.DateTo.HasValue;
+
+        bool isPrincipalTier = _tenantContext.HasRole(SystemRole.Principal) ||
+                               _tenantContext.HasRole(SystemRole.AcademicHead) ||
+                               (_httpContextAccessor.HttpContext?.User?.IsInRole("VicePrincipal") == true);
+        bool isTier1 = _tenantContext.HasRole(SystemRole.SeniorCoordinator) ||
+                       _tenantContext.HasRole(SystemRole.HOD) ||
+                       (_httpContextAccessor.HttpContext?.User?.IsInRole("HeadOfDepartment") == true);
+        bool filterPrincipalTier = isSupervisorOrOversight && !scope.IsPlatformAdmin && !scope.IsOwnerOrOrgWide && isPrincipalTier && !isTier1;
+        bool filterTier1 = isSupervisorOrOversight && !scope.IsPlatformAdmin && !scope.IsOwnerOrOrgWide && !isPrincipalTier && isTier1;
 
         var agg = (await instQuery
             .GroupBy(_ => 1)
@@ -374,15 +389,29 @@ public partial class DashboardService
                 Approved = g.Count(a => a.Status == AssessmentStatus.Approved),
                 ScoredCount = g.Count(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null),
                 ScoreSum = g.Where(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null)
-                            .Sum(a => a.NormalizedPercentage!.Value)
+                            .Sum(a => a.NormalizedPercentage!.Value),
+                Overdue = singleLocalToday.HasValue
+                    ? g.Count(a => a.TaskOccurrence != null &&
+                                   a.TaskOccurrence.Status != TaskOccurrenceStatus.Cancelled &&
+                                   (a.Status == AssessmentStatus.Draft || a.Status == AssessmentStatus.Returned) &&
+                                   a.TaskOccurrence.DueDate < singleLocalToday.Value)
+                    : 0,
+                ActionablePending = isSupervisorOrOversight
+                    ? g.Count(a => (a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview) &&
+                                   (!filterPrincipalTier || a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2) &&
+                                   (!filterTier1 || a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1))
+                    : 0,
+                MinDate = needBounds ? g.Min(a => (DateTime?)a.TaskOccurrence!.ScheduledDate) : null,
+                MaxDate = needBounds ? g.Max(a => (DateTime?)a.TaskOccurrence!.ScheduledDate) : null
             })
             .ToListAsync(ct))
             .FirstOrDefault();
 
-        var overduePred = ReportingService.BuildAssessmentOverdueExpression(scope);
-        int overdueCount = agg != null && agg.Total > 0
-            ? await instQuery.CountAsync(overduePred, ct)
-            : 0;
+        int overdueCount = singleLocalToday.HasValue
+            ? (agg?.Overdue ?? 0)
+            : (agg != null && agg.Total > 0
+                ? await instQuery.CountAsync(ReportingService.BuildAssessmentOverdueExpression(scope), ct)
+                : 0);
 
         int total = agg?.Total ?? 0;
         int notStarted = agg?.NotStarted ?? 0;
@@ -464,7 +493,7 @@ public partial class DashboardService
             }
         };
 
-        return new DashboardStatusDistributionDto
+        return (new DashboardStatusDistributionDto
         {
             Title = isCoordinatorOnly ? "My Assessment Status Distribution" : "Assessment Status Distribution",
             DateBasisLabel = "Cohort by Scheduled Date (school calendar date)",
@@ -483,7 +512,7 @@ public partial class DashboardService
             AverageApprovedScore = ReportingMetricsCalculator.ComputeWeightedAverageScore(agg?.ScoreSum ?? 0m, agg?.ScoredCount ?? 0),
             ScoredAssessmentsCount = agg?.ScoredCount ?? 0,
             Segments = segments
-        };
+        }, agg?.MinDate, agg?.MaxDate, agg?.ActionablePending ?? 0);
     }
 
     private async Task<DashboardTrendChartDto> BuildCompletionTrendAsync(
@@ -494,6 +523,8 @@ public partial class DashboardService
         string granularity,
         DateTime localToday,
         TimeZoneInfo tz,
+        DateTime? precomputedMinDate,
+        DateTime? precomputedMaxDate,
         CancellationToken ct)
     {
         // Determine effective bucket window
@@ -506,24 +537,15 @@ public partial class DashboardService
         }
         else
         {
-            var bounds = await instQuery
-                .GroupBy(_ => 1)
-                .Select(g => new
-                {
-                    MinDate = g.Min(a => (DateTime?)a.TaskOccurrence!.ScheduledDate),
-                    MaxDate = g.Max(a => (DateTime?)a.TaskOccurrence!.ScheduledDate)
-                })
-                .FirstOrDefaultAsync(ct);
-
-            if (bounds?.MinDate == null || bounds.MaxDate == null)
+            if (precomputedMinDate == null || precomputedMaxDate == null)
             {
                 windowStart = normalized.DateFrom?.Date ?? new DateTime(localToday.Year, localToday.Month, 1).AddMonths(-5);
                 windowEnd = normalized.DateTo?.Date ?? localToday;
             }
             else
             {
-                windowStart = normalized.DateFrom?.Date ?? bounds.MinDate.Value.Date;
-                windowEnd = normalized.DateTo?.Date ?? (bounds.MaxDate.Value.Date > localToday ? bounds.MaxDate.Value.Date : localToday);
+                windowStart = normalized.DateFrom?.Date ?? precomputedMinDate.Value.Date;
+                windowEnd = normalized.DateTo?.Date ?? (precomputedMaxDate.Value.Date > localToday ? precomputedMaxDate.Value.Date : localToday);
             }
         }
 
@@ -653,7 +675,7 @@ public partial class DashboardService
             PageSize = 25
         };
 
-        var report = await _reportingService.GetCoordinatorWorkloadAsync(coordFilter, ct);
+        var report = await _reportingService.GetCoordinatorWorkloadForDashboardAsync(scope, normalized, coordFilter, ct);
 
         return new DashboardCoordinatorAnalyticsDto
         {
@@ -710,6 +732,7 @@ public partial class DashboardService
                 a.IsReleased);
         }
 
+        bool needMinObsDate = !normalized.DateFrom.HasValue;
         var agg = (await instQuery
             .GroupBy(_ => 1)
             .Select(g => new
@@ -723,7 +746,8 @@ public partial class DashboardService
                 ReleasedNotAcknowledged = g.Count(a => a.Status == AssessmentStatus.Approved && a.IsReleased && a.AcknowledgedAtUtc == null),
                 ScoredCount = g.Count(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null),
                 ScoreSum = g.Where(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null)
-                            .Sum(a => a.NormalizedPercentage!.Value)
+                            .Sum(a => a.NormalizedPercentage!.Value),
+                MinScheduledDate = needMinObsDate ? g.Min(a => (DateTime?)a.TaskOccurrence!.ScheduledDate) : null
             })
             .ToListAsync(ct))
             .FirstOrDefault();
@@ -801,11 +825,9 @@ public partial class DashboardService
         // Observation Score Trend (cohort by ScheduledDate)
         DateTime winStart = normalized.DateFrom?.Date ?? new DateTime(localToday.Year, localToday.Month, 1).AddMonths(-5);
         DateTime winEnd = normalized.DateTo?.Date ?? localToday;
-        if (!normalized.DateFrom.HasValue)
+        if (!normalized.DateFrom.HasValue && agg?.MinScheduledDate != null && agg.MinScheduledDate.Value.Date < winStart)
         {
-            var minObsDate = await instQuery.MinAsync(a => (DateTime?)a.TaskOccurrence!.ScheduledDate, ct);
-            if (minObsDate.HasValue && minObsDate.Value.Date < winStart)
-                winStart = minObsDate.Value.Date;
+            winStart = agg.MinScheduledDate.Value.Date;
         }
 
         var bucketDefs = DashboardAnalyticsCalculator.GenerateDateBuckets(winStart, winEnd, granularity);
@@ -875,6 +897,7 @@ public partial class DashboardService
     }
 
     private async Task<DashboardStudentProgressDto> BuildStudentProgressAsync(
+        ReportingScopeContext scope,
         ReportFilterRequest normalized,
         CancellationToken ct)
     {
@@ -893,7 +916,7 @@ public partial class DashboardService
             PageSize = 10
         };
 
-        var report = await _reportingService.GetStudentAssessmentsAsync(stuFilter, ct);
+        var report = await _reportingService.GetStudentAssessmentsForDashboardAsync(scope, normalized, stuFilter, ct);
         var s = report.Summary;
 
         return new DashboardStudentProgressDto
@@ -956,7 +979,7 @@ public partial class DashboardService
             query = query.Where(a => a.DueDate < toExcl);
         }
 
-        var overduePred = ReportingService.BuildCorrectiveActionOverdueExpression(scope);
+        var singleLocalToday = ReportingService.TryGetSingleBranchLocalToday(scope);
 
         var grouped = await query
             .GroupBy(a => new { a.Priority, a.Status })
@@ -965,15 +988,32 @@ public partial class DashboardService
                 g.Key.Priority,
                 g.Key.Status,
                 Count = g.Count(),
-                ClosedLate = g.Count(a => (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved) && a.WasClosedLate)
+                ClosedLate = g.Count(a => (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved) && a.WasClosedLate),
+                OverdueCount = singleLocalToday.HasValue
+                    ? g.Count(a => a.Status != ActionStatus.Closed &&
+                                   a.Status != ActionStatus.Resolved &&
+                                   a.Status != ActionStatus.Cancelled &&
+                                   a.DueDate < singleLocalToday.Value)
+                    : 0
             })
             .ToListAsync(ct);
 
-        var overdueByPriority = await query
-            .Where(overduePred)
-            .GroupBy(a => a.Priority)
-            .Select(g => new { Priority = g.Key, OverdueCount = g.Count() })
-            .ToDictionaryAsync(x => x.Priority, x => x.OverdueCount, ct);
+        Dictionary<ActionPriority, int> overdueByPriority;
+        if (singleLocalToday.HasValue)
+        {
+            overdueByPriority = grouped
+                .GroupBy(x => x.Priority)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.OverdueCount));
+        }
+        else
+        {
+            var overduePred = ReportingService.BuildCorrectiveActionOverdueExpression(scope);
+            overdueByPriority = await query
+                .Where(overduePred)
+                .GroupBy(a => a.Priority)
+                .Select(g => new { Priority = g.Key, OverdueCount = g.Count() })
+                .ToDictionaryAsync(x => x.Priority, x => x.OverdueCount, ct);
+        }
 
         int total = grouped.Sum(x => x.Count);
         int open = grouped.Where(x => x.Status == ActionStatus.Open).Sum(x => x.Count);
@@ -1073,6 +1113,7 @@ public partial class DashboardService
     }
 
     private async Task<DashboardSchoolComparisonDto> BuildSchoolComparisonAsync(
+        ReportingScopeContext scope,
         ReportFilterRequest normalized,
         CancellationToken ct)
     {
@@ -1090,7 +1131,7 @@ public partial class DashboardService
             SortDir = "desc"
         };
 
-        var report = await _reportingService.GetSchoolComparisonAsync(cmpFilter, ct);
+        var report = await _reportingService.GetSchoolComparisonForDashboardAsync(scope, normalized, cmpFilter, ct);
         var s = report.Summary;
 
         return new DashboardSchoolComparisonDto

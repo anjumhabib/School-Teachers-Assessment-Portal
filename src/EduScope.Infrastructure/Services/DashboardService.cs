@@ -101,50 +101,63 @@ public partial class DashboardService : IDashboardService
                 .AsNoTracking()
                 .Where(t => t.AssigneeUserId == _tenantContext.UserId.Value);
 
-            var hasMyTasks = await myTasksQuery.AnyAsync(ct);
+            var myTaskAgg = (await myTasksQuery
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Total = g.Count(),
+                    ActionRequired = g.Count(t => t.Status == TaskOccurrenceStatus.Scheduled ||
+                                                  t.Status == TaskOccurrenceStatus.InProgress ||
+                                                  t.Status == TaskOccurrenceStatus.Returned),
+                    DueToday = g.Count(t => t.DueDate >= today && t.DueDate < today.AddDays(1) &&
+                                            (t.Status == TaskOccurrenceStatus.Scheduled ||
+                                             t.Status == TaskOccurrenceStatus.InProgress ||
+                                             t.Status == TaskOccurrenceStatus.Returned)),
+                    Returned = g.Count(t => t.Status == TaskOccurrenceStatus.Returned),
+                    Completed = g.Count(t => t.Status == TaskOccurrenceStatus.Submitted ||
+                                             t.Status == TaskOccurrenceStatus.UnderReview ||
+                                             t.Status == TaskOccurrenceStatus.Approved),
+                    Upcoming = g.Count(t => t.DueDate >= today.AddDays(1) &&
+                                            (t.Status == TaskOccurrenceStatus.Scheduled || t.Status == TaskOccurrenceStatus.InProgress))
+                })
+                .ToListAsync(ct))
+                .FirstOrDefault();
+
+            bool hasMyTasks = (myTaskAgg?.Total ?? 0) > 0;
 
             if (isCoordinator || isSeniorCoordinator || isHod || hasMyTasks)
             {
-                var actionRequiredCount = await myTasksQuery.CountAsync(
-                    t => t.Status == TaskOccurrenceStatus.Scheduled ||
-                         t.Status == TaskOccurrenceStatus.InProgress ||
-                         t.Status == TaskOccurrenceStatus.Returned, ct);
-
-                // Only actionable tasks due today (exclude approved, cancelled, submitted, under review)
-                var dueTodayCount = await myTasksQuery.CountAsync(
-                    t => t.DueDate.Date == today &&
-                         (t.Status == TaskOccurrenceStatus.Scheduled ||
-                          t.Status == TaskOccurrenceStatus.InProgress ||
-                          t.Status == TaskOccurrenceStatus.Returned), ct);
-
-                var returnedCount = await myTasksQuery.CountAsync(
-                    t => t.Status == TaskOccurrenceStatus.Returned, ct);
-
-                var completedCount = await myTasksQuery.CountAsync(
-                    t => t.Status == TaskOccurrenceStatus.Submitted ||
-                         t.Status == TaskOccurrenceStatus.UnderReview ||
-                         t.Status == TaskOccurrenceStatus.Approved, ct);
-
-                var upcomingCount = await myTasksQuery.CountAsync(
-                    t => t.DueDate.Date > today &&
-                         (t.Status == TaskOccurrenceStatus.Scheduled || t.Status == TaskOccurrenceStatus.InProgress), ct);
-
                 coordinatorMetrics = new CoordinatorDashboardMetricsDto(
-                    actionRequiredCount,
-                    dueTodayCount,
-                    returnedCount,
-                    completedCount,
-                    upcomingCount
+                    myTaskAgg?.ActionRequired ?? 0,
+                    myTaskAgg?.DueToday ?? 0,
+                    myTaskAgg?.Returned ?? 0,
+                    myTaskAgg?.Completed ?? 0,
+                    myTaskAgg?.Upcoming ?? 0
                 );
 
                 // Active actionable tasks only
-                var taskItems = await myTasksQuery
-                    .Where(t => t.Status == TaskOccurrenceStatus.Scheduled ||
-                                t.Status == TaskOccurrenceStatus.InProgress ||
-                                t.Status == TaskOccurrenceStatus.Returned)
-                    .OrderBy(t => t.DueDate)
-                    .Take(5)
-                    .ToListAsync(ct);
+                var taskItems = hasMyTasks
+                    ? await myTasksQuery
+                        .Where(t => t.Status == TaskOccurrenceStatus.Scheduled ||
+                                    t.Status == TaskOccurrenceStatus.InProgress ||
+                                    t.Status == TaskOccurrenceStatus.Returned)
+                        .OrderBy(t => t.DueDate)
+                        .Take(5)
+                        .Select(t => new
+                        {
+                            t.Id,
+                            t.IdempotencyKey,
+                            t.Title,
+                            t.TargetName,
+                            t.TargetType,
+                            t.GradeName,
+                            t.SubjectName,
+                            t.DueDate,
+                            t.Status,
+                            t.Priority
+                        })
+                        .ToListAsync(ct)
+                    : [];
 
                 activeTasks = taskItems.Select(t => new DashboardTaskItemDto(
                     t.Id.ToString(),
@@ -189,51 +202,65 @@ public partial class DashboardService : IDashboardService
                 }
             }
 
-            var pendingQuery = instanceScopeQuery.Where(
-                a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview);
+            bool filterPrincipalTier = !isPlatformAdmin && !isOwner && (isPrincipal || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
+                                       !isSeniorCoordinator && !isHod;
+            bool filterTier1 = !isPlatformAdmin && !isOwner && !isPrincipal && !_tenantContext.HasRole(SystemRole.AcademicHead) &&
+                               (isSeniorCoordinator || isHod);
 
-            // In Two-Tier mode, Principal-only / AcademicHead-only users see Tier 2 items (and Single-Tier items) as actionable pending reviews
-            if (!isPlatformAdmin && !isOwner && (isPrincipal || _tenantContext.HasRole(SystemRole.AcademicHead)) &&
-                !isSeniorCoordinator && !isHod)
-            {
-                pendingQuery = pendingQuery.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2);
-            }
-            else if (!isPlatformAdmin && !isOwner && !isPrincipal && !_tenantContext.HasRole(SystemRole.AcademicHead) &&
-                     (isSeniorCoordinator || isHod))
-            {
-                pendingQuery = pendingQuery.Where(a => a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1);
-            }
+            var instAgg = (await instanceScopeQuery
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    PendingReviews = g.Count(a =>
+                        (a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview) &&
+                        (!filterPrincipalTier || a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier >= 2) &&
+                        (!filterTier1 || a.RequiredApprovalTiers <= 1 || a.CurrentApprovalTier == 1)),
+                    ApprovedAssessments = g.Count(a => a.Status == AssessmentStatus.Approved)
+                })
+                .ToListAsync(ct))
+                .FirstOrDefault();
 
-            var pendingReviewsCount = await pendingQuery.CountAsync(ct);
-
-            var overdueTasksCount = await taskScopeQuery.CountAsync(
-                t => t.DueDate.Date < today &&
-                     t.Status != TaskOccurrenceStatus.Approved &&
-                     t.Status != TaskOccurrenceStatus.Cancelled &&
-                     t.Status != TaskOccurrenceStatus.Submitted &&
-                     t.Status != TaskOccurrenceStatus.UnderReview, ct);
-
-            var submittedTasksCount = await taskScopeQuery.CountAsync(
-                t => t.Status == TaskOccurrenceStatus.Submitted || t.Status == TaskOccurrenceStatus.UnderReview, ct);
-
-            var approvedAssessmentsCount = await instanceScopeQuery.CountAsync(
-                a => a.Status == AssessmentStatus.Approved, ct);
+            var taskAgg = (await taskScopeQuery
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    OverdueTasks = g.Count(t => t.DueDate < today &&
+                                                t.Status != TaskOccurrenceStatus.Approved &&
+                                                t.Status != TaskOccurrenceStatus.Cancelled &&
+                                                t.Status != TaskOccurrenceStatus.Submitted &&
+                                                t.Status != TaskOccurrenceStatus.UnderReview),
+                    SubmittedTasks = g.Count(t => t.Status == TaskOccurrenceStatus.Submitted || t.Status == TaskOccurrenceStatus.UnderReview)
+                })
+                .ToListAsync(ct))
+                .FirstOrDefault();
 
             principalMetrics = new PrincipalDashboardMetricsDto(
-                pendingReviewsCount,
-                overdueTasksCount,
-                submittedTasksCount,
-                approvedAssessmentsCount
+                instAgg?.PendingReviews ?? 0,
+                taskAgg?.OverdueTasks ?? 0,
+                taskAgg?.SubmittedTasks ?? 0,
+                instAgg?.ApprovedAssessments ?? 0
             );
 
             // Fetch recent assessment activity
             var recentInstances = await instanceScopeQuery
-                .Include(a => a.TaskOccurrence)
-                    .ThenInclude(t => t!.TemplateVersion)
-                        .ThenInclude(v => v!.Template)
                 .Where(a => a.Status != AssessmentStatus.Draft)
                 .OrderByDescending(a => a.LastModifiedAtUtc ?? a.SubmittedAtUtc ?? a.CreatedAtUtc)
                 .Take(5)
+                .Select(a => new
+                {
+                    a.Id,
+                    TaskTitle = a.TaskOccurrence != null ? a.TaskOccurrence.Title : null,
+                    TemplateName = a.TaskOccurrence != null && a.TaskOccurrence.TemplateVersion != null && a.TaskOccurrence.TemplateVersion.Template != null
+                        ? a.TaskOccurrence.TemplateVersion.Template.Name
+                        : null,
+                    AssigneeName = a.TaskOccurrence != null ? a.TaskOccurrence.AssigneeName : null,
+                    a.TargetDisplayName,
+                    a.Status,
+                    a.NormalizedPercentage,
+                    a.LastModifiedAtUtc,
+                    a.SubmittedAtUtc,
+                    a.CreatedAtUtc
+                })
                 .ToListAsync(ct);
 
             recentActivity = recentInstances.Select(a =>
@@ -258,8 +285,8 @@ public partial class DashboardService : IDashboardService
 
                 var ts = a.LastModifiedAtUtc ?? a.SubmittedAtUtc ?? a.CreatedAtUtc;
                 var relative = GetRelativeTimeString(ts);
-                var actor = a.TaskOccurrence?.AssigneeName ?? "Coordinator";
-                var title = a.TaskOccurrence?.Title ?? a.TaskOccurrence?.TemplateVersion?.Template?.Name ?? "Assessment";
+                var actor = a.AssigneeName ?? "Coordinator";
+                var title = a.TaskTitle ?? a.TemplateName ?? "Assessment";
 
                 return new DashboardActivityItemDto(
                     a.Id.ToString(),

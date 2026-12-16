@@ -36,9 +36,7 @@ public class AssessmentReviewService : IAssessmentReviewService
     public async Task<List<PendingReviewDto>> GetPendingReviewsAsync(ReviewFilter filter, CancellationToken ct = default)
     {
         var query = _context.AssessmentInstances
-            .Include(a => a.TaskOccurrence)
-                .ThenInclude(t => t!.TemplateVersion)
-                    .ThenInclude(v => v!.Template)
+            .AsNoTracking()
             .Where(a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview)
             .AsQueryable();
 
@@ -109,34 +107,68 @@ public class AssessmentReviewService : IAssessmentReviewService
         if (!string.IsNullOrEmpty(filter.TargetType) && Enum.TryParse<AssessmentTargetType>(filter.TargetType, true, out var tt))
             query = query.Where(a => a.TargetType == tt);
 
-        var list = await query.OrderByDescending(a => a.SubmittedAtUtc).ToListAsync(ct);
+        var list = await query
+            .OrderByDescending(a => a.SubmittedAtUtc)
+            .Select(a => new
+            {
+                a.Id,
+                a.TaskOccurrenceId,
+                a.SchoolId,
+                a.BranchId,
+                a.EvaluatorUserId,
+                a.ClassSectionId,
+                a.TargetDisplayName,
+                a.TargetType,
+                a.NormalizedPercentage,
+                a.SubmittedAtUtc,
+                a.EvaluatorRemarks,
+                a.Status,
+                a.ApprovalPolicySnapshot,
+                a.RequiredApprovalTiers,
+                a.CurrentApprovalTier,
+                OccClassSectionId = a.TaskOccurrence != null ? a.TaskOccurrence.ClassSectionId : null,
+                OccTitle = a.TaskOccurrence != null ? a.TaskOccurrence.Title : null,
+                OccGradeName = a.TaskOccurrence != null ? a.TaskOccurrence.GradeName : null,
+                OccSubjectName = a.TaskOccurrence != null ? a.TaskOccurrence.SubjectName : null,
+                TemplateName = a.TaskOccurrence != null && a.TaskOccurrence.TemplateVersion != null && a.TaskOccurrence.TemplateVersion.Template != null
+                    ? a.TaskOccurrence.TemplateVersion.Template.Name
+                    : null,
+                TemplateCode = a.TaskOccurrence != null && a.TaskOccurrence.TemplateVersion != null && a.TaskOccurrence.TemplateVersion.Template != null
+                    ? a.TaskOccurrence.TemplateVersion.Template.Code
+                    : null
+            })
+            .ToListAsync(ct);
 
         var schoolIds = list.Select(a => a.SchoolId).Distinct().ToList();
         var branchIds = list.Select(a => a.BranchId).Distinct().ToList();
         var evaluatorIds = list.Select(a => a.EvaluatorUserId).Distinct().ToList();
         var sectionIds = list.Where(a => a.ClassSectionId.HasValue).Select(a => a.ClassSectionId!.Value)
-            .Union(list.Where(a => a.TaskOccurrence?.ClassSectionId != null).Select(a => a.TaskOccurrence!.ClassSectionId!.Value))
+            .Union(list.Where(a => a.OccClassSectionId.HasValue).Select(a => a.OccClassSectionId!.Value))
             .Distinct().ToList();
 
         var schools = await _context.Schools.IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(s => schoolIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
         var branches = await _context.Branches.IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(b => branchIds.Contains(b.Id))
             .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
         var users = await _context.DomainUsers
+            .AsNoTracking()
             .Where(u => evaluatorIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
         var sections = sectionIds.Count > 0
             ? await _context.ClassSections.IgnoreQueryFilters()
+                .AsNoTracking()
                 .Where(s => sectionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
             : new Dictionary<Guid, string>();
 
-        var dtos = new List<PendingReviewDto>();
+        var dtos = new List<PendingReviewDto>(list.Count);
         for (int i = 0; i < list.Count; i++)
         {
             var inst = list[i];
@@ -144,15 +176,12 @@ public class AssessmentReviewService : IAssessmentReviewService
             branches.TryGetValue(inst.BranchId, out var bName);
             users.TryGetValue(inst.EvaluatorUserId, out var evalName);
 
-            var occ = inst.TaskOccurrence;
-            var template = occ?.TemplateVersion?.Template;
-
             string secName = string.Empty;
             if (inst.ClassSectionId.HasValue && sections.TryGetValue(inst.ClassSectionId.Value, out var s1))
             {
                 secName = s1;
             }
-            else if (occ?.ClassSectionId.HasValue == true && sections.TryGetValue(occ.ClassSectionId.Value, out var s2))
+            else if (inst.OccClassSectionId.HasValue && sections.TryGetValue(inst.OccClassSectionId.Value, out var s2))
             {
                 secName = s2;
             }
@@ -164,15 +193,15 @@ public class AssessmentReviewService : IAssessmentReviewService
                 AssessmentInstanceId = inst.Id,
                 TaskOccurrenceId = inst.TaskOccurrenceId,
                 TaskCode = taskCode,
-                TaskTitle = occ?.Title ?? "Assessment",
-                TemplateName = template?.Name ?? "Observation Rubric",
-                TemplateCode = template?.Code ?? "TMP-101",
+                TaskTitle = inst.OccTitle ?? "Assessment",
+                TemplateName = inst.TemplateName ?? "Observation Rubric",
+                TemplateCode = inst.TemplateCode ?? "TMP-101",
                 EvaluatorName = evalName ?? "Coordinator",
                 TargetName = inst.TargetDisplayName,
                 TargetType = inst.TargetType.ToString(),
-                GradeName = occ?.GradeName ?? string.Empty,
+                GradeName = inst.OccGradeName ?? string.Empty,
                 SectionName = secName,
-                SubjectName = occ?.SubjectName ?? string.Empty,
+                SubjectName = inst.OccSubjectName ?? string.Empty,
                 NormalizedPercentage = inst.NormalizedPercentage,
                 SubmittedAtUtc = inst.SubmittedAtUtc,
                 EvaluatorRemarks = inst.EvaluatorRemarks,
@@ -182,7 +211,7 @@ public class AssessmentReviewService : IAssessmentReviewService
                 ApprovalPolicySnapshot = inst.ApprovalPolicySnapshot.ToString(),
                 RequiredApprovalTiers = inst.RequiredApprovalTiers,
                 CurrentApprovalTier = inst.CurrentApprovalTier,
-                ApprovalStatusLabel = GetApprovalStatusLabel(inst)
+                ApprovalStatusLabel = GetApprovalStatusLabel(inst.Status, inst.RequiredApprovalTiers, inst.CurrentApprovalTier)
             });
         }
 
@@ -696,15 +725,18 @@ public class AssessmentReviewService : IAssessmentReviewService
         return "Supervisor";
     }
 
-    private static string GetApprovalStatusLabel(AssessmentInstance inst) => inst.Status switch
+    private static string GetApprovalStatusLabel(AssessmentInstance inst)
+        => GetApprovalStatusLabel(inst.Status, inst.RequiredApprovalTiers, inst.CurrentApprovalTier);
+
+    private static string GetApprovalStatusLabel(AssessmentStatus status, int requiredApprovalTiers, int currentApprovalTier) => status switch
     {
         AssessmentStatus.Approved => "Approved",
         AssessmentStatus.Returned => "Returned for Correction",
         AssessmentStatus.Draft => "Draft",
-        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 1 => "Awaiting Tier 1 Review",
-        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when inst.RequiredApprovalTiers == 2 && inst.CurrentApprovalTier == 2 => "Awaiting Principal Approval",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when requiredApprovalTiers == 2 && currentApprovalTier == 1 => "Awaiting Tier 1 Review",
+        AssessmentStatus.Submitted or AssessmentStatus.UnderReview when requiredApprovalTiers == 2 && currentApprovalTier == 2 => "Awaiting Principal Approval",
         AssessmentStatus.Submitted or AssessmentStatus.UnderReview => "Awaiting Review",
-        _ => inst.Status.ToString()
+        _ => status.ToString()
     };
 
     private static AssessmentApprovalHistoryDto MapHistoryToDto(AssessmentApprovalHistory h) => new()
