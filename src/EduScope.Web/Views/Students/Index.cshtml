@@ -352,18 +352,29 @@
                     transferForm.style.display = 'none';
                 }
 
+                function escapeStudentHtml(s) {
+                    if (s === null || s === undefined) return '';
+                    var d = document.createElement('div');
+                    d.textContent = String(s);
+                    return d.innerHTML;
+                }
                 var html = '<table class="tbl" style="width:100%; font-size:12px;"><thead><tr><th>Session</th><th>Class & Section</th><th>Status</th><th>Date</th><th>Reason</th></tr></thead><tbody>';
                 enrollments.forEach(function(e) {
-                    var statusBadge = e.isActive ? '<span class="tag green">Active</span>' : '<span class="tag">' + e.status + '</span>';
+                    var statusBadge = e.isActive ? '<span class="tag green">Active</span>' : '<span class="tag">' + escapeStudentHtml(e.status) + '</span>';
                     var d = new Date(e.enrollmentDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-                    var reason = e.transferReason || '—';
-                    html += '<tr><td><strong>' + e.sessionName + '</strong></td><td>' + e.fullSectionName + '</td><td>' + statusBadge + '</td><td>' + d + '</td><td>' + reason + '</td></tr>';
+                    var reason = e.transferReason ? escapeStudentHtml(e.transferReason) : '—';
+                    html += '<tr><td><strong>' + escapeStudentHtml(e.sessionName) + '</strong></td><td>' + escapeStudentHtml(e.fullSectionName) + '</td><td>' + statusBadge + '</td><td>' + escapeStudentHtml(d) + '</td><td>' + reason + '</td></tr>';
                 });
                 html += '</tbody></table>';
                 container.innerHTML = html;
             })
             .catch(function(err) {
-                container.innerHTML = '<p class="subtle small" style="color:red; text-align:center;">Failed to load history: ' + err + '</p>';
+                var p = document.createElement('p');
+                p.className = 'subtle small';
+                p.style.cssText = 'color:red; text-align:center;';
+                p.textContent = 'Failed to load history: ' + (err && err.message ? err.message : err);
+                container.innerHTML = '';
+                container.appendChild(p);
             });
     }
 </script>

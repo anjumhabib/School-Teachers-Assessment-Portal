@@ -3,6 +3,30 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [TSK-901] - 2026-12-16 (Done — Formally Accepted for Code Merge)
+### Remediated (`docs/EDUSCOPE_PHASE_9_1_SECURITY_BLOCKER_REMEDIATION_REPORT.md`)
+- **B1**: Unconditionally denied `/auth/switch-demo` in `Production` and `Staging` (even when `EnableDemoQuickLogin = true`), rejected unknown persona names, and gated demo UI in `_Layout.cshtml` and `Login.cshtml`.
+- **B2**: Captured `EXEC @rc = sp_getapplock ...` return code via `SqlParameter` in `FileStorageService` and aborted quota admission on any `rc < 0` (verified with real SQL lock-timeout test).
+- **B3**: Enforced `MalwareScanStatus == Clean` on `GetAuthorizedFileAsync` downloads when `RequireMalwareScan = true`, denying `Pending`, `Quarantined`, `ScanFailed`, `UnscannedDevOnly`, and unknown states.
+- **Verification**: Debug & Release builds (`0 errors, 0 warnings`), `206/206` Unit tests, two consecutive `347/347` SQL Server Integration passes, and authenticated browser QA.
+
+## [TSK-901] - 2026-12-15 (In Review — Feature Branch `feature/phase-9-1-security-hardening`)
+### Security Hardening & Fixes
+- **IDOR, Privilege Escalation & PlatformAdmin Isolation**:
+  - Restricted `PUT /api/v1/organizations/{id}` to `PlatformAdmin,Owner` in `OrganizationsController` and `TenantService`.
+  - Scoped `CoordinatorScopeService.GetCoordinatorScopeSummaryAsync` to active `TenantId` memberships (`404` on foreign tenant) and restricted `CoordinatorScopesController` endpoints.
+  - Enforced fail-closed `TenantId == Guid.Empty` checks for `PlatformAdmin` without an active `SupportSession` in `DashboardService`, `CorrectiveActionService`, `AssessmentExecutionService`, and `TeacherFormService`.
+- **CSRF, XSS & CSP / Security Headers**:
+  - Added `[ValidateAntiForgeryToken]` to `TasksController` (`SaveDraft`, `SubmitAssessment`, `BatchSaveDraft`, `BatchSubmit`), `TemplatesController.PreviewCalculate` (removed `[IgnoreAntiforgeryToken]`), and `AuthController.Logout` (`POST`-only); updated `Details.cshtml`, `Preview.cshtml`, and `_Layout.cshtml`.
+  - Escaped dynamic `innerHTML` outputs in `Tasks/Details.cshtml` and `Students/Index.cshtml`.
+  - Added CSP (with dynamic `ApiSettings:BaseUrl` `connect-src`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` middleware on `EduScope.Web` and `EduScope.Api`.
+- **Authentication, Rate Limiting & Config Hardening**:
+  - Enabled Identity lockout (`10` attempts / `15 min`), unified non-enumerating login and password-reset error messages, added partitioned `AddRateLimiter` (`auth-login`, `auth-reset`, `upload-heavy`), enforced Production `JwtSettings:Secret` validation, restricted CORS to `Cors:AllowedOrigins`, enforced `CookieSecurePolicy.Always` in non-Dev/Testing, and hid `HealthController` environment outside Development.
+- **Evidence File Security (`EVIDENCE-DEBT-01`..`03`)**:
+  - Replaced non-atomic `SumAsync` quota check with SQL Server per-tenant `sp_getapplock` inside `CreateExecutionStrategy()`.
+  - Added `MalwareScanStatus`/`MalwareScannerName`/`ScannedAtUtc` on `FileAttachment` (migration `20261215183514_Phase91SecurityHardening` + idempotent SQL script), `ClamAvFileMalwareScanner`, fail-closed `RequireMalwareScan` enforcement, and `Schools.LogoFileId` orphan exclusion.
+- **Verification**: Debug & Release builds (`0 errors, 0 warnings`), `206/206` Unit tests, two consecutive `343/343` SQL Server Integration passes, and authenticated browser QA (`0` CSP violations, `0` console errors, `320px–1280px`).
+
 ## [TSK-803] - 2026-12-15 (Done — Formally Accepted by Product Owner)
 ### Remediated & Accepted
 - **Pre-Acceptance Audit & Blocker Remediation (`docs/EDUSCOPE_PHASE_8_3_PRE_ACCEPTANCE_AUDIT.md`, `docs/EDUSCOPE_PHASE_8_3_BLOCKER_REMEDIATION_REPORT.md`)**:

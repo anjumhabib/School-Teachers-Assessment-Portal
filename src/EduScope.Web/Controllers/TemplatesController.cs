@@ -306,7 +306,7 @@ public class TemplatesController : Controller
     }
 
     [HttpPost("preview-calculate")]
-    [IgnoreAntiforgeryToken]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> PreviewCalculate(
         [FromBody] ScoreCalculationPreviewRequest request,
         CancellationToken ct)

@@ -1161,10 +1161,12 @@ public class CorrectiveActionService : ICorrectiveActionService
             .Include(a => a.History)
             .Where(a => !a.IsDeleted);
 
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty)
+        if (_tenantContext.TenantId == Guid.Empty)
         {
-            query = query.Where(a => a.TenantId == _tenantContext.TenantId);
+            return query.Where(_ => false);
         }
+
+        query = query.Where(a => a.TenantId == _tenantContext.TenantId);
 
         if (isSupervisorOrOversight)
         {

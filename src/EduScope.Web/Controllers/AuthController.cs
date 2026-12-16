@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EduScope.Web.Controllers;
 
@@ -51,6 +52,7 @@ public class AuthController : Controller
 
     [HttpPost("auth/login")]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("web-auth-login")]
     public async Task<IActionResult> Login([FromForm] string email, [FromForm] string password, [FromForm] string? returnUrl = null)
     {
         ViewBag.ReturnUrl = returnUrl;
@@ -84,15 +86,14 @@ public class AuthController : Controller
     [HttpGet("auth/switch-demo")]
     public async Task<IActionResult> SwitchDemo([FromQuery] string persona, [FromQuery] string? returnUrl = null)
     {
-        // Guard: Demo quick login is only allowed in Development or under explicit configuration
-        var isDemoEnabled = _environment.IsDevelopment() || _configuration.GetValue<bool>("EnableDemoQuickLogin");
-        if (!isDemoEnabled)
+        // Guard: Demo quick login is unconditionally prohibited in Production and Staging
+        if (!IsDemoQuickLoginAllowed(_environment, _configuration))
         {
-            _logger.LogWarning("Attempted to access demo switcher in non-development environment.");
+            _logger.LogWarning("Attempted to access demo switcher in disallowed environment '{Environment}'.", _environment.EnvironmentName);
             return NotFound();
         }
 
-        var credentials = persona?.ToLowerInvariant() switch
+        (string Email, string Password)? credentials = persona?.ToLowerInvariant() switch
         {
             "admin" or "platformadmin" => ("admin@eduscope.app", "Admin@123!"),
             "owner" or "greenfield-owner" => ("owner@greenfield.edu.pk", "Password123!"),
@@ -103,15 +104,20 @@ public class AuthController : Controller
             "teacher" or "ayesha" => ("ayesha@greenfield.edu.pk", "Password123!"),
             "beacon-owner" => ("owner@beacon.edu.pk", "Password123!"),
             "beacon-coordinator" => ("coordinator@beacon.edu.pk", "Password123!"),
-            _ => ("nadia@greenfield.edu.pk", "Password123!")
+            _ => null
         };
+
+        if (credentials == null)
+        {
+            return BadRequest("Unknown demo persona.");
+        }
 
         // Complete invalidation of prior session and cookies
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         Response.Cookies.Delete("EduScope.Auth");
         Response.Cookies.Delete("eduscope_jwt");
 
-        var response = await _apiClient.LoginAsync(new LoginRequest(credentials.Item1, credentials.Item2));
+        var response = await _apiClient.LoginAsync(new LoginRequest(credentials.Value.Email, credentials.Value.Password));
         if (response == null || !response.Success || response.Data == null)
         {
             TempData["ErrorMessage"] = $"Failed to switch to persona '{persona}'.";
@@ -129,12 +135,13 @@ public class AuthController : Controller
         return Redirect(_landingPageService.GetLandingPage(principal));
     }
 
-    [HttpGet("auth/logout")]
     [HttpPost("auth/logout")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
     {
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         Response.Cookies.Delete("eduscope_jwt");
+        Response.Cookies.Delete("eduscope_support_session");
         Response.Cookies.Delete("EduScope.Auth");
         return Redirect("/auth/login");
     }
@@ -167,6 +174,7 @@ public class AuthController : Controller
     [AllowAnonymous]
     [HttpPost("auth/reset-password")]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("web-auth-reset")]
     public async Task<IActionResult> ResetPassword(
         [FromForm] Guid userId,
         [FromForm] string token,
@@ -209,6 +217,20 @@ public class AuthController : Controller
 
         ViewBag.ErrorMessage = res?.Message ?? "Unable to reset password. The reset link may have expired or already been used.";
         return View();
+    }
+
+    public static bool IsDemoQuickLoginAllowed(IWebHostEnvironment environment, IConfiguration configuration)
+    {
+        if (environment.IsProduction() || environment.IsStaging())
+            return false;
+
+        if (environment.IsDevelopment())
+            return configuration.GetValue("EnableDemoQuickLogin", true);
+
+        if (environment.IsEnvironment("Testing"))
+            return configuration.GetValue<bool>("EnableDemoQuickLogin");
+
+        return false;
     }
 
     private async Task<ClaimsPrincipal> SignInUserAsync(LoginResponse data)

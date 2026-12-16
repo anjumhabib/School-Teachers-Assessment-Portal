@@ -476,8 +476,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (inst == null)
             throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
 
-        // Tenant Isolation Check
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+        // Tenant Isolation Check (fail-closed if no active tenant context, including PlatformAdmin without support context)
+        if (_tenantContext.TenantId == Guid.Empty || inst.TenantId != _tenantContext.TenantId)
             throw new System.Security.SecurityException("Cross-tenant assessment modification rejected.");
 
         if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
@@ -633,8 +633,8 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         if (inst == null)
             throw new KeyNotFoundException($"Assessment instance '{instanceId}' was not found.");
 
-        // Tenant Isolation Check
-        if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && inst.TenantId != _tenantContext.TenantId)
+        // Tenant Isolation Check (fail-closed if no active tenant context, including PlatformAdmin without support context)
+        if (_tenantContext.TenantId == Guid.Empty || inst.TenantId != _tenantContext.TenantId)
             throw new System.Security.SecurityException("Cross-tenant assessment submission rejected.");
 
         if (inst.Status == AssessmentStatus.Submitted || inst.Status == AssessmentStatus.Approved)
@@ -1052,7 +1052,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var occ = await _context.TaskOccurrences.FirstOrDefaultAsync(t => t.Id == request.TaskOccurrenceId, ct);
         if (occ != null)
         {
-            if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+            if (_tenantContext.TenantId == Guid.Empty || occ.TenantId != _tenantContext.TenantId)
                 throw new System.Security.SecurityException("Cross-tenant batch assessment modification rejected.");
 
             bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
@@ -1097,7 +1097,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var occ = await _context.TaskOccurrences.FirstOrDefaultAsync(t => t.Id == request.TaskOccurrenceId, ct);
         if (occ != null)
         {
-            if (!_tenantContext.IsPlatformAdmin && _tenantContext.TenantId != Guid.Empty && occ.TenantId != _tenantContext.TenantId)
+            if (_tenantContext.TenantId == Guid.Empty || occ.TenantId != _tenantContext.TenantId)
                 throw new System.Security.SecurityException("Cross-tenant batch assessment submission rejected.");
 
             bool isAssignedEvaluator = _tenantContext.IsPlatformAdmin ||
@@ -1738,6 +1738,9 @@ public class AssessmentExecutionService : IAssessmentExecutionService
                 a.IsReleased, ct);
         }
 
+        if (_tenantContext.TenantId == Guid.Empty || occ.TenantId != _tenantContext.TenantId)
+            return false;
+
         if (_tenantContext.IsPlatformAdmin)
             return true;
 
@@ -1770,11 +1773,11 @@ public class AssessmentExecutionService : IAssessmentExecutionService
 
     private async Task<bool> HasCurrentEvaluatorScopeAsync(Guid tenantId, Guid schoolId, Guid branchId, Guid userId, CancellationToken ct)
     {
-        if (_tenantContext.IsPlatformAdmin)
-            return true;
-
         if (_tenantContext.TenantId == Guid.Empty || tenantId != _tenantContext.TenantId)
             return false;
+
+        if (_tenantContext.IsPlatformAdmin)
+            return true;
 
         if (_tenantContext.HasRole(SystemRole.Owner))
             return !_tenantContext.SchoolId.HasValue || schoolId == _tenantContext.SchoolId.Value;

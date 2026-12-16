@@ -1,7 +1,10 @@
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     Layout = null;
     var returnUrl = ViewBag.ReturnUrl as string ?? "/dashboard";
     var errorMessage = ViewBag.ErrorMessage as string;
+    var isDemoAllowed = EduScope.Web.Controllers.AuthController.IsDemoQuickLoginAllowed(Environment, Configuration);
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -188,6 +191,8 @@
             <button type="submit" class="btn-submit">Sign In to Dashboard</button>
         </form>
 
+        @if (isDemoAllowed)
+        {
         <div class="divider">Or 1-Click Demo Persona Sign In</div>
 
         <div class="quick-grid">
@@ -216,6 +221,7 @@
                 <span class="quick-desc">Tenant 2 (Cross-Tenant Test)</span>
             </a>
         </div>
+        }
     </div>
 </body>
 </html>

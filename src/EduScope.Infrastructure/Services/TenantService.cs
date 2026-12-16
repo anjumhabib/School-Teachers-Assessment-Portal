@@ -254,6 +254,11 @@ public class TenantService : ITenantService
             return null;
         }
 
+        if (!_tenantContext.IsPlatformAdmin && !_tenantContext.HasRole(SystemRole.Owner))
+        {
+            throw new UnauthorizedAccessException("Only Organization Owners or Platform Administrators can update organization details.");
+        }
+
         var tenant = await _context.Tenants.IgnoreQueryFilters()
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 

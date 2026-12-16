@@ -168,10 +168,12 @@ public partial class DashboardService : IDashboardService
         var recentActivity = new List<DashboardActivityItemDto>();
 
         var isSupervisor = isPlatformAdmin || isOwner || isPrincipal || isSeniorCoordinator || isHod || isSchoolAdmin;
-        if (isSupervisor)
+        if (isSupervisor && !(isPlatformAdmin && _tenantContext.TenantId == Guid.Empty))
         {
-            var taskScopeQuery = _context.TaskOccurrences.AsNoTracking().AsQueryable();
-            var instanceScopeQuery = _context.AssessmentInstances.AsNoTracking().AsQueryable();
+            var taskScopeQuery = _context.TaskOccurrences.AsNoTracking()
+                .Where(t => t.TenantId == _tenantContext.TenantId);
+            var instanceScopeQuery = _context.AssessmentInstances.AsNoTracking()
+                .Where(a => a.TenantId == _tenantContext.TenantId);
 
             if (!isPlatformAdmin && !isOwner)
             {

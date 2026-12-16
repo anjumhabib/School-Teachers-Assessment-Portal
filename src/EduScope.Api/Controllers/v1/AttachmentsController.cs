@@ -5,6 +5,7 @@ using EduScope.Contracts.Common;
 using EduScope.Contracts.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Net.Http.Headers;
 
 namespace EduScope.Api.Controllers.v1;
@@ -26,6 +27,7 @@ public class AttachmentsController : ControllerBase
     }
 
     [HttpPost("upload")]
+    [EnableRateLimiting("upload-heavy")]
     [RequestSizeLimit(10 * 1024 * 1024 + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024 + 64 * 1024)]
     public async Task<IActionResult> UploadFile(IFormFile? file, CancellationToken ct)

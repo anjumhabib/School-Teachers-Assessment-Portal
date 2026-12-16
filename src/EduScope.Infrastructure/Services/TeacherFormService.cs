@@ -65,9 +65,17 @@ public class TeacherFormService : ITeacherFormService
         }
 
         var teacherUser = await _context.DomainUsers
-            .FirstOrDefaultAsync(u => u.Id == request.TeacherUserId && !u.IsDeleted, ct);
+            .FirstOrDefaultAsync(u =>
+                u.Id == request.TeacherUserId &&
+                !u.IsDeleted &&
+                u.TenantMemberships.Any(m => m.TenantId == tenantId && !m.IsDeleted), ct);
 
-        string teacherName = teacherUser?.FullName ?? "Assigned Teacher";
+        if (teacherUser == null)
+        {
+            throw new InvalidOperationException("Selected teacher was not found in this organization.");
+        }
+
+        string teacherName = teacherUser.FullName;
 
         string gradeName = string.Empty;
         string sectionName = string.Empty;
@@ -186,13 +194,16 @@ public class TeacherFormService : ITeacherFormService
         bool isSupervisor = false,
         CancellationToken ct = default)
     {
+        if (_tenantContext.TenantId == Guid.Empty)
+            return null;
+
         var form = await _context.TeacherForms
             .AsNoTracking()
             .Include(f => f.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(f => f.Responses)
                 .ThenInclude(r => r.Criterion)
-            .FirstOrDefaultAsync(f => f.Id == id && !f.IsDeleted, ct);
+            .FirstOrDefaultAsync(f => f.Id == id && f.TenantId == _tenantContext.TenantId && !f.IsDeleted, ct);
 
         if (form == null) return null;
 
@@ -214,11 +225,14 @@ public class TeacherFormService : ITeacherFormService
         bool isSupervisor = false,
         CancellationToken ct = default)
     {
+        if (_tenantContext.TenantId == Guid.Empty)
+            throw new UnauthorizedAccessException("Active tenant context is required.");
+
         var form = await _context.TeacherForms
             .Include(f => f.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(f => f.Responses)
-            .FirstOrDefaultAsync(f => f.Id == formId && !f.IsDeleted, ct);
+            .FirstOrDefaultAsync(f => f.Id == formId && f.TenantId == _tenantContext.TenantId && !f.IsDeleted, ct);
 
         if (form == null)
         {
@@ -257,13 +271,16 @@ public class TeacherFormService : ITeacherFormService
         bool isSupervisor = false,
         CancellationToken ct = default)
     {
+        if (_tenantContext.TenantId == Guid.Empty)
+            throw new UnauthorizedAccessException("Active tenant context is required.");
+
         var form = await _context.TeacherForms
             .Include(f => f.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(f => f.TemplateVersion)
                 .ThenInclude(v => v!.Criteria)
             .Include(f => f.Responses)
-            .FirstOrDefaultAsync(f => f.Id == formId && !f.IsDeleted, ct);
+            .FirstOrDefaultAsync(f => f.Id == formId && f.TenantId == _tenantContext.TenantId && !f.IsDeleted, ct);
 
         if (form == null)
         {
@@ -353,11 +370,14 @@ public class TeacherFormService : ITeacherFormService
         string? reviewRemarks,
         CancellationToken ct = default)
     {
+        if (_tenantContext.TenantId == Guid.Empty)
+            throw new UnauthorizedAccessException("Active tenant context is required.");
+
         var form = await _context.TeacherForms
             .Include(f => f.TemplateVersion)
                 .ThenInclude(v => v!.Template)
             .Include(f => f.Responses)
-            .FirstOrDefaultAsync(f => f.Id == formId && !f.IsDeleted, ct);
+            .FirstOrDefaultAsync(f => f.Id == formId && f.TenantId == _tenantContext.TenantId && !f.IsDeleted, ct);
 
         if (form == null)
         {

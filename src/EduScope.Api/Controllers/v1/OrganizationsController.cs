@@ -63,15 +63,23 @@ public class OrganizationsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "PlatformAdmin,Owner")]
     public async Task<IActionResult> UpdateOrganization(Guid id, [FromBody] UpdateOrganizationRequest request, CancellationToken cancellationToken)
     {
-        var updated = await _tenantService.UpdateOrganizationAsync(id, request, cancellationToken);
-        if (updated == null)
+        try
         {
-            return NotFound(ApiResponse<object>.Fail($"Organization with ID '{id}' was not found."));
-        }
+            var updated = await _tenantService.UpdateOrganizationAsync(id, request, cancellationToken);
+            if (updated == null)
+            {
+                return NotFound(ApiResponse<object>.Fail($"Organization with ID '{id}' was not found."));
+            }
 
-        return Ok(ApiResponse<OrganizationDto>.Ok(updated, "Organization updated successfully."));
+            return Ok(ApiResponse<OrganizationDto>.Ok(updated, "Organization updated successfully."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail(ex.Message));
+        }
     }
 
     [HttpPut("{id}/status")]
