@@ -36,6 +36,13 @@ public class ReportingService : IReportingService
     public async Task<ReportFilterMetadataDto> GetFilterMetadataAsync(CancellationToken ct = default)
     {
         var scope = await CreateResolver().ResolveAsync(ct);
+        return await GetFilterMetadataCoreAsync(scope, ct);
+    }
+
+    internal async Task<ReportFilterMetadataDto> GetFilterMetadataCoreAsync(
+        ReportingScopeContext scope,
+        CancellationToken ct = default)
+    {
 
         if (scope.IsPlatformAdmin && scope.RequiresSupportContext)
         {
@@ -267,15 +274,28 @@ public class ReportingService : IReportingService
         bool hasInstanceNarrowingFilter = !string.IsNullOrWhiteSpace(normalized.Status) ||
                                           !string.IsNullOrWhiteSpace(normalized.Search);
 
-        int scheduledTasksCount = hasInstanceNarrowingFilter
-            ? await instQuery.Select(a => a.TaskOccurrenceId).Distinct().CountAsync(ct)
-            : await occQuery.Where(t => t.Status != TaskOccurrenceStatus.Cancelled).CountAsync(ct);
+        int scheduledTasksCount = 0;
+        int cancelledTasksCount = 0;
+        if (hasInstanceNarrowingFilter)
+        {
+            scheduledTasksCount = await instQuery.Select(a => a.TaskOccurrenceId).Distinct().CountAsync(ct);
+        }
+        else
+        {
+            var occCounts = (await occQuery
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Scheduled = g.Count(t => t.Status != TaskOccurrenceStatus.Cancelled),
+                    Cancelled = g.Count(t => t.Status == TaskOccurrenceStatus.Cancelled)
+                })
+                .ToListAsync(ct))
+                .FirstOrDefault();
+            scheduledTasksCount = occCounts?.Scheduled ?? 0;
+            cancelledTasksCount = occCounts?.Cancelled ?? 0;
+        }
 
-        int cancelledTasksCount = hasInstanceNarrowingFilter
-            ? 0
-            : await occQuery.Where(t => t.Status == TaskOccurrenceStatus.Cancelled).CountAsync(ct);
-
-        var overduePred = BuildAssessmentOverdueExpression(scope);
+        var singleLocalToday = TryGetSingleBranchLocalToday(scope);
 
         var agg = (await instQuery
             .GroupBy(_ => 1)
@@ -292,21 +312,29 @@ public class ReportingService : IReportingService
                 Returned = g.Count(a => a.Status == AssessmentStatus.Returned),
                 ScoredCount = g.Count(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null),
                 ScoreSum = g.Where(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null)
-                            .Sum(a => a.NormalizedPercentage!.Value)
+                            .Sum(a => a.NormalizedPercentage!.Value),
+                Overdue = singleLocalToday.HasValue
+                    ? g.Count(a => a.TaskOccurrence != null &&
+                                   a.TaskOccurrence.Status != TaskOccurrenceStatus.Cancelled &&
+                                   (a.Status == AssessmentStatus.Draft || a.Status == AssessmentStatus.Returned) &&
+                                   a.TaskOccurrence.DueDate < singleLocalToday.Value)
+                    : 0
             })
             .ToListAsync(ct))
             .FirstOrDefault();
 
-        int overdueCount = agg != null && agg.Total > 0
-            ? await instQuery.CountAsync(overduePred, ct)
-            : 0;
+        int overdueCount = singleLocalToday.HasValue
+            ? (agg?.Overdue ?? 0)
+            : (agg != null && agg.Total > 0
+                ? await instQuery.CountAsync(BuildAssessmentOverdueExpression(scope), ct)
+                : 0);
 
         int totalCount = agg?.Total ?? 0;
         int approvedCount = agg?.Approved ?? 0;
 
         // Sort & Page rows
         var sortedQuery = ApplyAssessmentSorting(instQuery, normalized.SortBy, normalized.SortDir);
-        var paged = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct);
+        var paged = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct, precomputedTotalCount: totalCount);
 
         return new SchoolAssessmentSummaryReportDto
         {
@@ -347,16 +375,26 @@ public class ReportingService : IReportingService
         CancellationToken ct = default)
         => GetCoordinatorWorkloadCoreAsync(filter, exportMaxRows: maxRows, ct);
 
+    internal Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadForDashboardAsync(
+        ReportingScopeContext scope,
+        ReportFilterRequest normalized,
+        ReportFilterRequest filter,
+        CancellationToken ct = default)
+        => GetCoordinatorWorkloadCoreAsync(filter, exportMaxRows: null, ct, scopeOverride: scope, normalizedOverride: normalized, forDashboard: true);
+
     private async Task<CoordinatorWorkloadReportDto> GetCoordinatorWorkloadCoreAsync(
         ReportFilterRequest filter,
         int? exportMaxRows,
-        CancellationToken ct)
+        CancellationToken ct,
+        ReportingScopeContext? scopeOverride = null,
+        ReportFilterRequest? normalizedOverride = null,
+        bool forDashboard = false)
     {
-        var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
+        var scope = scopeOverride ?? await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewCoordinatorWorkload)
             throw new UnauthorizedAccessException("You are not authorized to view the Coordinator Work Summary report.");
 
-        var normalized = await ValidateAndNormalizeFilterAsync(filter, scope, ct);
+        var normalized = normalizedOverride ?? await ValidateAndNormalizeFilterAsync(filter, scope, ct);
 
         // Enforce Coordinator own-work isolation
         if (scope.IsCoordinatorOnly && !scope.HasSupervisoryOrOversightAccess)
@@ -381,12 +419,15 @@ public class ReportingService : IReportingService
                 .Select(g => new { UserId = g.Key, TasksCount = g.Count() })
                 .ToDictionaryAsync(x => x.UserId, x => x.TasksCount, ct);
 
-        // 2. Assessment instance status counts per coordinator
-        var instStats = await instQuery
-            .GroupBy(a => a.EvaluatorUserId)
+        // 2. Assessment instance status counts + overdue + turnaround + school/branch counts per coordinator
+        var singleLocalToday = TryGetSingleBranchLocalToday(scope);
+        var instStatsByBranch = await instQuery
+            .GroupBy(a => new { a.EvaluatorUserId, a.SchoolId, a.BranchId })
             .Select(g => new
             {
-                UserId = g.Key,
+                UserId = g.Key.EvaluatorUserId,
+                g.Key.SchoolId,
+                g.Key.BranchId,
                 AssignedCount = g.Count(),
                 NotStartedCount = g.Count(a => a.Status == AssessmentStatus.Draft &&
                                                !a.Responses.Any() &&
@@ -395,49 +436,72 @@ public class ReportingService : IReportingService
                                                (a.Responses.Any() || (a.EvaluatorRemarks != null && a.EvaluatorRemarks != ""))),
                 SubmittedCount = g.Count(a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview),
                 ApprovedCount = g.Count(a => a.Status == AssessmentStatus.Approved),
-                ReturnedCount = g.Count(a => a.Status == AssessmentStatus.Returned)
+                ReturnedCount = g.Count(a => a.Status == AssessmentStatus.Returned),
+                OverdueCount = singleLocalToday.HasValue
+                    ? g.Count(a => a.TaskOccurrence != null &&
+                                   a.TaskOccurrence.Status != TaskOccurrenceStatus.Cancelled &&
+                                   (a.Status == AssessmentStatus.Draft || a.Status == AssessmentStatus.Returned) &&
+                                   a.TaskOccurrence.DueDate < singleLocalToday.Value)
+                    : 0,
+                SubmittedWithTimesCount = !forDashboard
+                    ? g.Count(a => a.SubmittedAtUtc != null && a.SubmittedAtUtc >= a.TaskOccurrence!.CreatedAtUtc)
+                    : 0,
+                TotalMinutes = !forDashboard
+                    ? g.Where(a => a.SubmittedAtUtc != null && a.SubmittedAtUtc >= a.TaskOccurrence!.CreatedAtUtc)
+                        .Sum(a => EF.Functions.DateDiffMinute(a.TaskOccurrence!.CreatedAtUtc, a.SubmittedAtUtc!.Value))
+                    : 0
             })
             .ToListAsync(ct);
 
-        // 3. Overdue count per coordinator (using school-local timezone)
-        var overduePred = BuildAssessmentOverdueExpression(scope);
-        var overdueByCoord = await instQuery
-            .Where(overduePred)
-            .GroupBy(a => a.EvaluatorUserId)
-            .Select(g => new { UserId = g.Key, OverdueCount = g.Count() })
-            .ToDictionaryAsync(x => x.UserId, x => x.OverdueCount, ct);
-
-        // 4. Separate event-based approval & return decision counts from AssessmentApprovalHistories
-        var eligibleInstIdsQuery = instQuery.Select(a => a.Id);
-        var historyEventsByCoord = await _context.AssessmentApprovalHistories.IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(h => h.TenantId == scope.TenantId && eligibleInstIdsQuery.Contains(h.AssessmentInstanceId))
-            .GroupBy(h => h.AssessmentInstance!.EvaluatorUserId)
+        var instStats = instStatsByBranch
+            .GroupBy(x => x.UserId)
             .Select(g => new
             {
                 UserId = g.Key,
-                ReturnEvents = g.Count(h => h.Decision == ApprovalDecision.Returned),
-                ApprovalEvents = g.Count(h => h.Decision == ApprovalDecision.Approved)
+                AssignedCount = g.Sum(x => x.AssignedCount),
+                NotStartedCount = g.Sum(x => x.NotStartedCount),
+                InProgressCount = g.Sum(x => x.InProgressCount),
+                SubmittedCount = g.Sum(x => x.SubmittedCount),
+                ApprovedCount = g.Sum(x => x.ApprovedCount),
+                ReturnedCount = g.Sum(x => x.ReturnedCount),
+                OverdueCount = g.Sum(x => x.OverdueCount),
+                SubmittedWithTimesCount = g.Sum(x => x.SubmittedWithTimesCount),
+                TotalMinutes = g.Sum(x => x.TotalMinutes)
             })
-            .ToDictionaryAsync(x => x.UserId, x => x, ct);
+            .ToList();
 
-        // 5. Average turnaround hours (TaskOccurrence.CreatedAtUtc -> AssessmentInstance.SubmittedAtUtc) in SQL
-        var turnaroundByCoord = await instQuery
-            .Where(a => a.SubmittedAtUtc != null && a.SubmittedAtUtc >= a.TaskOccurrence!.CreatedAtUtc)
-            .GroupBy(a => a.EvaluatorUserId)
-            .Select(g => new
-            {
-                UserId = g.Key,
-                SubmittedWithTimesCount = g.Count(),
-                TotalMinutes = g.Sum(a => EF.Functions.DateDiffMinute(a.TaskOccurrence!.CreatedAtUtc, a.SubmittedAtUtc!.Value))
-            })
-            .ToDictionaryAsync(x => x.UserId, x => x, ct);
+        Dictionary<Guid, int>? multiTzOverdueByCoord = null;
+        if (!singleLocalToday.HasValue)
+        {
+            var overduePred = BuildAssessmentOverdueExpression(scope);
+            multiTzOverdueByCoord = await instQuery
+                .Where(overduePred)
+                .GroupBy(a => a.EvaluatorUserId)
+                .Select(g => new { UserId = g.Key, OverdueCount = g.Count() })
+                .ToDictionaryAsync(x => x.UserId, x => x.OverdueCount, ct);
+        }
 
-        // 6. Primary school/branch per coordinator from matching instances/occurrences
-        var coordBranchPairs = await instQuery
-            .GroupBy(a => new { a.EvaluatorUserId, a.SchoolId, a.BranchId })
-            .Select(g => new { g.Key.EvaluatorUserId, g.Key.SchoolId, g.Key.BranchId, Cnt = g.Count() })
-            .ToListAsync(ct);
+        // 4. Separate event-based approval & return decision counts from AssessmentApprovalHistories (skipped for dashboard)
+        var historyEventsByCoord = new Dictionary<Guid, (int ReturnEvents, int ApprovalEvents)>();
+        if (!forDashboard)
+        {
+            var eligibleInstIdsQuery = instQuery.Select(a => a.Id);
+            historyEventsByCoord = await _context.AssessmentApprovalHistories.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(h => h.TenantId == scope.TenantId && eligibleInstIdsQuery.Contains(h.AssessmentInstanceId))
+                .GroupBy(h => h.AssessmentInstance!.EvaluatorUserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    ReturnEvents = g.Count(h => h.Decision == ApprovalDecision.Returned),
+                    ApprovalEvents = g.Count(h => h.Decision == ApprovalDecision.Approved)
+                })
+                .ToDictionaryAsync(x => x.UserId, x => (x.ReturnEvents, x.ApprovalEvents), ct);
+        }
+
+        var coordBranchPairs = instStatsByBranch
+            .Select(x => new { EvaluatorUserId = x.UserId, x.SchoolId, x.BranchId, Cnt = x.AssignedCount })
+            .ToList();
 
         var allCoordIds = instStats.Select(x => x.UserId)
             .Union(occByCoord.Keys)
@@ -452,9 +516,16 @@ public class ReportingService : IReportingService
                 .ToDictionaryAsync(u => u.Id, ct)
             : new Dictionary<Guid, dynamic>().ToDictionary(x => x.Key, x => new { Id = x.Key, FullName = string.Empty, IsActive = true });
 
-        var occNamesFallback = allCoordIds.Count > 0
+        var branchPairCoordIds = coordBranchPairs.Select(p => p.EvaluatorUserId).ToHashSet();
+        var missingFallbackIds = allCoordIds
+            .Where(cid => !userDetails.TryGetValue(cid, out var ud) ||
+                          string.IsNullOrWhiteSpace(ud.FullName) ||
+                          !branchPairCoordIds.Contains(cid))
+            .ToList();
+
+        var occNamesFallback = missingFallbackIds.Count > 0
             ? await occQuery
-                .Where(t => allCoordIds.Contains(t.AssigneeUserId))
+                .Where(t => missingFallbackIds.Contains(t.AssigneeUserId))
                 .GroupBy(t => t.AssigneeUserId)
                 .Select(g => new { UserId = g.Key, Name = g.Select(x => x.AssigneeName).FirstOrDefault() ?? "Coordinator", SchoolId = g.Select(x => x.SchoolId).FirstOrDefault(), BranchId = g.Select(x => x.BranchId).FirstOrDefault() })
                 .ToDictionaryAsync(x => x.UserId, ct)
@@ -472,9 +543,10 @@ public class ReportingService : IReportingService
         {
             instStatsMap.TryGetValue(cid, out var st);
             occByCoord.TryGetValue(cid, out var tasksCount);
-            overdueByCoord.TryGetValue(cid, out var overdueCount);
+            int overdueCount = singleLocalToday.HasValue
+                ? (st?.OverdueCount ?? 0)
+                : (multiTzOverdueByCoord != null && multiTzOverdueByCoord.TryGetValue(cid, out var ov) ? ov : 0);
             historyEventsByCoord.TryGetValue(cid, out var hist);
-            turnaroundByCoord.TryGetValue(cid, out var turn);
 
             string name = userDetails.TryGetValue(cid, out var ud) ? ud.FullName : string.Empty;
             bool isActive = !userDetails.TryGetValue(cid, out var ud2) || ud2.IsActive;
@@ -500,11 +572,11 @@ public class ReportingService : IReportingService
             int pending = notStarted + inProgress + returned;
 
             double? avgHours = null;
-            if (turn != null && turn.SubmittedWithTimesCount > 0)
+            if (st != null && st.SubmittedWithTimesCount > 0)
             {
-                double hrs = turn.TotalMinutes / 60.0;
+                double hrs = st.TotalMinutes / 60.0;
                 grandTotalTurnaroundHours += hrs;
-                grandTurnaroundCount += turn.SubmittedWithTimesCount;
+                grandTurnaroundCount += st.SubmittedWithTimesCount;
                 avgHours = hrs;
             }
 
@@ -528,11 +600,11 @@ public class ReportingService : IReportingService
                 CurrentlyReturnedCount = returned,
                 PendingCount = pending,
                 OverdueCount = overdueCount,
-                ReturnDecisionEventsCount = hist?.ReturnEvents ?? 0,
-                ApprovalDecisionEventsCount = hist?.ApprovalEvents ?? 0,
+                ReturnDecisionEventsCount = hist.ReturnEvents,
+                ApprovalDecisionEventsCount = hist.ApprovalEvents,
                 CompletionRate = ReportingMetricsCalculator.ComputeCompletionRate(approved, assigned),
-                AverageTurnaroundHours = avgHours.HasValue && turn != null
-                    ? ReportingMetricsCalculator.ComputeAverageTurnaroundHours(avgHours.Value, turn.SubmittedWithTimesCount)
+                AverageTurnaroundHours = avgHours.HasValue && st != null && st.SubmittedWithTimesCount > 0
+                    ? ReportingMetricsCalculator.ComputeAverageTurnaroundHours(avgHours.Value, st.SubmittedWithTimesCount)
                     : null,
                 DrillDownUrl = drillUrl
             });
@@ -680,7 +752,7 @@ public class ReportingService : IReportingService
             _ => instQuery.OrderByDescending(a => a.TaskOccurrence!.ScheduledDate).ThenByDescending(a => a.CreatedAtUtc).ThenByDescending(a => a.Id)
         };
 
-        int totalRows = await sortedQuery.CountAsync(ct);
+        int totalRows = agg?.Total ?? 0;
         if (exportMaxRows.HasValue && totalRows > exportMaxRows.Value)
         {
             throw new InvalidOperationException(
@@ -829,16 +901,26 @@ public class ReportingService : IReportingService
         CancellationToken ct = default)
         => GetStudentAssessmentsCoreAsync(filter, exportMaxRows: maxRows, ct);
 
+    internal Task<StudentAssessmentReportDto> GetStudentAssessmentsForDashboardAsync(
+        ReportingScopeContext scope,
+        ReportFilterRequest normalized,
+        ReportFilterRequest filter,
+        CancellationToken ct = default)
+        => GetStudentAssessmentsCoreAsync(filter, exportMaxRows: null, ct, scopeOverride: scope, normalizedOverride: normalized, includeRows: false);
+
     private async Task<StudentAssessmentReportDto> GetStudentAssessmentsCoreAsync(
         ReportFilterRequest filter,
         int? exportMaxRows,
-        CancellationToken ct)
+        CancellationToken ct,
+        ReportingScopeContext? scopeOverride = null,
+        ReportFilterRequest? normalizedOverride = null,
+        bool includeRows = true)
     {
-        var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
+        var scope = scopeOverride ?? await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewStudentAssessments)
             throw new UnauthorizedAccessException("You are not authorized to view the Student Assessment Summary report.");
 
-        var normalized = await ValidateAndNormalizeFilterAsync(filter, scope, ct);
+        var normalized = normalizedOverride ?? await ValidateAndNormalizeFilterAsync(filter, scope, ct);
         var (occQuery, instQuery) = await BuildScopedAssessmentQueriesAsync(
             scope,
             normalized,
@@ -852,23 +934,7 @@ public class ReportingService : IReportingService
             ? await instQuery.Select(a => a.TaskOccurrenceId).Distinct().CountAsync(ct)
             : await occQuery.Where(t => t.Status != TaskOccurrenceStatus.Cancelled).CountAsync(ct);
 
-        var overduePred = BuildAssessmentOverdueExpression(scope);
-
-        var agg = (await instQuery
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                AssessmentCount = g.Count(),
-                DraftOrInProgress = g.Count(a => a.Status == AssessmentStatus.Draft),
-                AwaitingReview = g.Count(a => a.Status == AssessmentStatus.Submitted || a.Status == AssessmentStatus.UnderReview),
-                Approved = g.Count(a => a.Status == AssessmentStatus.Approved),
-                Returned = g.Count(a => a.Status == AssessmentStatus.Returned),
-                ScoredCount = g.Count(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null),
-                ScoreSum = g.Where(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null)
-                            .Sum(a => a.NormalizedPercentage!.Value)
-            })
-            .ToListAsync(ct))
-            .FirstOrDefault();
+        var singleLocalToday = TryGetSingleBranchLocalToday(scope);
 
         int distinctStudentsAssessed = await instQuery
             .Where(a => a.TargetId != Guid.Empty &&
@@ -878,11 +944,7 @@ public class ReportingService : IReportingService
             .Distinct()
             .CountAsync(ct);
 
-        int overdueCount = agg != null && agg.AssessmentCount > 0
-            ? await instQuery.CountAsync(overduePred, ct)
-            : 0;
-
-        // Grade/Section breakdown in SQL (without joining responses)
+        // Grade/Section breakdown in SQL (without joining responses) — also yields overall summary totals
         var rawBreakdown = await instQuery
             .GroupBy(a => new
             {
@@ -899,14 +961,41 @@ public class ReportingService : IReportingService
                 g.Key.SectionId,
                 ScheduledTasksCount = g.Select(x => x.TaskOccurrenceId).Distinct().Count(),
                 AssessmentCount = g.Count(),
+                DraftOrInProgress = g.Count(x => x.Status == AssessmentStatus.Draft),
                 ApprovedCount = g.Count(x => x.Status == AssessmentStatus.Approved),
                 AwaitingReviewCount = g.Count(x => x.Status == AssessmentStatus.Submitted || x.Status == AssessmentStatus.UnderReview),
                 ReturnedCount = g.Count(x => x.Status == AssessmentStatus.Returned),
                 ScoredCount = g.Count(x => x.Status == AssessmentStatus.Approved && x.NormalizedPercentage != null),
                 ScoreSum = g.Where(x => x.Status == AssessmentStatus.Approved && x.NormalizedPercentage != null)
-                            .Sum(x => x.NormalizedPercentage!.Value)
+                            .Sum(x => x.NormalizedPercentage!.Value),
+                OverdueCount = singleLocalToday.HasValue
+                    ? g.Count(x => x.TaskOccurrence != null &&
+                                   x.TaskOccurrence.Status != TaskOccurrenceStatus.Cancelled &&
+                                   (x.Status == AssessmentStatus.Draft || x.Status == AssessmentStatus.Returned) &&
+                                   x.TaskOccurrence.DueDate < singleLocalToday.Value)
+                    : 0
             })
             .ToListAsync(ct);
+
+        var agg = rawBreakdown.Count > 0
+            ? new
+            {
+                AssessmentCount = rawBreakdown.Sum(x => x.AssessmentCount),
+                DraftOrInProgress = rawBreakdown.Sum(x => x.DraftOrInProgress),
+                AwaitingReview = rawBreakdown.Sum(x => x.AwaitingReviewCount),
+                Approved = rawBreakdown.Sum(x => x.ApprovedCount),
+                Returned = rawBreakdown.Sum(x => x.ReturnedCount),
+                ScoredCount = rawBreakdown.Sum(x => x.ScoredCount),
+                ScoreSum = rawBreakdown.Sum(x => x.ScoreSum),
+                Overdue = rawBreakdown.Sum(x => x.OverdueCount)
+            }
+            : null;
+
+        int overdueCount = singleLocalToday.HasValue
+            ? (agg?.Overdue ?? 0)
+            : (agg != null && agg.AssessmentCount > 0
+                ? await instQuery.CountAsync(BuildAssessmentOverdueExpression(scope), ct)
+                : 0);
 
         var distinctStudentsPerGroup = await instQuery
             .Where(a => a.TargetId != Guid.Empty &&
@@ -925,17 +1014,24 @@ public class ReportingService : IReportingService
             .Select(g => new { g.Key.SchoolId, g.Key.BranchId, g.Key.GradeName, g.Key.SectionId, DistinctCount = g.Count() })
             .ToListAsync(ct);
 
-        var overduePerGroup = await instQuery
-            .Where(overduePred)
-            .GroupBy(a => new
-            {
-                a.SchoolId,
-                a.BranchId,
-                GradeName = a.TaskOccurrence!.GradeName,
-                SectionId = a.ClassSectionId ?? a.TaskOccurrence.ClassSectionId
-            })
-            .Select(g => new { g.Key.SchoolId, g.Key.BranchId, g.Key.GradeName, g.Key.SectionId, OverdueCount = g.Count() })
-            .ToListAsync(ct);
+        Dictionary<(Guid SchoolId, Guid BranchId, string GradeName, Guid? SectionId), int>? overdueMap = null;
+        if (!singleLocalToday.HasValue)
+        {
+            var overduePerGroup = await instQuery
+                .Where(BuildAssessmentOverdueExpression(scope))
+                .GroupBy(a => new
+                {
+                    a.SchoolId,
+                    a.BranchId,
+                    GradeName = a.TaskOccurrence!.GradeName,
+                    SectionId = a.ClassSectionId ?? a.TaskOccurrence.ClassSectionId
+                })
+                .Select(g => new { g.Key.SchoolId, g.Key.BranchId, g.Key.GradeName, g.Key.SectionId, OverdueCount = g.Count() })
+                .ToListAsync(ct);
+            overdueMap = overduePerGroup.ToDictionary(
+                x => (x.SchoolId, x.BranchId, x.GradeName ?? string.Empty, x.SectionId),
+                x => x.OverdueCount);
+        }
 
         var sectionIds = rawBreakdown.Where(b => b.SectionId.HasValue).Select(b => b.SectionId!.Value).Distinct().ToList();
         var sectionLookup = sectionIds.Count > 0
@@ -951,16 +1047,15 @@ public class ReportingService : IReportingService
         var distinctMap = distinctStudentsPerGroup.ToDictionary(
             x => (x.SchoolId, x.BranchId, x.GradeName ?? string.Empty, x.SectionId),
             x => x.DistinctCount);
-        var overdueMap = overduePerGroup.ToDictionary(
-            x => (x.SchoolId, x.BranchId, x.GradeName ?? string.Empty, x.SectionId),
-            x => x.OverdueCount);
 
         var breakdown = rawBreakdown
             .Select(b =>
             {
                 var key = (b.SchoolId, b.BranchId, b.GradeName ?? string.Empty, b.SectionId);
                 distinctMap.TryGetValue(key, out var distStu);
-                overdueMap.TryGetValue(key, out var ovd);
+                int ovd = singleLocalToday.HasValue
+                    ? b.OverdueCount
+                    : (overdueMap != null && overdueMap.TryGetValue(key, out var mOvd) ? mOvd : 0);
                 string secName = b.SectionId.HasValue && sectionLookup.TryGetValue(b.SectionId.Value, out var sn)
                     ? sn
                     : "-";
@@ -988,8 +1083,22 @@ public class ReportingService : IReportingService
             .ThenBy(b => b.SectionName)
             .ToList();
 
-        var sortedQuery = ApplyAssessmentSorting(instQuery, normalized.SortBy, normalized.SortDir);
-        var pagedRows = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct);
+        PagedResult<AssessmentSummaryRowDto> pagedRows;
+        if (includeRows)
+        {
+            var sortedQuery = ApplyAssessmentSorting(instQuery, normalized.SortBy, normalized.SortDir);
+            pagedRows = await ProjectAndPageAssessmentRowsAsync(sortedQuery, scope, normalized, includeDrillDown: !exportMaxRows.HasValue, exportMaxRows, ct, precomputedTotalCount: agg?.AssessmentCount ?? 0);
+        }
+        else
+        {
+            pagedRows = new PagedResult<AssessmentSummaryRowDto>
+            {
+                Items = Array.Empty<AssessmentSummaryRowDto>(),
+                TotalCount = agg?.AssessmentCount ?? 0,
+                PageNumber = normalized.PageNumber,
+                PageSize = normalized.PageSize
+            };
+        }
 
         var studentRows = new PagedResult<StudentAssessmentReportRowDto>
         {
@@ -1160,6 +1269,8 @@ public class ReportingService : IReportingService
                 a.CreatedByName.Contains(term));
         }
 
+        var singleLocalToday = TryGetSingleBranchLocalToday(scope);
+
         var agg = (await query
             .GroupBy(_ => 1)
             .Select(g => new
@@ -1171,14 +1282,22 @@ public class ReportingService : IReportingService
                 ReturnedForWork = g.Count(a => a.Status == ActionStatus.ReturnedForWork),
                 Closed = g.Count(a => a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved),
                 Cancelled = g.Count(a => a.Status == ActionStatus.Cancelled),
-                ClosedLate = g.Count(a => (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved) && a.WasClosedLate)
+                ClosedLate = g.Count(a => (a.Status == ActionStatus.Closed || a.Status == ActionStatus.Resolved) && a.WasClosedLate),
+                OverdueOpen = singleLocalToday.HasValue
+                    ? g.Count(a => a.Status != ActionStatus.Closed &&
+                                   a.Status != ActionStatus.Resolved &&
+                                   a.Status != ActionStatus.Cancelled &&
+                                   a.DueDate < singleLocalToday.Value)
+                    : 0
             })
             .ToListAsync(ct))
             .FirstOrDefault();
 
-        int overdueOpenCount = agg != null && agg.Total > 0
-            ? await query.CountAsync(overduePred, ct)
-            : 0;
+        int overdueOpenCount = singleLocalToday.HasValue
+            ? (agg?.OverdueOpen ?? 0)
+            : (agg != null && agg.Total > 0
+                ? await query.CountAsync(overduePred, ct)
+                : 0);
 
         int totalActions = agg?.Total ?? 0;
         int cancelled = agg?.Cancelled ?? 0;
@@ -1323,16 +1442,25 @@ public class ReportingService : IReportingService
         CancellationToken ct = default)
         => GetSchoolComparisonCoreAsync(filter, exportMaxRows: maxRows, ct);
 
+    internal Task<SchoolComparisonReportDto> GetSchoolComparisonForDashboardAsync(
+        ReportingScopeContext scope,
+        ReportFilterRequest normalized,
+        ReportFilterRequest filter,
+        CancellationToken ct = default)
+        => GetSchoolComparisonCoreAsync(filter, exportMaxRows: null, ct, scopeOverride: scope, normalizedOverride: normalized);
+
     private async Task<SchoolComparisonReportDto> GetSchoolComparisonCoreAsync(
         ReportFilterRequest filter,
         int? exportMaxRows,
-        CancellationToken ct)
+        CancellationToken ct,
+        ReportingScopeContext? scopeOverride = null,
+        ReportFilterRequest? normalizedOverride = null)
     {
-        var scope = await ResolveAuthorizedScopeOrThrowAsync(ct);
+        var scope = scopeOverride ?? await ResolveAuthorizedScopeOrThrowAsync(ct);
         if (!scope.CanViewSchoolComparison)
             throw new UnauthorizedAccessException("You are not authorized to view the Organization / Multi-School Comparison report.");
 
-        var normalized = await ValidateAndNormalizeFilterAsync(filter, scope, ct);
+        var normalized = normalizedOverride ?? await ValidateAndNormalizeFilterAsync(filter, scope, ct);
 
         var schoolsToCompare = scope.AuthorizedSchools
             .Where(s => !normalized.SchoolId.HasValue || s.Id == normalized.SchoolId.Value)
@@ -1353,6 +1481,8 @@ public class ReportingService : IReportingService
             .Select(g => new { SchoolId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
 
+        var singleLocalToday = TryGetSingleBranchLocalToday(scope);
+
         var instBySchool = await instQuery
             .Where(a => schoolIds.Contains(a.SchoolId))
             .GroupBy(a => a.SchoolId)
@@ -1365,17 +1495,27 @@ public class ReportingService : IReportingService
                 ScoreSum = g.Where(a => a.Status == AssessmentStatus.Approved && a.NormalizedPercentage != null)
                             .Sum(a => a.NormalizedPercentage!.Value),
                 ApprovedTeacherObs = g.Count(a => a.TargetType == AssessmentTargetType.Teacher && a.Status == AssessmentStatus.Approved),
-                ReleasedTeacherObs = g.Count(a => a.TargetType == AssessmentTargetType.Teacher && a.Status == AssessmentStatus.Approved && a.IsReleased)
+                ReleasedTeacherObs = g.Count(a => a.TargetType == AssessmentTargetType.Teacher && a.Status == AssessmentStatus.Approved && a.IsReleased),
+                OverdueCount = singleLocalToday.HasValue
+                    ? g.Count(a => a.TaskOccurrence != null &&
+                                   a.TaskOccurrence.Status != TaskOccurrenceStatus.Cancelled &&
+                                   (a.Status == AssessmentStatus.Draft || a.Status == AssessmentStatus.Returned) &&
+                                   a.TaskOccurrence.DueDate < singleLocalToday.Value)
+                    : 0
             })
             .ToDictionaryAsync(x => x.SchoolId, ct);
 
-        var overduePred = BuildAssessmentOverdueExpression(scope);
-        var overdueInstBySchool = await instQuery
-            .Where(a => schoolIds.Contains(a.SchoolId))
-            .Where(overduePred)
-            .GroupBy(a => a.SchoolId)
-            .Select(g => new { SchoolId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
+        Dictionary<Guid, int>? multiTzOverdueInstBySchool = null;
+        if (!singleLocalToday.HasValue)
+        {
+            var overduePred = BuildAssessmentOverdueExpression(scope);
+            multiTzOverdueInstBySchool = await instQuery
+                .Where(a => schoolIds.Contains(a.SchoolId))
+                .Where(overduePred)
+                .GroupBy(a => a.SchoolId)
+                .Select(g => new { SchoolId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
+        }
 
         // Corrective actions per school (scoped by CreatedAtUtc within school-local UTC window if date range supplied)
         var caQuery = _context.CorrectiveActions.IgnoreQueryFilters()
@@ -1399,18 +1539,31 @@ public class ReportingService : IReportingService
                 caQuery = caQuery.Where(a => a.CreatedAtUtc < endUtcExcl.Value);
         }
 
-        var openCaBySchool = await caQuery
-            .Where(a => a.Status != ActionStatus.Closed && a.Status != ActionStatus.Resolved && a.Status != ActionStatus.Cancelled)
+        var caBySchool = await caQuery
             .GroupBy(a => a.SchoolId)
-            .Select(g => new { SchoolId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
+            .Select(g => new
+            {
+                SchoolId = g.Key,
+                OpenCount = g.Count(a => a.Status != ActionStatus.Closed && a.Status != ActionStatus.Resolved && a.Status != ActionStatus.Cancelled),
+                OverdueCount = singleLocalToday.HasValue
+                    ? g.Count(a => a.Status != ActionStatus.Closed &&
+                                   a.Status != ActionStatus.Resolved &&
+                                   a.Status != ActionStatus.Cancelled &&
+                                   a.DueDate < singleLocalToday.Value)
+                    : 0
+            })
+            .ToDictionaryAsync(x => x.SchoolId, ct);
 
-        var caOverduePred = BuildCorrectiveActionOverdueExpression(scope);
-        var overdueCaBySchool = await caQuery
-            .Where(caOverduePred)
-            .GroupBy(a => a.SchoolId)
-            .Select(g => new { SchoolId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
+        Dictionary<Guid, int>? multiTzOverdueCaBySchool = null;
+        if (!singleLocalToday.HasValue)
+        {
+            var caOverduePred = BuildCorrectiveActionOverdueExpression(scope);
+            multiTzOverdueCaBySchool = await caQuery
+                .Where(caOverduePred)
+                .GroupBy(a => a.SchoolId)
+                .Select(g => new { SchoolId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.SchoolId, x => x.Count, ct);
+        }
 
         var dateQuerySuffix = BuildDateQuerySuffix(normalized);
 
@@ -1419,9 +1572,14 @@ public class ReportingService : IReportingService
             branchCounts.TryGetValue(s.Id, out var bCount);
             scheduledBySchool.TryGetValue(s.Id, out var schedCount);
             instBySchool.TryGetValue(s.Id, out var inst);
-            overdueInstBySchool.TryGetValue(s.Id, out var ovdAssess);
-            openCaBySchool.TryGetValue(s.Id, out var openCa);
-            overdueCaBySchool.TryGetValue(s.Id, out var ovdCa);
+            int ovdAssess = singleLocalToday.HasValue
+                ? (inst?.OverdueCount ?? 0)
+                : (multiTzOverdueInstBySchool != null && multiTzOverdueInstBySchool.TryGetValue(s.Id, out var oa) ? oa : 0);
+            caBySchool.TryGetValue(s.Id, out var caAgg);
+            int openCa = caAgg?.OpenCount ?? 0;
+            int ovdCa = singleLocalToday.HasValue
+                ? (caAgg?.OverdueCount ?? 0)
+                : (multiTzOverdueCaBySchool != null && multiTzOverdueCaBySchool.TryGetValue(s.Id, out var oca) ? oca : 0);
 
             int assessmentCount = inst?.AssessmentCount ?? 0;
             int approvedCount = inst?.ApprovedCount ?? 0;
@@ -1848,9 +2006,10 @@ public class ReportingService : IReportingService
         ReportFilterRequest filter,
         bool includeDrillDown,
         int? exportMaxRows,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? precomputedTotalCount = null)
     {
-        int totalCount = await sortedQuery.CountAsync(ct);
+        int totalCount = precomputedTotalCount ?? await sortedQuery.CountAsync(ct);
         if (exportMaxRows.HasValue && totalCount > exportMaxRows.Value)
         {
             throw new InvalidOperationException(
@@ -2005,6 +2164,15 @@ public class ReportingService : IReportingService
         return scope.AuthorizedBranches.ToDictionary(
             b => b.Id,
             b => SchoolDateTimeHelper.GetLocalToday(ReportingScopeResolver.ResolveBranchTimeZone(b.TimeZoneId)));
+    }
+
+    internal static DateTime? TryGetSingleBranchLocalToday(ReportingScopeContext scope)
+    {
+        var branchTodayMap = BuildBranchLocalTodayMap(scope);
+        var distinctDates = branchTodayMap.Values.Distinct().ToList();
+        return distinctDates.Count <= 1
+            ? distinctDates.FirstOrDefault(SchoolDateTimeHelper.GetLocalToday())
+            : null;
     }
 
     internal static Expression<Func<AssessmentInstance, bool>> BuildAssessmentOverdueExpression(ReportingScopeContext scope)

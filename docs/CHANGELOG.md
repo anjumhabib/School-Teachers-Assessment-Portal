@@ -4,6 +4,17 @@ All notable changes to the EduScope project will be documented in this file.
 
 ---
 
+## [1.9.2] - Phase 9.2 Performance Indexing & Query Optimization — In Review (2026-12-16)
+
+### Summary
+- **Status**: **TSK-902 — In Review** on `feature/phase-9-2-performance-optimization` (branched from `main` @ `a6ba534cb245973bab07bba54fec4917cea1de5c`).
+- **P73-PERF-01 & Dashboard Consolidation (`DashboardService.cs`, `DashboardService.Analytics.cs`)**: Eliminated redundant `ReportingScopeResolver` calls, skipped unused row pagination and turnaround/history queries for dashboard views, and consolidated sequential aggregates, reducing Dashboard Analytics from **62 → 31 SQL commands (-50.0%)** for Owner/Principal and **33 → 19 (-42.4%)** for Coordinator, while cutting Coordinator median latency by **66.9%** and Owner/Principal P95 latency by **24.1%–27.2%**.
+- **Reporting & Operational Workflows (`ReportingService.cs`, `AssessmentExecutionService.cs`, `AssessmentReviewService.cs`)**: Eliminated duplicate `COUNT(*)` scans across reports, removed entity-tracking `.Include(...)` graphs in `GetTasksAsync` and `GetPendingReviewsAsync`, reducing memory allocations by **34.6%** (`12.1 MB → 7.9 MB`) and **64.7%** (`13.6 MB → 4.8 MB`) respectively.
+- **Database Indexes (`EduScopeDbContext.cs`, `20261216082928_Phase92PerformanceIndexes`)**: Added 7 composite covering/filtered SQL Server indexes across `TaskOccurrences`, `AssessmentInstances`, `TeacherForms`, `AssessmentApprovalHistories`, and `UserScopeGrants`, plus idempotent script `docs/migrations/20261216_Phase92PerformanceIndexes_Idempotent.sql`.
+- **Verified**: Debug & Release builds (`0 Errors, 0 Warnings`), **206/206 Unit Tests**, **two consecutive 349/349 SQL Server Integration Tests**, **33/33 Browser QA checks (`1280px` & `320px`)**, `0` vulnerable NuGet packages, and all 4 protected databases strictly untouched.
+
+---
+
 ## [1.8.4] - Phase 8.4 Comprehensive Audit Trail & Support Access — Formally Accepted (2026-12-15)
 
 ### Formal Acceptance & Security Closure

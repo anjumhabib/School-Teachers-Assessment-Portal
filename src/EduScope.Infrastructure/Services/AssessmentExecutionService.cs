@@ -53,10 +53,7 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         CancellationToken ct = default)
     {
         var query = _context.TaskOccurrences
-            .Include(t => t.TemplateVersion)
-                .ThenInclude(v => v!.Template)
-            .Include(t => t.TemplateVersion)
-                .ThenInclude(v => v!.Criteria)
+            .AsNoTracking()
             .AsQueryable();
 
         // Enforce fail-closed tenant, role, school, and branch scoping
@@ -136,18 +133,40 @@ public class AssessmentExecutionService : IAssessmentExecutionService
         var schoolIds = occurrences.Select(o => o.SchoolId).Distinct().ToList();
         var branchIds = occurrences.Select(o => o.BranchId).Distinct().ToList();
         var sectionIds = occurrences.Where(o => o.ClassSectionId.HasValue).Select(o => o.ClassSectionId!.Value).Distinct().ToList();
+        var versionIds = occurrences.Select(o => o.TemplateVersionId).Distinct().ToList();
         var occIds = occurrences.Select(o => o.Id).ToList();
 
+        var templateVersions = versionIds.Count > 0
+            ? await _context.TemplateVersions.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Include(v => v.Template)
+                .Include(v => v.Criteria)
+                .AsSplitQuery()
+                .Where(v => versionIds.Contains(v.Id))
+                .ToDictionaryAsync(v => v.Id, ct)
+            : new Dictionary<Guid, Domain.Entities.Templates.TemplateVersion>();
+
+        foreach (var occ in occurrences)
+        {
+            if (templateVersions.TryGetValue(occ.TemplateVersionId, out var tv))
+            {
+                occ.TemplateVersion = tv;
+            }
+        }
+
         var schools = await _context.Schools.IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(s => schoolIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
         var branches = await _context.Branches.IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(b => branchIds.Contains(b.Id))
             .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
         var sections = sectionIds.Count > 0
             ? await _context.ClassSections.IgnoreQueryFilters()
+                .AsNoTracking()
                 .Where(s => sectionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.SectionName, ct)
             : new Dictionary<Guid, string>();

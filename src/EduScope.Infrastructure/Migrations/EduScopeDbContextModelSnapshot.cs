@@ -557,6 +557,11 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.HasIndex("AssessmentInstanceId", "DecidedAtUtc");
 
+                    b.HasIndex("TenantId", "Decision", "NextStatus", "DecidedAtUtc")
+                        .HasDatabaseName("IX_AssessmentApprovalHistories_Tenant_Decision_DecidedAtUtc");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "Decision", "NextStatus", "DecidedAtUtc"), new[] { "AssessmentInstanceId" });
+
                     b.ToTable("AssessmentApprovalHistories");
                 });
 
@@ -713,6 +718,18 @@ namespace EduScope.Infrastructure.Migrations
                     b.HasIndex("TaskOccurrenceId");
 
                     b.HasIndex("TemplateVersionId");
+
+                    b.HasIndex("TenantId", "EvaluatorUserId", "Status")
+                        .HasDatabaseName("IX_AssessmentInstances_Tenant_Evaluator_Status")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EvaluatorUserId", "Status"), new[] { "TaskOccurrenceId", "SchoolId", "BranchId", "NormalizedPercentage", "SubmittedAtUtc" });
+
+                    b.HasIndex("TenantId", "SchoolId", "BranchId", "Status")
+                        .HasDatabaseName("IX_AssessmentInstances_Tenant_School_Branch_Status")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "SchoolId", "BranchId", "Status"), new[] { "TaskOccurrenceId", "TargetType", "TargetId", "EvaluatorUserId", "NormalizedPercentage", "IsReleased", "AcknowledgedAtUtc", "SubmittedAtUtc", "RequiredApprovalTiers", "CurrentApprovalTier", "AcademicSessionId", "ClassSectionId", "SubjectId" });
 
                     b.HasIndex("TenantId", "TargetType", "Status", "IsReleased", "TargetId");
 
@@ -1038,6 +1055,12 @@ namespace EduScope.Infrastructure.Migrations
                     b.HasIndex("SchoolId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("TenantId", "UserId", "IsActive")
+                        .HasDatabaseName("IX_UserScopeGrants_Tenant_User_Active")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "UserId", "IsActive"), new[] { "SchoolId", "BranchId", "EffectiveFromUtc", "EffectiveToUtc", "Role" });
 
                     b.ToTable("UserScopeGrants");
                 });
@@ -1836,7 +1859,7 @@ namespace EduScope.Infrastructure.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<Guid?>("SubjectId")
                         .HasColumnType("uniqueidentifier");
@@ -1871,6 +1894,12 @@ namespace EduScope.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TemplateVersionId");
+
+                    b.HasIndex("TenantId", "SchoolId", "BranchId", "Status", "DueDate")
+                        .HasDatabaseName("IX_TeacherForms_Tenant_School_Branch_Status_DueDate")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "SchoolId", "BranchId", "Status", "DueDate"), new[] { "TeacherUserId", "FormDate", "AcademicSessionId", "CreatedAtUtc" });
 
                     b.ToTable("TeacherForms");
                 });
@@ -2502,6 +2531,16 @@ namespace EduScope.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("TemplateVersionId");
+
+                    b.HasIndex("TenantId", "AssigneeUserId", "Status", "DueDate")
+                        .HasDatabaseName("IX_TaskOccurrences_Tenant_Assignee_Status_DueDate")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("TenantId", "SchoolId", "BranchId", "ScheduledDate")
+                        .HasDatabaseName("IX_TaskOccurrences_Tenant_School_Branch_ScheduledDate")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "SchoolId", "BranchId", "ScheduledDate"), new[] { "Status", "DueDate", "AssigneeUserId", "TargetType", "AcademicSessionId", "GradeClassId", "ClassSectionId", "SubjectId" });
 
                     b.ToTable("TaskOccurrences");
                 });
